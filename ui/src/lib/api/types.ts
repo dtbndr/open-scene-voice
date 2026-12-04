@@ -22,6 +22,26 @@ export interface KeysView {
   ignored_environment: string[];
 }
 
+export type ToolState = 'checking' | 'ready' | 'not_ready';
+export interface ToolEntry {
+  name: string;
+  state: ToolState;
+  available: boolean;
+  path: string | null;
+  message: string | null;
+}
+export interface ToolSetting {
+  name: string;
+  value: string | null;
+  source: 'environment' | 'tools file' | null;
+  problem: string | null;
+}
+export interface ToolsView {
+  path: string;
+  tools: ToolEntry[];
+  settings: ToolSetting[];
+}
+
 export interface ProjectEntry {
   id: string;
   modified: number;
@@ -110,9 +130,13 @@ export interface Can {
 export interface AudioScene {
   ordinal: number;
   voiced: boolean;
+  sha256?: string | null; // the WAV version; null when unvoiced
   recorded: boolean;
   wav_matches_record: boolean | null; // null when the scene is unvoiced or unrecorded
   text_matches: boolean | null;
+  // What was voiced: the witness's text, else the plan body when text_matches is null (not checked yet, common before
+  // Pack); null when unvoiced.
+  voiced_text?: string | null;
 }
 
 export interface AudioSettings {
@@ -129,10 +153,23 @@ export interface AudioView {
   settings?: AudioSettings | null;
 }
 
-/** GET /api/catalog: `voices` is null when the voice is a pasted ID (ElevenLabs). */
+/** GET /api/catalog: `voices` is null when the voice is a pasted ID (ElevenLabs). `installed` is null for a hosted
+ * provider; for a local one (Kokoro) it maps each model to whether the extra and that model's verified files are on
+ * this computer. `id` is the provider's registry key. */
+export interface CatalogProvider {
+  id: string;
+  models: string[];
+  env_names: string[];
+  voices: string[] | null;
+  accepts_language: boolean;
+  accepts_instruction: boolean;
+  installed: Record<string, boolean> | null;
+  checking?: boolean;
+}
 export interface Catalog {
-  providers: Record<string, { models: string[]; env_names: string[]; voices: string[] | null }>;
+  providers: Record<string, CatalogProvider>;
   default_language: string;
+  aligner_checking?: boolean;
 }
 
 /** The parts of GET /api/projects/{id} that the confirm builder reads; everything else passes through. */
@@ -152,9 +189,21 @@ export interface ProjectDetail {
   /** Availability from disk, per kind; it does not carry busy. */
   can?: Can;
   /** The server always sends all three fields; `stale_scenes` is empty unless `state` is `stale`. */
-  line_markers?: { state: 'none' | 'unreadable' | 'fresh' | 'stale'; stale_scenes: number[]; listen_scenes: number };
+  line_markers?: {
+    state: 'none' | 'unreadable' | 'fresh' | 'stale';
+    stale_scenes: number[];
+    listen_scenes: number;
+    /** Total length of the voiced scenes in seconds; null when a duration could not be read. */
+    audio_seconds?: number | null;
+    /** The recorded OpenRouter price in USD per audio second (inferred reading of an undocumented unit); null when unknown. */
+    hosted_price_usd_per_second?: number | null;
+  };
   /** Which pack outputs exist on disk (scene_manifest.csv, resolve_timeline.otio). */
   pack?: { manifest: boolean; timeline: boolean };
+  /** The local aligner's tools (whisper-cli, its model) are ready by cached smoke check. */
+  aligner_ready?: boolean;
+  /** True while the local aligner's background check is still running. */
+  aligner_checking?: boolean;
   [field: string]: unknown;
 }
 
@@ -168,6 +217,8 @@ export interface StartBody {
   language?: string;
   instruction?: string;
   confirm?: { scenes: number; characters?: number; model?: string; revision: string };
+  /** align only: which aligner runs (the echo and the confirm must match it). */
+  aligner?: 'local' | 'openrouter';
 }
 
 /** GET /api/projects/{id}/script. */
@@ -178,6 +229,11 @@ export interface ScriptText {
 export type CheckAnswer =
   | { ok: true; scenes: number }
   | { ok: false; problems: { line: number; message: string }[] };
+
+/** GET /api/projects/{id}/timings: per fresh scene the stored lines; a stale, unvoiced or unreadable scene is absent. */
+export interface ScenesTimings {
+  scenes: { ordinal: number; lines: { text: string; start_ms: number | null; first_word_unheard?: boolean }[] }[];
+}
 
 /** GET /api/projects/{id}/beats: the sidecar as parsed, light-checked only; the page type-guards what it renders. */
 export interface BeatsDocument {

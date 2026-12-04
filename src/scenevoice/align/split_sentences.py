@@ -5,7 +5,7 @@ from scenevoice.align.white_space import WHITE_SPACE_RUN
 
 
 def split_sentences(body: str) -> list[str]:
-    """Split a plan body into collapsed sentence texts (see align contract)."""
+    """Split a plan body into collapsed sentence texts."""
     text = body.replace("\r\n", "\n")
     sentences: list[str] = []
     words: list[str] = []

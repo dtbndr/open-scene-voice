@@ -7,43 +7,49 @@ export const LIST_LIMIT = 3;
 
 export const PACK_WORDS = {
   markersLabel: 'Line markers', // spec
-  updateButton: 'Update line markers', // spec
-  statusNone: 'Not made yet',
+  missingNote:
+    'Scenes without up-to-date line markers get scene markers only. To make them, go to Review.', // none or stale
   statusFresh: 'Up to date', // spec
-  statusUnreadable: 'Could not be read. Update line markers to make them again.',
-  updating: 'Updating line markers...',
-  packing: 'Packing...',
+  unreadableWarning:
+    'Line markers are not available, because the timings file cannot be used. Pack still works, with scene markers only. To make the line markers again, go to Review.',
+  packing: 'Packing…', // PROPOSED (owner gate, WS57 slice I)
   cancel: 'Cancel',
   listening: 'listening',
   waiting: 'waiting',
   done: 'done',
-  title: 'Pack for DaVinci Resolve', // spec
+  title: 'Pack', // owner-approved 2026-12-01 (WS57 slice I); was the spec 'Pack for DaVinci Resolve'
   markersIntro: 'Markers in the timeline:', // spec
   sceneMarkers: 'Scene markers', // spec
   alwaysIncluded: 'always included', // spec
   lineHint: '(a marker at every line of the script, not only at each scene)', // spec
-  packButton: 'Pack for Resolve', // spec
+  packButton: 'Pack', // owner-approved 2026-12-01 (WS57 slice I); was the spec 'Pack for Resolve'
+  packAgain: 'Pack again', // PROPOSED (owner gate, WS57 slice I): the re-run button once packed
+  timelineCard: 'Timeline for DaVinci Resolve', // owner ruling 6 (WS57)
+  spreadsheetCard: 'Audio and spreadsheet, for any editor', // owner ruling 6 (WS57)
+  timelineCardText: 'One timeline file with the scene audio, the pauses and the markers in place. Import it into Resolve in one step.', // PROPOSED (owner gate, WS57)
+  spreadsheetCardText:
+    'One sound file per scene, and a spreadsheet (scene_manifest.csv) with one row per scene marker and one per line marker: the offset in the clip, the time in the timeline and the text.', // PROPOSED (owner gate, WS57), per the SPEC scene_manifest.csv wording
+  optionLocal: 'On this computer',
+  hintLocal: 'Free. No key needed.',
+  optionOpenRouter: 'OpenRouter',
+  hintOpenRouter: 'Uses your OpenRouter quota. Needs its key.',
+  localNotReady:
+    'Not ready on this computer yet. Line markers need whisper-cli and its model. Open Local tools to see what is missing or set the model path.',
   doneText: 'Done. Your files are in the "SceneVoice" folder in your Documents folder:', // spec (untrue for dev/--workspace launches: record, do not change)
-  timelineFile: 'resolve_timeline', // spec
-  timelineNote: '(import this into Resolve)', // spec
-  manifestFile: 'scene_manifest', // spec
-  manifestNote: '(a spreadsheet of the scenes, for any editor)', // spec
+  doneResolve: 'DaVinci Resolve', // PROPOSED (owner gate, WS57 slice I): done-card column heading
+  doneOther: 'Any other editor', // PROPOSED (owner gate, WS57 slice I): done-card column heading
+  timelineFile: 'resolve_timeline.otio', // spec name with the real extension, owner-approved 2026-12-01 (WS57 slice I)
+  manifestFile: 'scene_manifest.csv', // spec name with the real extension, owner-approved 2026-12-01 (WS57 slice I)
   audioDir: 'audio/', // spec
-  audioNote: '(one sound file per scene)', // spec
-  showInFinder: 'Show in Finder', // spec
+  showInFinder: 'Open folder', // OS-neutral (WS61)
   downloadZip: 'Download as zip', // spec
-  resolveHint:
-    'In Resolve: File > Import > Timeline, then choose "resolve_timeline". Using a different editor? Import the audio files and use the spreadsheet to place them.', // spec
-  cancelNote: 'Stopping. A scene being listened to may still have used OpenRouter quota.',
-  stopped:
-    'Stopped. Check the current line-marker status above. A scene being listened to when you stopped may still have used OpenRouter quota.',
-  alignHeading: 'SceneVoice could not update the line markers.',
+  resolveStep: 'File > Import > Timeline, then choose "resolve_timeline".', // spec, split from the old Resolve hint (owner-approved 2026-12-01)
+  otherStep: 'Import the audio files and use the spreadsheet to place them.', // spec, split from the old Resolve hint (owner-approved 2026-12-01)
+  stoppedFree: 'Stopped. Check the current line-marker status above.',
+  alignHeading: 'Line markers could not be made.',
   packHeading: 'SceneVoice could not pack this script.',
-  footer:
-    'Nothing was saved. Scenes already listened to were paid for, and Try again listens to every scene that needs it again. You can also pack without updating the line markers.',
   generic: 'SceneVoice could not finish. Try again.',
   needsVoice: 'Packing needs every scene voiced first.',
-  backToVoice: 'Back to voice',
   busy: 'SceneVoice is busy with another job. This works again when it finishes.',
   ended: 'This step has ended. Check the markers below, then carry on.',
   nextPack: 'Next: Pack',
@@ -68,28 +74,16 @@ export function sceneList(scenes: readonly number[]): string {
 
 export type LineMarkers = { state: 'none' | 'unreadable' | 'fresh' | 'stale'; stale_scenes: number[] };
 
-/** The status text (no "Line markers" prefix). `stale_scenes` also holds never-aligned scenes, so it says "changed"
- * only for a listed count; an empty list is just "Out of date". */
+/** The status text (no "Line markers" prefix): fresh, the missing/stale note (none and stale read the same), or the unreadable warning (rule 16). */
 export function markersLine(markers: LineMarkers | undefined): string {
   switch (markers?.state) {
     case 'fresh':
       return PACK_WORDS.statusFresh;
     case 'unreadable':
-      return PACK_WORDS.statusUnreadable;
-    case 'stale': {
-      const scenes = markers.stale_scenes;
-      if (scenes.length === 0) return 'Out of date';
-      return `Out of date (${sceneList(scenes)} changed since they were made)`;
-    }
+      return PACK_WORDS.unreadableWarning;
     default:
-      return PACK_WORDS.statusNone;
+      return PACK_WORDS.missingNote;
   }
-}
-
-/** "Update line markers: N scenes will be listened to. This uses your OpenRouter quota." (spec; singular proposed). */
-export function confirmSentence(count: number): string {
-  const scenes = count === 1 ? '1 scene will' : `${count} scenes will`;
-  return `Update line markers: ${scenes} be listened to. This uses your OpenRouter quota.`;
 }
 
 /** "K of N scenes" (approved). */

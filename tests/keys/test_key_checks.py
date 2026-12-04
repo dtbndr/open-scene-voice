@@ -34,7 +34,10 @@ def test_blank_is_refused(blank):
 
 @pytest.mark.parametrize("bad", ["\n", "\r\n"])
 def test_line_break_is_refused_even_alone(bad):
-    assert check_key_value(NAME, bad) == "GOOGLE_CLOUD_PROJECT: the value must not contain a line break"
+    assert (
+        check_key_value(NAME, bad)
+        == "GOOGLE_CLOUD_PROJECT: the value must not contain a line break"
+    )
 
 
 @pytest.mark.parametrize("pattern", [f"{CANARY}\n", f"{CANARY}\r{CANARY}"])
@@ -96,10 +99,11 @@ def test_quote_exact_tokens():
     assert quote_key_value("a\\b") == "'a\\\\b'"
 
 
-def test_key_names_equal_env_example_names_in_file_order():
+def test_every_key_name_is_documented_in_env_example():
+    # P1: a key name the commands accept is listed in .env.example (it may also list example-only names).
     lines = (REPO_ROOT / ".env.example").read_text().splitlines()
-    parsed = [ln.split("=", 1)[0] for ln in lines if ln and not ln.startswith("#")]
-    assert list(KEY_NAMES) == parsed
+    parsed = {ln.split("=", 1)[0] for ln in lines if ln and not ln.startswith("#")}
+    assert set(KEY_NAMES) <= parsed
     assert len(KEY_NAMES) == 5
 
 
@@ -121,7 +125,10 @@ def test_several_names_with_key_file_uses_first_name_in_command():
 
 
 def test_one_name_without_key_file():
-    assert missing_key_message(["A_KEY"], None) == 'Missing: A_KEY. Add it with "scenevoice keys set A_KEY".'
+    assert (
+        missing_key_message(["A_KEY"], None)
+        == 'Missing: A_KEY. Add it with "scenevoice keys set A_KEY".'
+    )
 
 
 def test_several_names_without_key_file():
@@ -141,7 +148,10 @@ def test_group_or_other_access_is_reported_with_exact_text(tmp_path, mode):
     f = tmp_path / "keys.env"
     f.write_text("A=b\n")
     f.chmod(mode)
-    assert loose_permission_problem(f) == f"key file {f} can be read by other users; run chmod 600 {f}"
+    assert (
+        loose_permission_problem(f)
+        == f"key file {f} can be read by other users; run chmod 600 {f}"
+    )
 
 
 @posix_only

@@ -5,13 +5,12 @@ from scenevoice.align.record_routing import RecordRouting
 from scenevoice.align.record_scene import record_scene
 from scenevoice.align.scene_timings import SceneTimings
 from scenevoice.synth import (
-    ELEVENLABS,
     RECORD_NAME,
     PlanScene,
     SceneWav,
     check_record_path,
     load_record,
-    provider_for_model,
+    routes_local,
 )
 from scenevoice.validation import Violation
 
@@ -40,25 +39,27 @@ def route_record(
         for entry in record
         if entry.ordinal in {s.ordinal for s in scenes}
     }
-    elevenlabs = any(
-        provider_for_model(e.model) is ELEVENLABS for e in entries.values()
-    )
-    if not elevenlabs:
+    # Routing keys on the entry's provider: local (Kokoro) or a record with hosted alignment.
+    if not any(routes_local(e) or e.alignment is not None for e in entries.values()):
         return RecordRouting((None,) * len(scenes), (), False)
     routes: list[SceneTimings | None] = []
     mismatched: list[int] = []
+    local: list[int] = []
     for scene, wav in zip(scenes, wavs, strict=True):
         entry = entries.get(scene.ordinal)
         if entry is None:
             return _rerun(scene.ordinal, "has no entry")
-        if (
-            entry.alignment is None
-        ):  # Gemini-model entry (D11: null only for Gemini): outcome (d)
-            routes.append(None)
+        if entry.alignment is None and not routes_local(entry):
+            routes.append(None)  # Gemini-model entry (alignment null for Gemini and Kokoro): outcome (d)
             continue
         sha256 = hashlib.sha256(wav.data).hexdigest()
         if entry.sha256 != sha256:
             return _rerun(scene.ordinal, "sha256 differs from the WAV")
+        if routes_local(entry):
+            routes.append(None)
+            local.append(scene.ordinal)
+            continue
+        assert entry.alignment is not None
         if "".join(entry.alignment.characters) != scene.body:
             routes.append(None)
             mismatched.append(scene.ordinal)
@@ -67,4 +68,4 @@ def route_record(
         if isinstance(timings, str):
             return f"{RECORD_NAME} scene {scene.ordinal}: {timings}"
         routes.append(timings)
-    return RecordRouting(tuple(routes), tuple(mismatched), False)
+    return RecordRouting(tuple(routes), tuple(mismatched), False, tuple(local))

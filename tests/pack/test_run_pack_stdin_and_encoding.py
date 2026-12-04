@@ -102,5 +102,5 @@ def test_ok_line_is_ascii_for_non_ascii_dir(tmp_path, name):
     code = run_pack(write_plan(tmp_path), FakeStdin(b""), out, stream)
     stream.flush()
     assert code == 0
-    assert raw.getvalue().decode("ascii").startswith("scenevoice pack: OK 2 scenes")
+    assert raw.getvalue().decode("ascii").splitlines()[-1].startswith("scenevoice pack: OK 2 scenes")
     assert (out / "scene_manifest.csv").exists()

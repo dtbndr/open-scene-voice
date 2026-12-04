@@ -27,5 +27,6 @@ def make_project_routes(**options: Any) -> ProjectRoutes:
         "job_active": lambda: False,
         "runner": JobRunner(cwd=launch_dir, env={}),
         "events": JobEvents(),
+        "environ": {},
     }
     return ProjectRoutes(**{**arguments, **options})

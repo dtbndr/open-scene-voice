@@ -13,7 +13,7 @@ import { providerName } from './failure';
 import { ownership } from './guard';
 import { cancelAnswer, resolveEnd, type EndVerdict } from './job-end';
 import { VoiceModel } from './voice.svelte';
-import { VOICE_WORDS, chooseKind, costFor, defaultMode, entryOf, neededKeys, pendingOrdinals, providerOf, radioModels, settleMode, type VoiceMode } from './flow';
+import { VOICE_WORDS, chooseKind, isChecking, isLocal, localNotReady, textFields, costFor, defaultMode, entryOf, neededKeys, pendingOrdinals, providerOf, radioModels, settleMode, type VoiceMode } from './flow';
 
 const OWN_KINDS = ['synth', 'synth-scene'] as const;
 const NO_JOB: CurrentJob = { state: 'idle', job: null }; // forces the one lookup of the held run
@@ -38,6 +38,7 @@ export class VoiceController {
   #alive = true;
   #observing = false;
   #lastSeen: CurrentJob | null = null;
+  #pollTimer: ReturnType<typeof setTimeout> | undefined;
   constructor(id: () => string) {
     this.#id = id;
   }
@@ -64,7 +65,12 @@ export class VoiceController {
   /** Cancel is in flight: this page's press, or the job JSON of the held run says so (never another run's). */
   readonly cancelling = $derived(this.held.stopping || (this.ownView && jobs.view.current.state === 'cancelling'));
   readonly counts = $derived(this.ownView ? jobs.counts : null);
-  readonly canPress = $derived(this.kind !== null && this.cost !== null && this.voiceReady && !jobs.active && this.phase === 'choose');
+  readonly local = $derived(this.catalog !== null && isLocal(providerOf(this.catalog, this.usedModel)));
+  /** The run used a local voice: judged by the run's own model, never the picker. An unknown model counts as paid, so the quota note stays. */
+  readonly runLocal = $derived(this.catalog !== null && isLocal(providerOf(this.catalog, this.runModel)));
+  readonly checking = $derived(this.catalog !== null && isChecking(providerOf(this.catalog, this.usedModel)));
+  readonly notReady = $derived(this.catalog !== null && localNotReady(providerOf(this.catalog, this.usedModel), this.usedModel));
+  readonly canPress = $derived(this.kind !== null && this.cost !== null && this.voiceReady && !this.checking && !this.notReady && !jobs.active && this.phase === 'choose');
   /** The foreign-job view: a live job that is not this project's voicing shows the busy note only. */
   get foreignBusy(): boolean {
     return jobs.active && this.phase === 'choose' && ownership(jobs.view.current.job, this.#id(), OWN_KINDS) === 'foreign';
@@ -88,6 +94,7 @@ export class VoiceController {
     this.held.clear();
     this.#observing = false;
     this.#lastSeen = null;
+    this.#stopPoll();
     this.voice.reset();
     void this.#load(mine, this.#visit);
   }
@@ -105,8 +112,39 @@ export class VoiceController {
     const stopListening = jobs.listen(() => this.observe(jobs.view.current));
     return () => {
       this.#alive = false;
+      this.#stopPoll();
       stopListening();
     };
+  }
+
+  #stopPoll(): void {
+    if (this.#pollTimer !== undefined) {
+      clearTimeout(this.#pollTimer);
+      this.#pollTimer = undefined;
+    }
+  }
+
+  #schedulePoll(mine: string, visit: number): void {
+    this.#stopPoll();
+    if (this.#stale(visit, mine)) return;
+    this.#pollTimer = setTimeout(() => {
+      this.#pollTimer = undefined;
+      void this.#pollCatalog(mine, visit);
+    }, 750);
+  }
+
+  async #pollCatalog(mine: string, visit: number): Promise<void> {
+    if (this.#stale(visit, mine)) return;
+    try {
+      const listed = await api.catalog();
+      if (this.#stale(visit, mine)) return;
+      this.catalog = listed;
+      if (Object.values(listed.providers).some((spec) => spec.checking === true)) {
+        this.#schedulePoll(mine, visit);
+      }
+    } catch {
+      if (!this.#stale(visit, mine)) this.#schedulePoll(mine, visit);
+    }
   }
 
   async #load(mine: string, visit: number): Promise<void> {
@@ -116,6 +154,9 @@ export class VoiceController {
       this.catalog = listed;
       this.detail = fresh;
       this.voice.init(listed, defaultMode(entryOf(fresh), fresh.can), radioModels(listed)[0]?.id ?? '');
+      if (Object.values(listed.providers).some((spec) => spec.checking === true)) {
+        this.#schedulePoll(mine, visit);
+      }
       await this.#resumeIfRunning(visit);
     } catch (error) {
       if (!this.#stale(visit, mine)) this.problem = words(error);
@@ -136,11 +177,9 @@ export class VoiceController {
         this.voice.notice = VOICE_WORDS.unavailable;
         return false;
       }
-      const withText = providerOf(this.catalog, this.voice.modelId)?.voices !== null;
       this.snapshot = snapshotFor(chosen.kind, chosen.mode, fresh, undefined, this.voice.modelId, {
         voice: this.voice.voiceFor(this.catalog),
-        language: withText ? this.voice.language.trim() : undefined,
-        instruction: withText ? this.voice.style.trim() : undefined
+        ...textFields(providerOf(this.catalog, this.voice.modelId), this.voice.language, this.voice.style)
       });
       return true;
     } catch (error) {
@@ -229,7 +268,10 @@ export class VoiceController {
       if (!this.#stale(visit, mine) && jobs.active && ownership(current.job, mine, OWN_KINDS) === 'own' && this.voice.phase.phase === 'choose') {
         this.held.adopt(current, mine, OWN_KINDS);
         this.pending = this.detail ? pendingOrdinals(this.detail, current.job?.mode ?? null) : [];
-        this.runModel = runModelFor(this.detail?.audio?.settings, this.usedModel);
+        // After a lost answer the confirmed pick is held (the record still names the previous run's model). The run found
+        // may be another tab's, so a local pick counts as unknown and the quota note stays.
+        if (this.runModel === '') this.runModel = runModelFor(this.detail?.audio?.settings, '');
+        else if (this.catalog !== null && isLocal(providerOf(this.catalog, this.runModel))) this.runModel = '';
         this.voice.notice = null;
         this.voice.send({ type: 'resumed' });
       }

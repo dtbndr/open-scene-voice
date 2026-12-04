@@ -63,7 +63,7 @@ def pack_dir(tmp_path, texts, frames=1000, make_wavs=True):
     return plan_path, out, wavs
 
 
-def go(plan_path, out, fake, tmp_path, env=None, stdin=None, dotenv=None):
+def go(plan_path, out, fake, tmp_path, env=None, stdin=None, dotenv=None, *, aligner=None):
     """Run run_align; returns (code, stderr text, keys passed to the factory)."""
     err = io.StringIO()
     keys = []
@@ -80,6 +80,7 @@ def go(plan_path, out, fake, tmp_path, env=None, stdin=None, dotenv=None):
         out,
         factory,
         err,
+        aligner=aligner,
     )
     text = err.getvalue()
     assert KEY not in text

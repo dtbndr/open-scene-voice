@@ -3,6 +3,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from .absolute_keys_file import absolute_keys_file
+from .absolute_tools_file import absolute_tools_file
 from .bind_runner import bind_runner
 from .bind_socket import bind_socket
 from .build_allowlist import build_allowlist
@@ -28,12 +29,14 @@ from .project_routes import ProjectRoutes
 from .quiet_server import QuietServer
 from .register_job_routes import register_job_routes
 from .register_keys_routes import register_keys_routes
+from .register_tools_routes import register_tools_routes
 from .remove_launch_dir import remove_launch_dir
 from .resolve_workspace import resolve_workspace
 from .run_opener import Launch, run_opener
 from .serve_static import serve_static
 from .serve_until_stopped import serve_until_stopped
 from .stop_signals import StopSignals
+from .tools_cache import ToolsCache
 from .workspace_error import KEY_FILE_MESSAGE, WorkspaceError
 
 
@@ -72,6 +75,7 @@ def run_web(
     launch_dir = make_launch_dir()
     server: QuietServer | None = None
     runner: JobRunner | None = None
+    tools_cache: ToolsCache | None = None
     events = JobEvents()
     signals = StopSignals()
     interrupted = False
@@ -80,9 +84,12 @@ def run_web(
         token = make_token()
         bound_port = sock.getsockname()[1]
         ignored = ignored_environment(environ)
-        child_environment = child_env(absolute_keys_file(environ))
+        child_environment = child_env(absolute_tools_file(absolute_keys_file(environ)))
+        tools_cache = ToolsCache(cwd=launch_dir, env=child_environment, prefix=prefix)
+        tools_cache.start()
         runner = JobRunner(cwd=launch_dir, env=child_environment, prefix=prefix)
         routes = register_keys_routes(cwd=launch_dir, environ=environ, ignored_environment=ignored, prefix=prefix)
+        tools_routes = register_tools_routes(cwd=launch_dir, environ=environ, cache=tools_cache, prefix=prefix)
         jobs = register_job_routes(runner, events)
         projects = ProjectRoutes(
             root_getter=make_root_getter(workspace_path, key_file),
@@ -93,9 +100,15 @@ def run_web(
             job_active=runner.job_active,
             runner=runner,
             events=events,
+            environ=child_environment,
+            tools_cache=tools_cache,
+        )
+        handler = chain_routes(
+            chain_routes(chain_routes(chain_routes(routes, tools_routes), jobs), get_catalog(child_environment, tools_cache=tools_cache)),
+            projects,
         )
         server = make_server(
-            sock, chain_routes(chain_routes(chain_routes(routes, jobs), get_catalog()), projects), make_gate(token, bound_port), static=lambda request: serve_static(request, allowlist)
+            sock, handler, make_gate(token, bound_port), static=lambda request: serve_static(request, allowlist)
         )
         link = make_link(bound_port, token)
         for line in launch_message(link, ignored):
@@ -110,6 +123,8 @@ def run_web(
             signals.latch()  # a signal now must not cut the cleanup short: the handlers stay latched until the end
             if runner is not None:
                 runner.shutdown()  # first: the child and its group are gone before the socket and the directory are
+            if tools_cache is not None:
+                tools_cache.shutdown()
             events.close()  # wakes the open event streams so their handler threads end
             if server is not None:
                 server.server_close()

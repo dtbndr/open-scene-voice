@@ -17,15 +17,23 @@ class ProviderError(Exception):
     """Provider, JSON or base64 failure; carries its message.
 
     `status` is the HTTP status when there was one; `transport` is true when no
-    HTTP response arrived (connection, timeout, protocol failure).
+    HTTP response arrived (connection, timeout, protocol failure). `kind` names the
+    failure kind when the provider knows it ("invalid_input": the sentence is plain
+    and safe for the web to show); None lets the status decide.
     """
 
     def __init__(
-        self, message: str = "", *, status: int | None = None, transport: bool = False
+        self,
+        message: str = "",
+        *,
+        status: int | None = None,
+        transport: bool = False,
+        kind: str | None = None,
     ) -> None:
         super().__init__(message)
         self.status = status
         self.transport = transport
+        self.kind = kind
 
 
 @dataclass(frozen=True)
@@ -41,4 +49,5 @@ class ProviderRequest:
 
 
 Provider = Callable[[ProviderRequest], ProviderAudio]
-ProviderFactory = Callable[[dict[str, str], str], Provider]  # (env, model) -> provider
+# (env, model) -> provider. A keyless (local) provider's factory is also given `directory=`, the project folder.
+ProviderFactory = Callable[..., Provider]

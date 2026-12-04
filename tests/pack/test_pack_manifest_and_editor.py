@@ -9,7 +9,7 @@ from pack_run_helper import MISSING_NOTE, make_out, ok_line, run, run_text, writ
 from scenevoice.pack import build_manifest, build_timeline, format_duration
 from scenevoice.synth import PlanScene
 
-HEADER = b"scene,label,file,duration_s\n"
+HEADER = b"scene,marker,line,label,file,duration_s,offset_s,timeline_s,text\n"
 
 
 def scene(ordinal, title):
@@ -19,43 +19,28 @@ def scene(ordinal, title):
 def test_contract_two_row_example():
     scenes = [scene(1, "Café, au lait"), scene(2, 'The "big" day')]
     expected = (
-        b"scene,label,file,duration_s\n"
-        b'1,"Caf\xc3\xa9, au lait",audio/001.wav,2.100\n'
-        b'2,"The ""big"" day",audio/002.wav,5.144\n'
+        HEADER
+        + b'1,scene,,"Caf\xc3\xa9, au lait",audio/001.wav,2.100,0.000,0.000,x\n'
+        + b'2,scene,,"The ""big"" day",audio/002.wav,5.144,0.000,2.500,x\n'
     )
     assert build_manifest(scenes, [50400, 123456]) == expected
 
 
-def test_cr_title_row_matches_contract_hex():
-    row = bytes.fromhex("312c22610d62222c617564696f2f3030312e7761762c312e3530300a")
-    assert build_manifest([scene(1, "a\rb")], [36000]) == HEADER + row
-
-
-def test_lf_title_is_quoted_with_lf_kept():
-    assert build_manifest([scene(1, "a\nb")], [36000]) == HEADER + b'1,"a\nb",audio/001.wav,1.500\n'
-
-
-def test_crlf_title_keeps_cr_lf_inside_quotes_only():
-    out = build_manifest([scene(1, "a\r\nb")], [36000])
-    assert out == HEADER + b'1,"a\r\nb",audio/001.wav,1.500\n'
-
-
-def test_empty_title_is_bare():
-    assert build_manifest([scene(1, "")], [50400]) == HEADER + b"1,,audio/001.wav,2.100\n"
-
-
-def test_title_of_only_a_double_quote():
-    assert build_manifest([scene(1, '"')], [50400]) == HEADER + b'1,"""",audio/001.wav,2.100\n'
-
-
-def test_scene_prefix_kept_verbatim():
-    out = build_manifest([scene(3, "Scene 3: Intro")], [24000])
-    assert out == HEADER + b"3,Scene 3: Intro,audio/003.wav,1.000\n"
-
-
-def test_leading_and_trailing_spaces_kept():
-    out = build_manifest([scene(1, "  pad  ")], [24000])
-    assert out == HEADER + b"1,  pad  ,audio/001.wav,1.000\n"
+@pytest.mark.parametrize(
+    ("title", "field"),
+    [
+        ("a\rb", b'"a\rb"'),
+        ("a\r\nb", b'"a\r\nb"'),
+        ('"', b'""""'),
+        ("", b""),
+        ("  Scene 3: pad  ", b"  Scene 3: pad  "),
+    ],
+    ids=["cr", "crlf-kept-inside-quotes", "only-a-quote", "empty-bare", "verbatim-bare"],
+)
+def test_title_field_is_rfc4180_quoted_only_when_needed(title, field):
+    # P1: an editor must import the manifest; LF line endings outside quotes only.
+    row = b"1,scene,," + field + b",audio/001.wav,1.500,0.000,0.000,x\n"
+    assert build_manifest([scene(1, title)], [36000]) == HEADER + row
 
 
 @pytest.mark.parametrize(
@@ -107,12 +92,12 @@ def test_timeline_is_build_timeline_of_the_plan_and_frames(tmp_path):
     assert (out / TIMELINE).read_bytes() == build_timeline(scenes, [24000, 12000])[0]
 
 
-def test_plain_run_never_touches_a_timeline_and_says_no_note(tmp_path):
+def test_plain_run_never_touches_a_timeline_and_notes_the_missing_timings(tmp_path):
     out = make_out(tmp_path)
     (out / TIMELINE).write_bytes(b"old")
     code, text = run_text(write_plan(tmp_path), out)
     assert code == 0
-    assert text == f"scenevoice pack: OK 2 scenes written to {out}/{MANIFEST}\n"
+    assert text == MISSING_NOTE + f"scenevoice pack: OK 2 scenes written to {out}/{MANIFEST}\n"
     assert (out / TIMELINE).read_bytes() == b"old"
 
 

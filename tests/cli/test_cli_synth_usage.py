@@ -75,11 +75,11 @@ def test_missing_model(probes, capsys):
 
 
 @pytest.mark.parametrize("model", BAD_MODELS)
-def test_bad_model_names_all_four_models(probes, capsys, model):
+def test_bad_model_names_all_five_models(probes, capsys, model):
     captured = run_usage(
         probes, ["plan.json", "--out", str(probes.out), "--voice", VOICE, "--model", model], capsys)
     assert len(error_lines(captured)) == 1
-    assert all(name in error_text(captured) for name in MODELS) and len(MODELS) == 4
+    assert all(name in error_text(captured) for name in MODELS) and len(MODELS) == 7
 
 
 def test_empty_model_equals_form_is_left_to_argparse(probes, capsys):

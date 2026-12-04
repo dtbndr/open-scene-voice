@@ -1,38 +1,17 @@
 <script lang="ts">
-  // The running view for aligning or packing: title, "K of N scenes", one row per scene, Cancel for an own run.
-  // All strings are in PACK_WORDS (approved). Packing has no rows and no counts: the page passes rows=[] and total=0.
-  import { PACK_WORDS, progressLine, rowLine } from '$lib/pack/words';
+  import PageHeader from '$lib/components/PageHeader.svelte';
+  // The running view for packing: a title and an indeterminate bar (pack is short and free, and has no Cancel).
+  import { Progress } from '@skeletonlabs/skeleton-svelte';
+  import { PANEL } from '$lib/shell/surfaces';
 
-  let {
-    title,
-    done,
-    total,
-    rows,
-    canCancel,
-    cancelling,
-    oncancel
-  }: {
-    title: string;
-    done: number;
-    total: number;
-    rows: { ordinal: number; status: 'waiting' | 'listening' | 'done' }[];
-    canCancel: boolean;
-    cancelling: boolean;
-    oncancel: () => void;
-  } = $props();
+  let { title }: { title: string } = $props();
 </script>
 
-<h1>{title}</h1>
-{#if canCancel}
-  <button type="button" onclick={oncancel} disabled={cancelling}>{PACK_WORDS.cancel}</button>
-  {#if cancelling}<p>{PACK_WORDS.cancelNote}</p>{/if}
-{/if}
-{#if total > 0}
-  <progress max={total} value={done}></progress>
-  <p>{progressLine(done, total)}</p>
-{/if}
-<ul>
-  {#each rows as row (row.ordinal)}
-    <li>{rowLine(row.ordinal, row.status)}</li>
-  {/each}
-</ul>
+<PageHeader {title} />
+<section class={PANEL}>
+  <Progress value={null}>
+    <Progress.Track class="bg-surface-400-600" aria-label={title}>
+      <Progress.Range />
+    </Progress.Track>
+  </Progress>
+</section>

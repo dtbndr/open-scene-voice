@@ -1,4 +1,4 @@
-"""line_timings.json in a run: editor runs read it and fail on a bad file; plain runs never look. NOTE lines in an editor run: when each is written, in what order, and that they come before a failure.
+"""line_timings.json in a run: editor runs read it; a bad file is only a NOTE (plain runs: tests/pack/test_manifest_markers.py). NOTE lines in an editor run: when each is written, in what order, and that they come before a failure.
 
 The note wording is pinned by tests/pack/test_fresh_timings.py and the skipped-marker note
 here; most cases below only look at which scene a line names. Line markers in editor runs end to end (align, then pack), and the NOTE order around skipped markers."""
@@ -23,9 +23,7 @@ from pack_run_helper import (
     ok_line,
     put_wav,
     run,
-    run_text,
     scene,
-    snapshot,
     timings_doc,
     wav_hash,
     write_plan,
@@ -44,36 +42,17 @@ def _plant(out, kind):
 
 
 @pytest.mark.parametrize("kind", ["malformed", "dir"])
-def test_bad_timings_file_fails_naming_it_with_no_note_and_writes_nothing(tmp_path, kind):
+def test_pack_must_still_deliver_with_an_unreadable_timings_file_in_an_editor_run(tmp_path, kind):
+    """P1 (rule 16): an unreadable line_timings.json never fails pack; the editor run notes it and writes scene markers only."""
     out = make_out(tmp_path)
     _plant(out, kind)
-    before = snapshot(out)
     code, text = run(tmp_path, out)
-    assert code == 1
-    assert text.startswith("scenevoice pack: FAIL ") and "line_timings.json" in text
-    assert text.count("\n") == 1, "no NOTE precedes a timings failure"
-    assert snapshot(out) == before
-
-
-@pytest.mark.parametrize("kind", ["malformed", "dir", "dangling"])
-def test_plain_run_never_reads_the_file(tmp_path, kind, monkeypatch):
-    out = make_out(tmp_path)
-    reference = make_out(tmp_path, "ref")
-    module = sys.modules["scenevoice.pack.run_pack"]
-    reader = sys.modules["scenevoice.pack.check_line_timings"]
-
-    def boom(*args):
-        raise AssertionError("plain run read the timings file")
-
-    assert run_text(write_plan(tmp_path), reference)[0] == 0
-    _plant(out, kind)
-    monkeypatch.setattr(module, "check_line_timings", boom)
-    monkeypatch.setattr(reader, "read_line_timings_file", boom)
-    code, text = run_text(write_plan(tmp_path), out)
     assert code == 0
-    assert text == f"scenevoice pack: OK 2 scenes written to {out}/scene_manifest.csv\n"
-    assert (out / "scene_manifest.csv").read_bytes() == (reference / "scene_manifest.csv").read_bytes()
-    assert not (out / "resolve_timeline.otio").exists()
+    lines = text.splitlines()
+    assert lines[0].startswith("scenevoice pack: NOTE ") and "line_timings.json" in lines[0]
+    assert lines[-1] + "\n" == ok_line(out)
+    assert (out / "scene_manifest.csv").exists()
+    assert [color for _, color, _ in markers(out)] == ["BLUE", "BLUE"], "scene markers only"
 
 
 STALE = "0" * 64

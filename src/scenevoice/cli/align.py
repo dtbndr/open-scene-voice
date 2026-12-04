@@ -4,10 +4,13 @@ import sys
 from pathlib import Path
 
 from scenevoice.align import TranscriberFactory, run_align
+from scenevoice.align.whisper_line_timer import LocalAlignerFactory
 from scenevoice.keys import key_file_path as default_key_file_path
 
 
-def run_align_command(args, transcriber_factory: TranscriberFactory) -> int:
+def run_align_command(
+    args, transcriber_factory: TranscriberFactory, local_aligner_factory: LocalAlignerFactory | None = None
+) -> int:
     # python-dotenv warns on malformed lines (possibly echoing .env content) to
     # stderr; every stderr line must be a `scenevoice align:` line instead.
     logging.getLogger("dotenv.main").disabled = True
@@ -21,4 +24,6 @@ def run_align_command(args, transcriber_factory: TranscriberFactory) -> int:
         sys.stderr,
         key_file_path=default_key_file_path(os.environ),
         progress_mode=args.progress,
+        aligner=args.aligner,
+        local_aligner_factory=local_aligner_factory,
     )

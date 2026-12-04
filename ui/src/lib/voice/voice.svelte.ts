@@ -1,9 +1,7 @@
 // The voice model: the phase of the start flow plus the choice fields. The rules live in `flow.ts` (pure). The fields are
 // page-local and never stored; no secret is held here.
 import type { Catalog } from '../api/types';
-import { providerOf, transition, type VoiceAction, type VoiceMode, type VoicePhase } from './flow';
-
-const DEFAULT_GEMINI_VOICE = 'Leda';
+import { defaultVoice, providerOf, transition, type VoiceAction, type VoiceMode, type VoicePhase } from './flow';
 
 export class VoiceModel {
   phase = $state.raw<VoicePhase>({ phase: 'choose' });
@@ -12,7 +10,7 @@ export class VoiceModel {
   again = $state(false);
   modelId = $state('');
   /** A Gemini voice name, or a pasted ElevenLabs ID: one field each, so switching provider keeps what was typed. */
-  geminiVoice = $state(DEFAULT_GEMINI_VOICE);
+  geminiVoice = $state('Leda');
   pastedVoiceId = $state('');
   language = $state('');
   style = $state('');
@@ -33,8 +31,17 @@ export class VoiceModel {
     this.language = catalog.default_language;
     this.style = '';
     this.pastedVoiceId = '';
-    const names = Object.values(catalog.providers).flatMap((spec) => spec.voices ?? []);
-    this.geminiVoice = names.includes(DEFAULT_GEMINI_VOICE) ? DEFAULT_GEMINI_VOICE : (names[0] ?? '');
+    const names = providerOf(catalog, firstModel)?.voices ?? Object.values(catalog.providers).flatMap((spec) => spec.voices ?? []);
+    this.geminiVoice = defaultVoice(names);
+  }
+
+  /** Pick a model. Only a change of PROVIDER touches the voice, and only when the current name is not in the new list
+   * (a model change inside one provider keeps the chosen voice; Kokoro starts on af_heart, Gemini on Leda). */
+  chooseModel(catalog: Catalog, modelId: string): void {
+    const before = providerOf(catalog, this.modelId);
+    const after = providerOf(catalog, modelId);
+    this.modelId = modelId;
+    if (after !== before && after?.voices && !after.voices.includes(this.geminiVoice)) this.geminiVoice = defaultVoice(after.voices);
   }
 
   /** The voice that would be sent for the chosen model; empty means none chosen yet. */

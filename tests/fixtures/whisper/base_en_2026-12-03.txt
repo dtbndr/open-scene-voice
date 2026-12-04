@@ -1,0 +1,10 @@
+Observed 2026-12-03, whisper.cpp 1.9.6, ggml-base.en.bin, macOS Apple Silicon. base_en_2026-12-03.json is the
+exact bytes whisper-cli wrote (the model path in "params" is the scratch location of that run).
+
+Input: `say -o clip.aiff -f clip.txt`, then
+  ffmpeg -nostdin -hide_banner -loglevel error -y -i clip.aiff -ac 1 -ar 16000 -c:a pcm_s16le audio16.wav
+  whisper-cli -m MODEL -f audio16.wav -oj -ml 1 -sow -np -of PREFIX
+(the JSON lands at PREFIX.json). Duration 59.9 s.
+
+clip.txt:
+[[slnc 3000]] Welcome to the corner café, where the morning starts early. The owner is a naïve optimist. [[slnc 5000]] She opens the doors at six and counts the cups twice. [[slnc 2500]] Nobody expected the Zürich delegation to arrive. They ordered crème brûlée, jalapeño soup, and a piñata. Après that, the façade of calm cracked a little. [[slnc 8000]] By noon the queue reached the old fountain, and the baker had run out of flour. [[slnc 2000]] So she wrote a short sign, hung it in the window, and went to find more. That is the whole story for today. Thank you for listening, and see you next time. [[slnc 4000]]

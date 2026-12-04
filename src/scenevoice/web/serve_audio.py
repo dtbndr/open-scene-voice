@@ -1,6 +1,8 @@
+import hashlib
 import os
 from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import parse_qsl
 
 from .audio_file_name import audio_file_name
 from .error_envelope import error_envelope
@@ -17,6 +19,7 @@ from .workspace_error import FileTooLargeError
 AUDIO_CAP = 256 * 1024 * 1024
 NOT_FOUND = "That audio file does not exist."
 TOO_LARGE = "That audio file is larger than 256 MiB, so it cannot be played here."
+CHANGED = "This scene was voiced again. Play it again to hear the new audio."
 UNSATISFIABLE = "That part of the audio file does not exist."
 BASE_HEADERS = (("Content-Type", "audio/wav"), ("Accept-Ranges", "bytes"))
 
@@ -33,7 +36,7 @@ def _read_slice(fd: int, start: int, count: int) -> bytes:
     return b"".join(chunks)
 
 
-def _serve(path: Path, range_header: str | None, key_file: Path | None) -> Response:
+def _serve(path: Path, range_header: str | None, key_file: Path | None, version: str | None) -> Response:
     try:
         opened = open_regular_file(path, AUDIO_CAP, key_file)
     except FileTooLargeError:
@@ -42,16 +45,22 @@ def _serve(path: Path, range_header: str | None, key_file: Path | None) -> Respo
         return error_envelope("not_found", NOT_FOUND)
     fd, size = opened
     try:
+        whole: bytes | None = None
+        if version is not None:  # the version is checked on the bytes of this very descriptor, so a range is never of another take
+            whole = _read_slice(fd, 0, size)
+            if hashlib.sha256(whole).hexdigest() != version:
+                return error_envelope("changed", CHANGED)
         chosen = parse_range(range_header, size)
         if chosen == "unsatisfiable":
             return error_envelope(
                 "bad_request", UNSATISFIABLE, status=416, headers=(("Content-Range", f"bytes */{size}"),)
             )
         if chosen == "ignore":
-            return Response(200, _read_slice(fd, 0, size), BASE_HEADERS, no_store=True)
+            return Response(200, whole if whole is not None else _read_slice(fd, 0, size), BASE_HEADERS, no_store=True)
         start, end = chosen
         headers = (*BASE_HEADERS, ("Content-Range", f"bytes {start}-{end}/{size}"))
-        return Response(206, _read_slice(fd, start, end - start + 1), headers, no_store=True)
+        body = whole[start : end + 1] if whole is not None else _read_slice(fd, start, end - start + 1)
+        return Response(206, body, headers, no_store=True)
     except OSError:
         return error_envelope("not_found", NOT_FOUND)
     finally:
@@ -59,7 +68,10 @@ def _serve(path: Path, range_header: str | None, key_file: Path | None) -> Respo
 
 
 def serve_audio(root_getter: Callable[[], Path], project_id: str, file: str, key_file: Path | None) -> Handler:
-    """GET /api/projects/{id}/audio/{file}: one allowlisted `NNN.wav` with a single `Range`; writes nothing."""
+    """GET /api/projects/{id}/audio/{file}: one allowlisted `NNN.wav` with a single `Range`; writes nothing.
+
+    With `?sha256=<hash>` the file is served only while it hashes to that value (else 409 `changed`).
+    """
 
     def handle(request: Request) -> Response:
         if not audio_file_name(file):  # refused before any filesystem call
@@ -72,7 +84,8 @@ def serve_audio(root_getter: Callable[[], Path], project_id: str, file: str, key
             path = regular_file(directory, "audio", file, key_file=key_file)
             if path is None:
                 return error_envelope("not_found", NOT_FOUND)
-            return _serve(path, request.header("range"), key_file)
+            versions = [value for key, value in parse_qsl(request.query, keep_blank_values=True) if key == "sha256"]
+            return _serve(path, request.header("range"), key_file, versions[0] if versions else None)
 
         return with_root(root_getter, use)
 

@@ -1,40 +1,36 @@
 <script lang="ts">
+  import Mic from '@lucide/svelte/icons/mic';
   // The confirmation for one paid voicing job. The page opens it by phase; only its own confirm button posts.
   // All strings are in CONFIRM_WORDS (proposed wording).
+  import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import type { Snapshot } from '$lib/api/confirm';
   import { CONFIRM_WORDS, confirmSummary, voiceButton } from '$lib/voice/flow';
+  import { DIALOG_ACTIONS, DIALOG_BACKDROP, DIALOG_PANEL, DIALOG_POSITIONER, DIALOG_TITLE, FOCUS_RING } from '$lib/shell/surfaces';
 
-  let { open, snapshot, onconfirm, ondismiss }: { open: boolean; snapshot: Snapshot | null; onconfirm: () => void; ondismiss: () => void } = $props();
-  let dialog = $state<HTMLDialogElement>();
+  let { open, snapshot, local = false, onconfirm, ondismiss }: { open: boolean; snapshot: Snapshot | null; local?: boolean; onconfirm: () => void; ondismiss: () => void } = $props();
+  let back = $state<HTMLButtonElement>();
   const scenes = $derived(snapshot?.scenes ?? 0);
-
-  $effect(() => {
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    else if (!open && dialog.open) dialog.close();
-  });
 </script>
 
-<dialog
-  bind:this={dialog}
-  oncancel={(event) => {
-    event.preventDefault();
-    ondismiss();
-  }}
->
-  <h2>{CONFIRM_WORDS.title}</h2>
-  {#if snapshot}
-    <p>{confirmSummary(scenes, snapshot.characters ?? 0, snapshot.model)}</p>
-  {/if}
-  <p>{CONFIRM_WORDS.quota}</p>
-  <div class="buttons">
-    <button type="button" onclick={ondismiss}>{CONFIRM_WORDS.back}</button>
-    <button type="button" onclick={onconfirm} disabled={snapshot === null}>{voiceButton(scenes)}</button>
-  </div>
-</dialog>
-
-<style>
-  dialog { border: 1px solid #999; border-radius: 6px; padding: 1.25rem; max-width: 30rem; }
-  h2 { margin-top: 0; font-size: 1.1rem; }
-  .buttons { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
-</style>
+<!-- `open` is controlled by the page phase. Escape, a click outside and Back all end in `ondismiss`; nothing but the confirm
+     button posts. First focus goes to Back, never to the paying button. -->
+<Dialog {open} initialFocusEl={() => back ?? null} onOpenChange={(details) => { if (!details.open && open) ondismiss(); }}>
+  <Portal>
+    <Dialog.Backdrop class={DIALOG_BACKDROP} />
+    <Dialog.Positioner class={DIALOG_POSITIONER}>
+      <Dialog.Content class={DIALOG_PANEL}>
+        <Dialog.Title class={DIALOG_TITLE}>{CONFIRM_WORDS.title}</Dialog.Title>
+        <Dialog.Description class="space-y-3">
+          {#if snapshot}
+            <span class="block">{confirmSummary(scenes, snapshot.characters ?? 0, snapshot.model)}</span>
+          {/if}
+          <span class="block">{local ? CONFIRM_WORDS.free : CONFIRM_WORDS.quota}</span>
+        </Dialog.Description>
+        <div class={DIALOG_ACTIONS}>
+          <button type="button" class="btn preset-tonal {FOCUS_RING}" bind:this={back} onclick={ondismiss}>{CONFIRM_WORDS.back}</button>
+          <button type="button" class="btn preset-filled-primary-500 {FOCUS_RING}" onclick={onconfirm} disabled={snapshot === null}><Mic size={16} aria-hidden="true" />{voiceButton(scenes)}</button>
+        </div>
+      </Dialog.Content>
+    </Dialog.Positioner>
+  </Portal>
+</Dialog>

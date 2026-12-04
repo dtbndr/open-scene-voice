@@ -33,7 +33,7 @@ def _offline_clean_env(clean_env):
     """Every test here runs run_align on real files: empty cwd, no key in env, no sockets."""
 
 
-def run(tmp_path, plan_path, out, factory, env=ENV, mode="json", plan_stdin=None):
+def run(tmp_path, plan_path, out, factory, env=ENV, mode="json", plan_stdin=None, aligner=None):
     err = io.StringIO()
     code = run_align(
         plan_path,
@@ -44,12 +44,13 @@ def run(tmp_path, plan_path, out, factory, env=ENV, mode="json", plan_stdin=None
         factory,
         err,
         progress_mode=mode,
+        aligner=aligner,
     )
     return code, err.getvalue()
 
 
-def run_json(tmp_path, plan_path, out, fake, env=ENV):
-    code, err = run(tmp_path, plan_path, out, lambda key: fake, env=env)
+def run_json(tmp_path, plan_path, out, fake, env=ENV, aligner=None):
+    code, err = run(tmp_path, plan_path, out, lambda key: fake, env=env, aligner=aligner)
     lines = err.splitlines()
     assert lines
     return code, [json.loads(line) for line in lines]
@@ -79,7 +80,7 @@ def test_record_routed_scene_is_done_without_started(tmp_path):
         eleven_entry(1, wavs[0], texts[0], alignment=alignment_at(texts[0], {0: 0.2})),
         eleven_entry(2, wavs[1], "other text"),
     )
-    code, evs = run_json(tmp_path, plan_path, out, Fake([body(HELLO)]))
+    code, evs = run_json(tmp_path, plan_path, out, Fake([body(HELLO)]), aligner="openrouter")
     assert code == 0
     scene_events = [e for e in evs if e["event"] == "scene"]
     assert [(e["state"], e["scene"], e["total"], e["message"]) for e in scene_events] == [

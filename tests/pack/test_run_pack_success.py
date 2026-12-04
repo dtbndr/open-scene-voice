@@ -9,15 +9,23 @@ import io
 import os
 
 import pytest
-from pack_run_helper import FakeStdin, make_out, plan_bytes, run_text, scene, write_plan
+from pack_run_helper import (
+    MISSING_NOTE,
+    FakeStdin,
+    make_out,
+    plan_bytes,
+    run_text,
+    scene,
+    write_plan,
+)
 
 from scenevoice.pack import run_pack
 
 MANIFEST = "scene_manifest.csv"
 EXPECTED = (
-    b"scene,label,file,duration_s\n"
-    b"1,One,audio/001.wav,1.000\n"
-    b'2,"Two, too",audio/002.wav,2.000\n'
+    b"scene,marker,line,label,file,duration_s,offset_s,timeline_s,text\n"
+    b"1,scene,,One,audio/001.wav,1.000,0.000,0.000,Hello.\n"
+    b'2,scene,,"Two, too",audio/002.wav,2.000,0.000,1.417,Hello.\n'
 )
 TWO_TOO = [scene(1, "One"), scene(2, "Two, too")]
 
@@ -27,7 +35,7 @@ def test_two_scene_run_from_plan_path_writes_only_the_manifest(tmp_path, capsys)
     code, text = run_text(write_plan(tmp_path, TWO_TOO), out)
     assert code == 0
     assert (out / MANIFEST).read_bytes() == EXPECTED
-    assert text == f"scenevoice pack: OK 2 scenes written to {out}/{MANIFEST}\n"
+    assert text == MISSING_NOTE + f"scenevoice pack: OK 2 scenes written to {out}/{MANIFEST}\n"
     assert sorted(p.name for p in out.iterdir()) == ["audio", MANIFEST]
     assert sorted(p.name for p in (out / "audio").iterdir()) == ["001.wav", "002.wav"]
     assert capsys.readouterr().out == ""
@@ -38,7 +46,7 @@ def test_two_scene_run_from_stdin_buffer(tmp_path):
     err = io.StringIO()
     assert run_pack(None, FakeStdin(plan_bytes(TWO_TOO)), out, err) == 0
     assert (out / MANIFEST).read_bytes() == EXPECTED
-    assert err.getvalue().startswith("scenevoice pack: OK 2 scenes written to ")
+    assert err.getvalue().startswith(MISSING_NOTE + "scenevoice pack: OK 2 scenes written to ")
 
 
 def test_runner_has_plan_stdin_directory_stderr_then_optional_editor():
@@ -123,5 +131,5 @@ def test_rename_failure_after_checks_leaves_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "replace", fail)
     code, text = run_text(write_plan(tmp_path), out)
     assert len(calls) == 1, "the checks all passed and the rename was attempted"
-    assert code == 1 and text.startswith("scenevoice pack: FAIL ") and text.count("\n") == 1
+    assert code == 1 and text == MISSING_NOTE + "scenevoice pack: FAIL could not write scene_manifest.csv\n"
     assert sorted(os.listdir(out)) == before

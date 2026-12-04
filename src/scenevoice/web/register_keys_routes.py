@@ -5,6 +5,7 @@ from pathlib import Path
 from scenevoice.keys.key_names import KEY_NAMES
 
 from .absolute_keys_file import absolute_keys_file
+from .absolute_tools_file import absolute_tools_file
 from .child_env import child_env
 from .cli_result import CliResult
 from .delete_key import delete_key
@@ -26,9 +27,9 @@ def register_keys_routes(
     """Route table entries for the keys API; merge into the server's table (one call per server).
 
     `environ` is the server's own environment: the children get it without the five key variables and with
-    an absolute key-file override. The mutation lock is created here, so it is per server.
+    absolute key-file and tools-file overrides. The mutation lock is created here, so it is per server.
     """
-    env = child_env(absolute_keys_file(environ))
+    env = child_env(absolute_tools_file(absolute_keys_file(environ)))
     ignored = list(ignored_environment)
     region = suggested_region()
     lock = threading.Lock()

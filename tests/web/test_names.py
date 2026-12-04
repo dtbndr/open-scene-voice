@@ -6,6 +6,7 @@ import pytest
 
 from scenevoice.web import (
     absolute_keys_file,
+    absolute_tools_file,
     audio_file_name,
     build_allowlist,
     exact_entry,
@@ -232,3 +233,11 @@ def test_spelling_conflict_true_only_for_an_unlisted_casefold_twin(fake_listing,
 
 def test_spelling_conflict_is_false_for_a_missing_directory(tmp_path):
     assert not spelling_conflict(tmp_path / "missing", "script.md")
+
+
+def test_p1_relative_tools_file_override_becomes_absolute_against_server_cwd(tmp_path, monkeypatch):
+    # P1: web children run in another folder and must read the same tool settings.
+    monkeypatch.chdir(tmp_path)
+    env = {"SCENEVOICE_TOOLS_FILE": "rel/tools.env"}
+    assert absolute_tools_file(env) == {"SCENEVOICE_TOOLS_FILE": str(tmp_path.resolve() / "rel" / "tools.env")}
+    assert env["SCENEVOICE_TOOLS_FILE"] == "rel/tools.env"

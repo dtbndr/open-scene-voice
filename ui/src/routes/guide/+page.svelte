@@ -20,18 +20,19 @@
     }
   });
 
-  function tag(level: number | undefined): string {
-    const n = typeof level === 'number' ? Math.min(Math.max(Math.trunc(level), 1), 6) : 2;
-    return `h${n}`;
+  function level(value: number | undefined): number {
+    return typeof value === 'number' ? Math.min(Math.max(Math.trunc(value) || 2, 1), 6) : 2;
   }
+  // Literal class names so Tailwind emits them; smaller than Skeleton's page-title sizes.
+  const SIZES = ['h3', 'h4', 'h5', 'h6', 'h6', 'h6'];
 </script>
 
 <svelte:head>
   <title>Script guide - SceneVoice</title>
 </svelte:head>
 
-<article>
-  <p class="back">Back to the script: close this tab. Your script is still open in the first tab.</p>
+<article class="max-w-2xl space-y-3 leading-relaxed">
+  <p class="opacity-70">Back to the script: close this tab. Your script is still open in the first tab.</p>
   {#if failed}
     <p role="alert">The script guide could not be loaded. Close this tab and try again.</p>
   {:else if blocks === null}
@@ -39,17 +40,17 @@
   {:else}
     {#each blocks as block, index (index)}
       {#if block.kind === 'heading'}
-        <svelte:element this={tag(block.level)}>{block.text ?? ''}</svelte:element>
+        <svelte:element this={`h${level(block.level)}`} class="mt-4 {SIZES[level(block.level) - 1]}">{block.text ?? ''}</svelte:element>
       {:else if block.kind === 'paragraph'}
         <p>{@render runs(block.parts ?? [])}</p>
       {:else if block.kind === 'list'}
-        <ul>
+        <ul class="list-disc space-y-1 pl-6">
           {#each block.items ?? [] as item, itemIndex (itemIndex)}
             <li>{@render runs(item)}</li>
           {/each}
         </ul>
       {:else if block.kind === 'code'}
-        <pre><code>{block.text ?? ''}</code></pre>
+        <pre class="pre"><code class="code">{block.text ?? ''}</code></pre>
       {:else}
         <p>{block.text ?? ''}</p>
       {/if}
@@ -57,25 +58,4 @@
   {/if}
 </article>
 
-{#snippet runs(parts: Part[])}{#each parts as part, partIndex (partIndex)}{#if part.code}<code>{part.text}</code>{:else}{part.text}{/if}{/each}{/snippet}
-
-<style>
-  article {
-    max-width: 44rem;
-    margin: 0 auto;
-    padding: 1rem;
-    line-height: 1.5;
-  }
-  .back {
-    color: #555;
-  }
-  pre {
-    background: #f4f4f4;
-    padding: 0.75rem;
-    overflow-x: auto;
-    white-space: pre-wrap;
-  }
-  code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-</style>
+{#snippet runs(parts: Part[])}{#each parts as part, partIndex (partIndex)}{#if part.code}<code class="code">{part.text}</code>{:else}{part.text}{/if}{/each}{/snippet}

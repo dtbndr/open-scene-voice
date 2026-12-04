@@ -16,7 +16,7 @@ from scenevoice.pack.line_marker import line_marker
 from scenevoice.pack.line_timing import LineTiming
 from scenevoice.pack.ordered_notes import ordered_notes
 from scenevoice.pack.parse_line_timings import parse_line_timings
-from scenevoice.pack.place_markers import place_markers
+from scenevoice.pack.place_markers import MarkerLayout, layout_markers, place_markers
 from scenevoice.pack.rational_time import rational_time
 from scenevoice.pack.read_line_timings_file import read_line_timings_file
 from scenevoice.pack.run_pack import run_pack
@@ -77,6 +77,8 @@ __all__ = [
     "line_marker",
     "parse_line_timings",
     "place_markers",
+    "layout_markers",
+    "MarkerLayout",
     "rational_time",
     "read_line_timings_file",
     "run_pack",

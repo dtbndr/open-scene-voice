@@ -7,22 +7,29 @@ from .record_read import RecordRead
 def listen_scenes(scenes: tuple[PlannedScene, ...], record: RecordRead, hashes: Mapping[int, str]) -> int:
     """The estimated number of scenes `align` would send to transcription: a mirror of align check 5a.
 
+    Every voice counts the same: a scene of a local provider (Kokoro, Piper, Qwen) is transcribed when the caller names
+    `--aligner openrouter`, so it is listened like any other scene unless its alignment is usable (paid call without
+    confirm: the count is never below what an explicit hosted run sends). With no aligner named the CLI keeps local
+    voices local, so the `aligner=None` echo over-estimates on purpose; the web always names the aligner.
     A scene is free only when the record parses, at least one entry for a plan scene has an alignment, and this
     scene's entry has an alignment whose joined characters equal the plan body. Every other scene counts as listened.
-    Where the CLI would fail instead (a plan scene with no entry, or an aligned entry whose sha256 differs from its
-    WAV's) every scene counts as listened: the documented upper bound, never a refusal.
+    With no aligner named the CLI also fails on an aligned entry whose characters differ from the plan body; that
+    scene still counts as listened, since `--aligner openrouter` sends it.
+    Where the CLI would fail whatever the aligner (a plan scene with no entry, or an aligned entry whose sha256 differs
+    from its WAV's) every scene counts as listened: the documented upper bound, never a refusal.
     """
     total = len(scenes)
     if record.state != "ok":
         return total
     entries = {item.ordinal: item for item in record.items}
-    if not any(entries[s.ordinal].characters is not None for s in scenes if s.ordinal in entries):
+    present = [entries[s.ordinal] for s in scenes if s.ordinal in entries]
+    if not any(e.characters is not None for e in present):
         return total
     listened = 0
     for scene in scenes:
         entry = entries.get(scene.ordinal)
         if entry is None:
-            return total
+            return total  # The CLI fails (re-run synth --scene N) before any call: keep the upper bound.
         if entry.characters is None:
             listened += 1
             continue

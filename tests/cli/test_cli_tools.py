@@ -1,0 +1,103 @@
+"""`scenevoice tools` through `main`. PATH is always a tmp folder: no real tool is detected or run."""
+
+import json
+import stat
+from pathlib import Path
+
+import pytest
+from tools_helper import fake_tool, fake_whisper_tools
+
+from scenevoice.cli.main import main
+
+WHISPER = "SCENEVOICE_WHISPER_MODEL"
+
+
+@pytest.fixture
+def user_bin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    directory = tmp_path / "user-bin"
+    directory.mkdir()
+    monkeypatch.setenv("PATH", str(directory))
+    return directory
+
+
+def report(capsys) -> dict:
+    return json.loads(capsys.readouterr().out)
+
+
+def whisper_report(capsys) -> dict:
+    return {tool["name"]: tool for tool in report(capsys)["tools"]}["whisper-cli"]
+
+
+def test_security_write_outside_workspace_tools_set_and_remove_touch_only_the_tools_file(
+    tmp_path, monkeypatch, user_bin, capsys
+):
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    monkeypatch.setenv("SCENEVOICE_TOOLS_FILE", str(tmp_path / "config" / "tools.env"))
+    before = set(tmp_path.rglob("*"))
+    value = str(tmp_path / "models" / "it's.bin")
+    assert main(["tools", "set", WHISPER, value]) == 0
+    added = {tmp_path / "config", tmp_path / "config" / "tools.env"}
+    assert set(tmp_path.rglob("*")) - before == added
+    capsys.readouterr()
+    assert main(["tools", "status"]) == 0
+    saved = {s["name"]: (s["value"], s["source"]) for s in report(capsys)["settings"]}
+    assert saved[WHISPER] == (value, "tools file")
+    assert main(["tools", "remove", WHISPER]) == 0
+    assert set(tmp_path.rglob("*")) - before == added
+    assert (tmp_path / "config" / "tools.env").read_text() == ""
+
+
+def test_p1_tools_set_refuses_a_relative_path_and_writes_nothing(tmp_path, monkeypatch, user_bin):
+    # P1: wiring for the shared value check.
+    path = tmp_path / "config" / "tools.env"
+    monkeypatch.setenv("SCENEVOICE_TOOLS_FILE", str(path))
+    assert main(["tools", "set", WHISPER, "models/ggml.bin"]) == 1
+    assert not path.exists()
+
+
+def test_p1_tools_status_reports_presence_without_running_anything(tmp_path, monkeypatch, user_bin, capsys):
+    # P1: status is the cheap look; only check runs a tool.
+    assert main(["tools", "status"]) == 0
+    assert whisper_report(capsys)["available"] is False
+    model = tmp_path / "ggml-fake.bin"
+    model.write_bytes(b"model")
+    monkeypatch.setenv(WHISPER, str(model))
+    fake_tool(user_bin, "whisper-cli", f"open({str(tmp_path / 'ran')!r}, 'w').close()")
+    assert main(["tools", "status"]) == 0
+    assert whisper_report(capsys)["available"] is True
+    assert not (tmp_path / "ran").exists()
+
+
+@pytest.mark.parametrize(("written", "available"), [(b'{"transcription": []}', True), (b"not json", False)])
+def test_p1_whisper_is_available_only_after_a_run_that_wrote_readable_json(
+    tmp_path, monkeypatch, capsys, written, available
+):
+    # P1: a broken whisper-cli is never shown as usable; silence heard as no words still passes.
+    # security: the smoke run's folder is private and removed.
+    for name, value in fake_whisper_tools(tmp_path, written).items():
+        monkeypatch.setenv(name, value)
+    record = tmp_path / "record.json"
+    whisper = Path(tmp_path / "user-bin" / "whisper-cli")
+    whisper.write_text(
+        whisper.read_text(encoding="utf-8")
+        + f"\nimport json\nopen({str(record)!r}, 'w').write(json.dumps({{'cwd': os.getcwd(), 'mode': os.stat('.').st_mode}}))\n",
+        encoding="utf-8",
+    )
+    assert main(["tools", "check"]) == 0
+    tool = whisper_report(capsys)
+    assert tool["available"] is available and tool["path"] == str(whisper)
+    seen = json.loads(record.read_text())
+    assert stat.S_IMODE(seen["mode"]) == 0o700
+    assert not Path(seen["cwd"]).exists()
+
+
+def test_p1_tools_check_with_tool_runs_only_that_tool(tmp_path, monkeypatch, capsys):
+    # P1: per-tool check lets the web server run each tool with its own timeout and re-check one tool on change.
+    for name, value in fake_whisper_tools(tmp_path, b'{"transcription": []}').items():
+        monkeypatch.setenv(name, value)
+    assert main(["tools", "check", "--tool", "whisper-cli"]) == 0
+    tools = report(capsys)["tools"]
+    assert [t["name"] for t in tools] == ["whisper-cli"]
+    assert tools[0]["available"] is True

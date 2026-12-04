@@ -6,11 +6,16 @@ from scenevoice.align.word_tokens import word_tokens
 
 def match_scene(
     sentences: list[str], heard: list[tuple[str, float]]
-) -> list[int | None]:
-    """Return one start_ms (or None) per sentence, matching the whole scene at once."""
+) -> list[tuple[int | None, bool]]:
+    """Return one (start_ms, first_word_unheard) per sentence, matching the whole scene at once.
+
+    The flag is True when the sentence has a start but its first word was not matched, so the start may be late.
+    """
     script: list[str] = []
     owners: list[int] = []
+    begins: list[int] = []
     for index, sentence in enumerate(sentences):
+        begins.append(len(script))
         tokens = word_tokens(sentence)
         script.extend(tokens)
         owners.extend([index] * len(tokens))
@@ -23,12 +28,11 @@ def match_scene(
         if position in matched:
             hits[owner] += 1
             first.setdefault(owner, position)
-    result: list[int | None] = []
+    result: list[tuple[int | None, bool]] = []
     for index in range(len(sentences)):
-        if totals[index] == 0:
-            result.append(None)
-        elif hits[index] * 100 >= totals[index] * MATCH_THRESHOLD:
-            result.append(seconds_to_ms(heard[matched[first[index]]][1]))
-        else:
-            result.append(None)
+        start = None
+        if totals[index] and hits[index] * 100 >= totals[index] * MATCH_THRESHOLD:
+            start = seconds_to_ms(heard[matched[first[index]]][1])
+        unheard = start is not None and first[index] != begins[index]
+        result.append((start, unheard))
     return result

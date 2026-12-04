@@ -13,6 +13,7 @@ from detail_helper import (
     sha,
 )
 from line_markers_helper import write_timings
+from tools_helper import fake_whisper_tools
 from web_http_helper import make_request
 
 from scenevoice.web import CliResult, get_project_detail
@@ -39,9 +40,10 @@ def project(tmp_path):
 
 @pytest.fixture
 def detail(project, launch):
-    def call(run=None, *, job_active=False, key_file=None, project_id="p"):
+    def call(run=None, *, job_active=False, key_file=None, project_id="p", environ=None):
         handler = get_project_detail(
-            lambda: project.parent, project_id, key_file, run or passing(BODIES), launch, threading.Lock(), lambda: job_active
+            lambda: project.parent, project_id, key_file, run or passing(BODIES), launch, threading.Lock(), lambda: job_active,
+            environ or {},
         )
         response = handler(make_request("GET", f"/api/projects/{project_id}"))
         return response, json.loads(response.body)
@@ -49,10 +51,31 @@ def detail(project, launch):
     return call
 
 
+def test_line_markers_audio_seconds_sums_voiced_wav_lengths_and_is_null_when_one_is_unreadable(detail, project):
+    # P1 (rule 17, the price estimate): the card's price needs every voiced scene's length; one unreadable header drops it to the call count.
+    import io
+    import wave
+
+    def wav(seconds):
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(8000)
+            out.writeframes(b"\0\0" * int(8000 * seconds))
+        return buffer.getvalue()
+
+    voiced_project(project)
+    (project / "audio" / "001.wav").write_bytes(wav(2.5))
+    assert detail()[1]["line_markers"]["audio_seconds"] is None  # scene 2 is not a readable WAV
+    (project / "audio" / "002.wav").write_bytes(wav(1.5))
+    assert detail()[1]["line_markers"]["audio_seconds"] == 4.0
+
+
 EMPTY = {
     "script": {"present": False, "ok": False, "revision": None, "problem": None, "scenes": [], "total_characters": 0},
     "audio": {"scenes": [], "extra_ordinals": [], "record": "none", "settings": None},
-    "line_markers": {"state": "none", "stale_scenes": [], "listen_scenes": 0},
+    "line_markers": {"state": "none", "stale_scenes": [], "listen_scenes": 0, "audio_seconds": 0.0, "hosted_price_usd_per_second": 0.00000333},
     "beats": {"state": "none"},
     "pack": {"manifest": False, "timeline": False},
     "kept_backups": False,
@@ -74,8 +97,18 @@ def test_an_unknown_or_invalid_project_is_404_and_runs_no_plan(detail):
 def test_an_empty_project_is_the_whole_shape_with_nothing_set_and_no_plan_run(detail):
     run = passing(BODIES)
     response, body = detail(run)
+    assert body.pop("aligner_ready") is False  # an empty environment: no tool on PATH
+    assert body.pop("aligner_checking") is False
     assert (response.status, response.no_store, body) == (200, True, EMPTY)
     assert run.calls == []
+
+
+def test_aligner_ready_is_whisper_presence_in_the_servers_environment_p1(detail, tmp_path):
+    # P1 (wiring): the free line timing is offered when whisper-cli and its model are present, and not
+    # otherwise (the web then asks for the paid aligner behind its confirmation)
+    environ = fake_whisper_tools(tmp_path, b"{}")
+    assert detail(environ=environ)[1]["aligner_ready"] is True
+    assert detail(environ={**environ, "SCENEVOICE_WHISPER_MODEL": str(tmp_path / "gone.bin")})[1]["aligner_ready"] is False
 
 
 def test_a_saved_script_gives_scenes_with_code_point_characters_total_and_revision(detail, project):
@@ -146,19 +179,23 @@ def test_a_voiced_gemini_project_reports_each_scene_and_the_common_settings(deta
     _, body = detail()
     assert body["audio"] == {
         "scenes": [
-            {"ordinal": 1, "voiced": True, "recorded": True, "wav_matches_record": True, "text_matches": None},
-            {"ordinal": 2, "voiced": True, "recorded": True, "wav_matches_record": True, "text_matches": None},
+            {"ordinal": 1, "voiced": True, "sha256": sha(WAVS[1]), "recorded": True, "wav_matches_record": True, "text_matches": None,
+             "voiced_text": BODIES[0]},  # no witness yet (line_timings.json comes at Pack): the plan body, not an error
+            {"ordinal": 2, "voiced": True, "sha256": sha(WAVS[2]), "recorded": True, "wav_matches_record": True, "text_matches": None,
+             "voiced_text": BODIES[1]},
         ],
         "extra_ordinals": [], "record": "ok",
         "settings": {"voice": "Leda", "model": "gemini-3.8-flash-tts", "language": "en-GB", "instruction": None},
     }
+    (project / "audio" / "002.wav").unlink()
+    assert [s["voiced_text"] for s in detail()[1]["audio"]["scenes"]] == [BODIES[0], None]  # unvoiced: no text
 
 
 def test_text_matches_follows_the_record_alignment_and_is_false_for_an_edited_script(detail, project):
     voiced_project(project, eleven=True)
     assert [s["text_matches"] for s in detail()[1]["audio"]["scenes"]] == [True, True]
     _, edited = detail(passing(["Caf\xe9 one.", "Changed words."]))
-    assert [s["text_matches"] for s in edited["audio"]["scenes"]] == [True, False]
+    assert [(s["text_matches"], s["voiced_text"]) for s in edited["audio"]["scenes"]] == [(True, BODIES[0]), (False, BODIES[1])]
     assert edited["can"]["synth"]["rest"] is False  # the false witness refuses voicing the rest
 
 
@@ -171,6 +208,7 @@ def test_a_fresh_line_timings_entry_is_the_witness_for_a_gemini_scene(detail, pr
     ]}))
     scenes = detail()[1]["audio"]["scenes"]
     assert [s["text_matches"] for s in scenes] == [True, None]  # scene 2's entry is stale: no witness
+    assert [s["voiced_text"] for s in scenes] == ["Caf\xe9 one.", BODIES[1]]  # the stale entry's "Two" is not shown
 
 
 def test_a_wav_that_differs_from_the_record_is_flagged_and_an_unreadable_record_is_reported(detail, project):
@@ -200,9 +238,13 @@ def test_the_key_file_is_never_read_as_the_record(detail, project):
 
 def test_line_markers_report_state_stale_scenes_and_the_listen_estimate(detail, project):
     voiced_project(project)
-    assert detail()[1]["line_markers"] == {"state": "none", "stale_scenes": [], "listen_scenes": 2}
+    assert detail()[1]["line_markers"] == {
+        "state": "none", "stale_scenes": [], "listen_scenes": 2, "audio_seconds": None, "hosted_price_usd_per_second": 0.00000333,
+    }
     write_timings(project, [(1, sha(WAVS[1]), [0]), (2, sha(WAVS[2]), [0])])
-    assert detail()[1]["line_markers"] == {"state": "fresh", "stale_scenes": [], "listen_scenes": 2}
+    assert detail()[1]["line_markers"] == {
+        "state": "fresh", "stale_scenes": [], "listen_scenes": 2, "audio_seconds": None, "hosted_price_usd_per_second": 0.00000333,
+    }
     write_timings(project, [(1, sha(WAVS[1]), [0]), (2, "9" * 64, [0])])
     assert detail()[1]["line_markers"]["stale_scenes"] == [2]
     (project / "line_timings.json").write_text("{")

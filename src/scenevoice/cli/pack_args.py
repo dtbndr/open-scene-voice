@@ -18,13 +18,13 @@ def add_pack_parser(subparsers) -> None:
         "pack",
         usage="%(prog)s [-h] [--progress {text,json}] [--editor {resolve}] [PLAN] DIR",
         allow_abbrev=False,
-        help="write scene_manifest.csv in DIR, beside the synthesized audio folder",
+        help="write scene_manifest.csv (clips plus scene and line markers) in DIR, beside the audio folder",
     )
     pack.set_defaults(plan=None)
     add_progress_argument(pack)
     pack.add_argument(
         "--editor", choices=["resolve"], default=None,
-        help="also write resolve_timeline.otio (scene markers) for DaVinci Resolve",
+        help="also write resolve_timeline.otio (audio, scene and line markers) for DaVinci Resolve",
     )
     pack.add_argument(
         "paths", nargs="+", action=_PlanAndDir, metavar="[PLAN] DIR",

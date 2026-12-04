@@ -251,10 +251,11 @@ def test_a_non_zero_exit_an_oserror_and_a_timeout_result_are_a_502_with_no_path_
 
 
 def test_an_unsupported_platform_is_a_501_with_a_plain_sentence_and_the_launcher_is_not_called(project):
+    # P1: unsupported-platform reveal message uses OS-neutral "Open folder" wording, ends with ".", and leaks no path.
     launch = Recorder()
     status, error_kind, message = kind(ask(project, launch, platform="win32"))
     assert (status, error_kind) == (501, "unsupported")
-    assert message.endswith(".") and str(project) not in message
+    assert "Open folder" in message and message.endswith(".") and str(project) not in message
     assert launch.calls == []
 
 

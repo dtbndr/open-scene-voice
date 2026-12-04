@@ -1,4 +1,5 @@
 from .absolute_keys_file import absolute_keys_file
+from .absolute_tools_file import absolute_tools_file
 from .audio_file_name import audio_file_name
 from .audio_scan import AudioScan
 from .authenticate import authenticate
@@ -56,6 +57,7 @@ from .get_pack_zip import get_pack_zip
 from .get_project_detail import get_project_detail
 from .get_projects import get_projects
 from .get_script import get_script
+from .get_timings import get_timings
 from .hash_wav import hash_wav
 from .ignored_environment import ignored_environment
 from .is_key_file import is_key_file
@@ -147,6 +149,7 @@ from .rest_runs import rest_runs
 from .restart_hook import restart_hook
 from .restart_names import RESTART_FIXED, restart_names
 from .reveal_argv import reveal_argv
+from .review_marks import get_marks, post_marks
 from .route_table import Gate, Handler, RouteTable
 from .run_cli import run_cli
 from .run_opener import run_opener
@@ -246,6 +249,7 @@ __all__ = [
     "WorkspaceKeyFileError",
     "ZipAdmission",
     "absolute_keys_file",
+    "absolute_tools_file",
     "audio_file_name",
     "authenticate",
     "bind_runner",
@@ -271,7 +275,9 @@ __all__ = [
     "get_pack_zip",
     "get_projects",
     "get_beats",
+    "get_marks",
     "get_script",
+    "get_timings",
     "ignored_environment",
     "is_key_file",
     "is_project_id",
@@ -297,6 +303,7 @@ __all__ = [
     "post_reveal",
     "project_dir",
     "put_key",
+    "post_marks",
     "put_script",
     "read_cookie",
     "read_json_body",

@@ -66,8 +66,8 @@ def test_command_help(command, capsys):
         assert phrase not in text, phrase
 
 
-def test_synth_help_lists_four_models_and_thirty_voices():
-    assert len(MODELS) == 4 and len(VOICES) == 30
+def test_synth_help_lists_five_models_and_thirty_voices():
+    assert len(MODELS) == 7 and len(VOICES) == 30
 
 
 def test_pack_help_shows_plan_dir_shape_on_the_first_line(capsys):

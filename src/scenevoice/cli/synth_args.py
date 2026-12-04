@@ -20,13 +20,21 @@ def add_synth_parser(subparsers) -> None:
         "--voice", required=True, metavar="VOICE",
         help="voice: with a Gemini model, one of the 30 prebuilt voices, exact match: "
         f"{', '.join(VOICES)}; with an ElevenLabs model, an ElevenLabs voice ID instead "
-        "(checked only as non-blank)",
+        "(checked only as non-blank); with a Kokoro model, an English voice name (af_*, am_*, bf_* or bm_*) "
+        "cached for hexgrad/Kokoro-82M, exact match; with a Piper model, an English voice name (en_*) "
+        "from SCENEVOICE_PIPER_VOICES_DIR, exact match; "
+        "with a Qwen model, one of the 9 Qwen voices (serena, vivian, uncle_fu, ryan, aiden, ono_anna, sohee, eric, dylan), "
+        "exact match",
     )
     synth.add_argument(
         "--model", required=True, choices=MODELS,
         help="TTS model (required, no default); the provider is inferred from it: "
         "gemini-3.8-flash-tts and gemini-3.8-flash-lite-tts use Vertex, "
-        "eleven_flash_v2_5 and eleven_v4 use ElevenLabs",
+        "eleven_flash_v2_5 and eleven_v4 use ElevenLabs, "
+        "kokoro runs on this computer (no key; uses your installed kokoro and cached hexgrad/Kokoro-82M voices), "
+        "piper runs on this computer (no key; uses your installed piper and SCENEVOICE_PIPER_VOICES_DIR), "
+        "qwen3-tts-customvoice runs on this computer (no key; uses your installed mlx_audio.tts.generate "
+        "and SCENEVOICE_QWEN_MODEL)",
     )
     synth.add_argument(
         "--language", default=None, type=_not_blank,

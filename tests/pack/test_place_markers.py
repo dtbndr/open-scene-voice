@@ -57,6 +57,14 @@ def test_1500_frame_case_skips_line_at_zero():
     assert skipped == [(1, 1)]
 
 
+def test_zero_frame_clip_places_nothing_and_skips_every_wanted_marker():
+    # P1 (WS57 A1): a 0-frame clip (no-editor path, WAV under one frame) once got a line marker
+    # clamped to start - 1, before the clip; a null start is not wanted, so it is not skipped.
+    placed, skipped = one(30, 0, [0, None, 5000])
+    assert placed == []
+    assert skipped == [(1, 0), (1, 1), (1, 3)]
+
+
 def test_null_start_makes_no_marker_but_next_keeps_its_number():
     placed, skipped = one(0, 100, [1000, None, 2000])
     assert placed == [(0, 1, 0), (24, 1, 1), (48, 1, 3)]

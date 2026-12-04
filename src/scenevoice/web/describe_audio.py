@@ -7,20 +7,27 @@ from .timings_read import TimingsRead
 
 
 def describe_audio(scenes: tuple[PlannedScene, ...], audio: AudioScan, record: RecordRead, timings: TimingsRead) -> dict[str, object]:
-    """The `audio` object of the project detail: per plan scene voiced, recorded, WAV-matches-record and text witness."""
+    """The `audio` object of the project detail: per plan scene voiced, recorded, WAV-matches-record and text witness.
+
+    `voiced_text` is the witness's text, else the plan body (no witness yet is common before Pack and not an error);
+    None for an unvoiced scene.
+    """
     entries = {item.ordinal: item for item in record.items}
     rows = []
     for scene in scenes:
         ordinal = scene.ordinal
         voiced = ordinal in audio.hashes
         item = entries.get(ordinal)
+        verdict, text = text_witness(scene, item, audio.hashes[ordinal], timings) if voiced else (None, None)
         rows.append(
             {
                 "ordinal": ordinal,
                 "voiced": voiced,
+                "sha256": audio.hashes[ordinal] if voiced else None,  # the version of the audio: the player's URL and the "Sounds good" mark carry it
                 "recorded": item is not None,
                 "wav_matches_record": item.sha256 == audio.hashes[ordinal] if voiced and item is not None else None,
-                "text_matches": text_witness(scene, item, audio.hashes[ordinal], timings) if voiced else None,
+                "text_matches": verdict,
+                "voiced_text": (text if text is not None else scene.body) if voiced else None,
             }
         )
     planned = {scene.ordinal for scene in scenes}

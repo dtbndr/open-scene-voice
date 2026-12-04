@@ -6,6 +6,8 @@ export interface SnapshotInputs {
   voice?: string;
   language?: string;
   instruction?: string;
+  /** align only: the aligner the echo is computed for. */
+  aligner?: 'local' | 'openrouter';
 }
 
 export interface Snapshot {
@@ -19,6 +21,7 @@ export interface Snapshot {
   readonly voice: string | null;
   readonly language: string | null;
   readonly instruction: string | null;
+  readonly aligner: 'local' | 'openrouter' | null;
 }
 
 function need<T>(value: T | null | undefined, what: string): T {
@@ -52,8 +55,10 @@ export function snapshotFor(
     return Object.freeze(blank(kind, mode));
   }
   if (kind === 'align') {
-    scenes = count(detail.line_markers?.listen_scenes, 'listen_scenes');
-    return Object.freeze({ ...blank(kind, mode), scenes, revision });
+    // The local aligner is free: its echo is 0 scenes whatever the count says (the count is what OpenRouter would listen to).
+    const aligner = inputs.aligner ?? null;
+    scenes = aligner === 'local' ? 0 : count(detail.line_markers?.listen_scenes, 'listen_scenes');
+    return Object.freeze({ ...blank(kind, mode), scenes, revision, aligner });
   }
 
   let picked = planned;
@@ -97,7 +102,8 @@ function blank(kind: JobKind, mode: JobMode | null) {
     revision: null,
     voice: null,
     language: null,
-    instruction: null
+    instruction: null,
+    aligner: null
   } as {
     kind: JobKind;
     mode: JobMode | null;
@@ -109,6 +115,7 @@ function blank(kind: JobKind, mode: JobMode | null) {
     voice: string | null;
     language: string | null;
     instruction: string | null;
+    aligner: 'local' | 'openrouter' | null;
   };
 }
 
@@ -118,7 +125,7 @@ export function startBody(snapshot: Snapshot): StartBody {
   if (kind === 'pack') return { kind };
   const revision = need(snapshot.revision, 'revision');
   const scenes = count(snapshot.scenes, 'scenes');
-  if (kind === 'align') return { kind, confirm: { scenes, revision } };
+  if (kind === 'align') return snapshot.aligner ? { kind, aligner: snapshot.aligner, confirm: { scenes, revision } } : { kind, confirm: { scenes, revision } };
   const characters = count(snapshot.characters, 'characters');
   const model = need(snapshot.model, 'model');
   const confirm = { scenes, characters, model, revision };

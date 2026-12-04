@@ -11,6 +11,11 @@ from scenevoice.align.route_record import route_record
 from scenevoice.align.say_scene import say_scene
 from scenevoice.align.serialize_timings import serialize_timings
 from scenevoice.align.transcriber import TranscriberFactory
+from scenevoice.align.whisper_line_timer import (
+    AlignerUnavailable,
+    LocalAlignerFactory,
+    make_whisper_aligner,
+)
 from scenevoice.align.write_timings_file import write_timings_file
 from scenevoice.keys import missing_key_message
 from scenevoice.pack import (
@@ -20,10 +25,30 @@ from scenevoice.pack import (
     check_pack_plan,
 )
 from scenevoice.progress import Failure
-from scenevoice.synth import load_scene_wavs, resolve_env
+from scenevoice.synth import (
+    load_record,
+    load_scene_wavs,
+    provider_for_model,
+    resolve_env,
+)
 from scenevoice.validation import Violation
 
 _KEY = ALIGN_ENV_NAMES[0]
+_LOCAL_VOICE_NOT_READY = (
+    "This pack uses {name}, so line markers are found on your computer, and {problem}"
+)
+
+
+def _local_name(directory: str | Path, local: set[int]) -> str:
+    """The display name of the local provider of the pack (one provider per script): `Kokoro` or `Piper`."""
+    record = load_record(Path(directory))
+    if not isinstance(record, tuple):
+        return "Kokoro"
+    for entry in record:
+        spec = provider_for_model(entry.model)
+        if entry.ordinal in local and spec is not None:
+            return spec.id.capitalize()
+    return "Kokoro"
 
 
 def run_align(
@@ -36,6 +61,8 @@ def run_align(
     stderr,
     key_file_path: str | Path | None = None,
     progress_mode: str = "text",
+    aligner: str | None = None,
+    local_aligner_factory: LocalAlignerFactory | None = None,
 ) -> int:
     """Checks 2 to 8 in contract order; stdout stays empty; returns 0 or 1."""
     secrets = [process_env.get(_KEY)]
@@ -71,8 +98,33 @@ def run_align(
     routing = route_record(scenes, wavs, directory)
     if isinstance(routing, str):
         return fail(routing, "invalid_input")
+    if aligner is None and routing.mismatched:
+        # Paid call without confirm: a scene edited since voicing is never transcribed unless a flag asks.
+        n = routing.mismatched[0]
+        return fail(
+            f"synth_record.json alignment text differs from plan body for scene {n}, re-run synth --scene {n}, "
+            "or run align with --aligner local to time the existing audio at no cost",
+            "invalid_input",
+        )
     transcriber = None
-    if any(route is None for route in routing.routes):
+    local_aligner = None
+    use_local = aligner == "local"
+    # Scenes of a local provider align on this computer unless the caller explicitly asked for OpenRouter
+    # (paid call only on an explicit flag); then they are transcribed like any other scene.
+    kokoro = set() if aligner == "openrouter" else set(routing.local)
+    local_name = _local_name(directory, kokoro) if kokoro else ""
+    needs_transcription = any(
+        route is None and scene.ordinal not in kokoro
+        for scene, route in zip(scenes, routing.routes, strict=True)
+    )
+    if kokoro or (use_local and needs_transcription):
+        # The local path reads no key, .env or key file and never builds the OpenRouter client.
+        try:
+            local_aligner = (local_aligner_factory or make_whisper_aligner)(process_env, directory)
+        except AlignerUnavailable as error:
+            text = _LOCAL_VOICE_NOT_READY.format(name=local_name, problem=error) if kokoro else str(error)
+            return fail(Failure(text, kind="other"), "other")
+    if needs_transcription and not use_local:
         # Check 5a: the key file, like ./.env, is read only when some scene needs transcription.
         env = resolve_env(
             process_env,
@@ -96,19 +148,23 @@ def run_align(
             results.append(route)
             say_scene(say, json_mode, "done", n, total, f"scene {n}/{total} from synth record")
             continue
-        assert transcriber is not None
-        say_scene(say, json_mode, "started", n, total, f"scene {n}/{total} transcribing")
-        outcome = align_scene(scene, wav, transcriber)
+        if local_aligner is not None and (use_local or n in kokoro):
+            say_scene(say, json_mode, "started", n, total, f"scene {n}/{total} aligning locally")
+            outcome = local_aligner(scene, wav)
+        else:
+            assert transcriber is not None
+            say_scene(say, json_mode, "started", n, total, f"scene {n}/{total} transcribing")
+            outcome = align_scene(scene, wav, transcriber)
         if isinstance(outcome, str):
             kind = outcome.kind if isinstance(outcome, Failure) else "other"
             status = outcome.status if isinstance(outcome, Failure) else None
             return fail(Failure(f"scene {n}: {outcome}", kind=kind, scene=n, status=status), kind)
         results.append(outcome)
         say_scene(say, json_mode, "done", n, total, f"scene {n}/{total} aligned")
-    for note in format_notes(results, routing):
+    for note in format_notes(results, routing, local=use_local):
         say(note)
     problem = write_timings_file(directory, serialize_timings(results))
     if problem is not None:
         return fail(problem, "other")
-    say(format_ok(results, routing))
+    say(format_ok(results, routing, local=use_local, local_voice_scenes=len(kokoro)))
     return 0

@@ -20,7 +20,7 @@ Lint and typecheck (both must stay clean; mypy covers `src/` only):
 
 ## Operating rules
 
-- Python 3.12, pinned in `mise.toml`; the venv lives in `.venv/`. Never install packages into the system Python. `ffmpeg` is a system dependency; do not vendor it.
+- Python 3.12, pinned in `mise.toml`; the venv lives in `.venv/`. Never install packages into the system Python.
 - Secrets live in `.env`. Never commit `.env`; keep `.env.example` current.
 - **Hosted TTS calls cost quota.** Never call a provider API in tests or while debugging unrelated code; use fixtures.
 - Keep the product small: support the CLI and the local web client; avoid features and formats that no editor has asked for.

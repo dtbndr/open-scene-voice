@@ -124,6 +124,23 @@ describe('key handling', () => {
     expect(model.error?.message.length).toBeGreaterThan(0);
   });
 
+  // Security criterion "paid call without confirm". Characterization: the Keys dialog's one save path is KeysModel.save.
+  it('paid call without confirm: saving keys (as the failure-view Keys dialog does) never posts a job', async () => {
+    const server = fakeServer();
+    const model = await loaded(server);
+    model.fields.VERTEX_AUTHORIZATION_KEY.input = SECRET;
+    model.fields.GOOGLE_CLOUD_PROJECT.input = 'my-project';
+    model.fields.ELEVENLABS_API_KEY.input = OTHER_SECRET;
+    model.fields.OPENROUTER_API_KEY.input = OTHER_SECRET;
+
+    await model.save(model.googleNames());
+    await model.save(['ELEVENLABS_API_KEY']);
+    await model.save(['OPENROUTER_API_KEY']);
+
+    expect(server.seen.filter((call) => call.method === 'PUT')).toHaveLength(5); // key, project ID, region, ElevenLabs, OpenRouter
+    expect(server.seen.filter((call) => call.method === 'POST' || /\/api\/projects\/[^/]+\/jobs/.test(call.url))).toEqual([]);
+  });
+
   it('P0: the value appears only in its PUT body, and nothing is written to storage or the console', async () => {
     const server = fakeServer();
     const model = await loaded(server);

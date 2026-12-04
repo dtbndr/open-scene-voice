@@ -11,9 +11,9 @@ _SCENES = [
     scene(2, 'The "big" day', "Second sentence."),
 ]
 _MANIFEST = (
-    'scene,label,file,duration_s\n'
-    '1,"Café, au lait",audio/001.wav,2.100\n'
-    '2,"The ""big"" day",audio/002.wav,5.144\n'
+    'scene,marker,line,label,file,duration_s,offset_s,timeline_s,text\n'
+    '1,scene,,"Café, au lait",audio/001.wav,2.100,0.000,0.000,First sentence.\n'
+    '2,scene,,"The ""big"" day",audio/002.wav,5.144,0.000,2.500,Second sentence.\n'
 ).encode()
 
 

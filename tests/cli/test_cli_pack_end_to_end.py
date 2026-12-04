@@ -8,7 +8,14 @@ import pytest
 from align_run_helper import Fake, NoTerminal
 from common_helper import run
 from line_markers_helper import FIXTURE, SMOKE_LINE_FRAMES, markers, smoke_dir
-from pack_run_helper import FakeStdin, plan_bytes, put_wav, scene, write_plan
+from pack_run_helper import (
+    MISSING_NOTE,
+    FakeStdin,
+    plan_bytes,
+    put_wav,
+    scene,
+    write_plan,
+)
 
 from scenevoice.cli.main import main
 
@@ -16,9 +23,9 @@ _SCENES = [scene(1, "One"), scene(2, "Two, too")]
 
 
 _EXPECTED = (
-    b"scene,label,file,duration_s\n"
-    b"1,One,audio/001.wav,1.000\n"
-    b'2,"Two, too",audio/002.wav,2.000\n'
+    b"scene,marker,line,label,file,duration_s,offset_s,timeline_s,text\n"
+    b"1,scene,,One,audio/001.wav,1.000,0.000,0.000,Hello.\n"
+    b'2,scene,,"Two, too",audio/002.wav,2.000,0.000,1.417,Hello.\n'
 )
 
 
@@ -38,7 +45,7 @@ def test_two_positionals_plan_then_dir(tmp_path, capsys):
     assert code == 0
     assert captured.out == ""
     assert captured.err.endswith(f"written to {out / 'scene_manifest.csv'}\n")
-    assert captured.err.startswith("scenevoice pack: OK 2 scenes")
+    assert captured.err.startswith(MISSING_NOTE + "scenevoice pack: OK 2 scenes")
     assert (out / "scene_manifest.csv").read_bytes() == _EXPECTED
 
 
@@ -49,7 +56,7 @@ def test_one_positional_reads_plan_from_stdin(tmp_path, capsys, monkeypatch):
     captured = capsys.readouterr()
     assert code == 0
     assert captured.out == ""
-    assert captured.err.startswith("scenevoice pack: OK 2 scenes")
+    assert captured.err.startswith(MISSING_NOTE + "scenevoice pack: OK 2 scenes")
     assert (out / "scene_manifest.csv").read_bytes() == _EXPECTED
 
 
@@ -118,9 +125,11 @@ def test_plan_stdout_piped_into_pack(tmp_path, capsys, monkeypatch):
     captured = capsys.readouterr()
     assert code == 0
     assert captured.out == ""
-    assert captured.err.startswith("scenevoice pack: OK 2 scenes written to ")
+    assert captured.err.startswith(MISSING_NOTE + "scenevoice pack: OK 2 scenes written to ")
     assert (out / "scene_manifest.csv").read_bytes() == (
-        b"scene,label,file,duration_s\n1,Scene 1: First,audio/001.wav,1.000\n2,Scene 2: Second,audio/002.wav,2.000\n"
+        b"scene,marker,line,label,file,duration_s,offset_s,timeline_s,text\n"
+        b'1,scene,,Scene 1: First,audio/001.wav,1.000,0.000,0.000,"Hello there.\n\n"\n'
+        b'2,scene,,Scene 2: Second,audio/002.wav,2.000,0.000,1.417,"More.\n"\n'
     )
 
 
@@ -159,5 +168,5 @@ def test_installed_script_packs_plan_from_a_pipe(tmp_path):
     result = run(["pack", str(out)], cwd=tmp_path, input=plan_bytes([scene(1, "One")]))
     assert result.returncode == 0
     assert result.stdout == b""
-    assert result.stderr.startswith(b"scenevoice pack: OK 1 scenes")
+    assert result.stderr.startswith(MISSING_NOTE.encode() + b"scenevoice pack: OK 1 scenes")
     assert (out / "scene_manifest.csv").exists()

@@ -1,4 +1,5 @@
 // The pure job reducer (U9). Counts (`total`, `scenes_done`) are never derived here: they come from the job JSON.
+// The store's `counts` raises `done` to the scenes this reducer holds as done or kept, so the count never trails the rows.
 import type { CurrentJob, JobEvent, JobState } from '../api/types';
 
 export type SceneStatus = 'started' | 'done' | 'kept';

@@ -110,7 +110,11 @@ def test_no_file_is_none(tmp_path):
 
 def test_entries_map_an_ordinal_to_its_sha_and_the_line_texts_joined_with_one_space(tmp_path):
     write(tmp_path, [scene(1, SHA1), scene(2, SHA2, ("Sol\xe9.",))])
-    assert read_line_timings(tmp_path, None) == TimingsRead("ok", {1: (SHA1, "One. Two."), 2: (SHA2, "Sol\xe9.")})
+    assert read_line_timings(tmp_path, None) == TimingsRead(
+        "ok",
+        {1: (SHA1, "One. Two."), 2: (SHA2, "Sol\xe9.")},
+        {1: (("One.", 0, False), ("Two.", 10, False)), 2: (("Sol\xe9.", 0, False),)},
+    )
 
 
 @pytest.mark.parametrize(

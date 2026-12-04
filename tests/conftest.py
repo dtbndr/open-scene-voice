@@ -1,4 +1,4 @@
-"""Suite-wide guard: no test may read or write a real per-user key file."""
+"""Suite-wide guard: no test may read or write a real per-user key file, tools file or model cache."""
 
 import socket
 from collections.abc import Callable
@@ -12,6 +12,16 @@ def _isolate_key_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SCENEVOICE_KEYS_FILE", str(tmp_path / "keys-guard" / "keys.env"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+
+
+@pytest.fixture(autouse=True)
+def _isolate_tool_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SCENEVOICE_TOOLS_FILE", str(tmp_path / "tools-guard" / "tools.env"))
+    for name in ("SCENEVOICE_WHISPER_MODEL", "SCENEVOICE_PIPER_VOICES_DIR", "SCENEVOICE_QWEN_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HF_HOME", str(tmp_path / "hf"))
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hf" / "hub"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg-cache"))
 
 
 @pytest.fixture

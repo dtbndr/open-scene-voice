@@ -68,3 +68,26 @@ def write_record(directory: Path, *entries: dict[str, Any]) -> Path:
     path = directory / RECORD_FILE
     path.write_text(json.dumps({"scenes": list(entries)}), encoding="utf-8")
     return path
+
+
+def kokoro_entry(ordinal: int, wav: bytes, *, sha256: str | None = None) -> dict[str, Any]:
+    """Kokoro entry (alignment null, no language or instruction); sha256 defaults to the hash of wav."""
+    return {
+        "ordinal": ordinal,
+        "sha256": sha256 if sha256 is not None else sha_of(wav),
+        "voice": "af_heart",
+        "model": "kokoro",
+        "language": None,
+        "instruction": None,
+        "alignment": None,
+    }
+
+
+def piper_entry(ordinal: int, wav: bytes, *, sha256: str | None = None) -> dict[str, Any]:
+    """Piper entry (alignment null, no language or instruction); sha256 defaults to the hash of wav."""
+    return {**kokoro_entry(ordinal, wav, sha256=sha256), "voice": "en_US-lessac-medium", "model": "piper"}
+
+
+def qwen_entry(ordinal: int, wav: bytes, *, sha256: str | None = None) -> dict[str, Any]:
+    """Qwen entry (alignment null, no language or instruction); sha256 defaults to the hash of wav."""
+    return {**kokoro_entry(ordinal, wav, sha256=sha256), "voice": "ryan", "model": "qwen3-tts-customvoice"}

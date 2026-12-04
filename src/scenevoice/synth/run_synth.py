@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from scenevoice.progress import Failure
-from scenevoice.synth.check_elevenlabs_options import check_elevenlabs_options
+from scenevoice.synth.check_elevenlabs_options import check_unsupported_options
 from scenevoice.synth.check_instruction import check_instruction
 from scenevoice.synth.check_language import check_language
 from scenevoice.synth.check_model import check_model
@@ -14,12 +14,13 @@ from scenevoice.synth.make_scene_event import make_scene_event
 from scenevoice.synth.make_synth_say import make_synth_say
 from scenevoice.synth.models import MODELS
 from scenevoice.synth.provider import ProviderError, ProviderFactory
-from scenevoice.synth.provider_registry import ELEVENLABS, provider_for_model
+from scenevoice.synth.provider_registry import provider_for_model
 from scenevoice.synth.record_settings import RecordSettings
 from scenevoice.synth.run_preflight import run_preflight
 from scenevoice.synth.serialize_record import serialize_record
 from scenevoice.synth.synth_scenes import synth_scenes
 from scenevoice.synth.write_record_file import write_record_file
+from scenevoice.tools.settings import SETTING_NAMES, resolve_setting
 
 
 def run_synth(
@@ -59,19 +60,27 @@ def run_synth(
     spec = provider_for_model(model)
     if spec is None:  # unreachable after check_model; narrows the type
         return fail(f"model must be one of {', '.join(MODELS)}", "invalid_input")
-    violation = check_voice(voice, spec.voices)
-    if violation is None and spec is ELEVENLABS:
-        violation = check_elevenlabs_options(language, instruction)
+    if spec.check_ready is not None:  # a local provider must be usable before voice membership or any output file
+        not_ready = spec.check_ready(process_env, model)
+        if not_ready is not None:
+            return fail(not_ready, "invalid_input")
+    voices = spec.voices_for(process_env)
+    violation = check_voice(voice, voices, spec.voice_error_for(voices))
+    if violation is None:
+        violation = check_unsupported_options(spec, language, instruction)
+    if not spec.accepts_language:
         language = None
-    elif violation is None:
-        language = DEFAULT_LANGUAGE if language is None else language
+    elif language is None:
+        language = DEFAULT_LANGUAGE
+    if violation is None and language is not None:
         violation = check_language(language)
-        if violation is None and instruction is not None:
-            violation = check_instruction(instruction)
+    if violation is None and spec.accepts_instruction and instruction is not None:
+        violation = check_instruction(instruction)
     if violation is not None:
         return fail(violation.message, "invalid_input")
     secret_name = spec.secret_env_name
-    secrets.append(process_env.get(secret_name))
+    if secret_name:
+        secrets.append(process_env.get(secret_name))
 
     def body_check(scenes):
         return spec.check_body_limit(scenes, model)
@@ -84,11 +93,12 @@ def run_synth(
     prepared = run_preflight(
         plan_path, stdin, process_env, dotenv_path, out_dir, scene,
         spec=spec, body_check=body_check, settings=settings, note=note,
-        key_file_path=key_file_path,
+        key_file_path=key_file_path, model=model, check_ready=False,
     )  # fmt: skip
     if isinstance(prepared, str):
         return fail(prepared, "invalid_input")  # a Failure (missing key) keeps its own kind
-    secrets.append(prepared.env.get(secret_name))
+    if secret_name:
+        secrets.append(prepared.env.get(secret_name))
     record_hook = None
     if scene is None:  # full run: empty record first, then one rewrite per scene (D8, D9)
         written = write_record_file(out_dir, serialize_record([]))
@@ -97,8 +107,13 @@ def run_synth(
         record_hook = make_record_hook(out_dir, settings, [])
     else:  # scene mode: the parsed entries stay in memory; the record is never re-read (D12)
         record_hook = make_record_hook(out_dir, settings, prepared.entries)
+    # A keyless provider gets only safe runtime paths and resolved tool settings.
+    factory_env = prepared.env if spec.env_names else _keyless_factory_env(process_env)
     try:
-        provider = provider_factory(prepared.env, model)
+        if spec.env_names:
+            provider = provider_factory(factory_env, model)
+        else:
+            provider = provider_factory(factory_env, model, directory=out_dir)
     except ProviderError as error:
         return fail(str(error), "other")
     failure = synth_scenes(
@@ -111,3 +126,19 @@ def run_synth(
         return fail(failure, "other")  # a Failure keeps its own kind
     say(final_ok_text(prepared.scenes, scene, out_dir))
     return 0
+
+
+_KEYLESS_ENV_VARS = ("PATH", "HOME", "TMPDIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "HF_HOME", "HF_HUB_CACHE")
+
+
+def _keyless_factory_env(process_env: Mapping[str, str]) -> dict[str, str]:
+    """Safe runtime paths and resolved tool settings; never provider keys or .env."""
+    env: dict[str, str] = {}
+    for name in _KEYLESS_ENV_VARS:
+        if name in process_env:
+            env[name] = process_env[name]
+    for name in SETTING_NAMES:
+        resolved = resolve_setting(name, process_env)
+        if resolved.value is not None:
+            env[name] = resolved.value
+    return env

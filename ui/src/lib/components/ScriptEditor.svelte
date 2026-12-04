@@ -1,17 +1,17 @@
 <script lang="ts">
+  import PageHeader from '$lib/components/PageHeader.svelte';
+  import Save from '@lucide/svelte/icons/save';
   import { lineRange } from '$lib/script/pure';
   import type { ScriptModel } from '$lib/script/script.svelte';
-  import NextVoice from './NextVoice.svelte';
   import ProblemList from './ProblemList.svelte';
+  import { FOCUS_RING, PANEL } from '$lib/shell/surfaces';
 
-  let { model, id }: { model: ScriptModel; id: string } = $props();
+  let { model }: { model: ScriptModel } = $props();
 
   let box = $state<HTMLTextAreaElement>();
   let picker = $state<HTMLInputElement>();
 
   const empty = $derived(model.text.trim() === '');
-  // Saved, with a check answer that found no problem; a failed or missing check never counts as clean.
-  const voiceReady = $derived(!empty && !model.dirty && !model.greyed && model.check?.ok === true);
   const indicator = $derived(
     model.justSaved ? 'Saved' : model.dirty ? 'Changes not saved' : model.text !== '' ? 'Saved' : ''
   );
@@ -57,9 +57,8 @@
   }
 </script>
 
-<div class="head">
-  <h1>Script <span class="file">script.md</span></h1>
-  <div class="controls">
+<PageHeader title="Script" aside="script.md">
+  {#snippet actions()}
     <input
       bind:this={picker}
       type="file"
@@ -67,60 +66,47 @@
       hidden
       onchange={chosen}
     />
-    <button type="button" onclick={() => picker?.click()}>Upload file</button>
-    <button type="button" onclick={() => model.save()} disabled={model.greyed || !model.dirty}>Save</button>
-    <span class="indicator" role="status">{indicator}</span>
+    <button type="button" class="btn preset-tonal {FOCUS_RING}" onclick={() => picker?.click()}>Upload file</button>
+    <!-- One orange button per screen: Save is the primary only while there are changes to save; once saved, the
+         primary is "Next: Voice" below and Save is a quiet (disabled) tonal button. -->
+    <button type="button" class="btn {model.dirty ? 'preset-filled-primary-500' : 'preset-tonal'} {FOCUS_RING}" onclick={() => model.save()} disabled={model.greyed || !model.dirty}><Save size={16} aria-hidden="true" />Save</button>
+    <span class="min-w-32 text-success-950-50" role="status">{indicator}</span>
+  {/snippet}
+</PageHeader>
+
+<div class="space-y-4">
+  {#if empty}
+    <p class="opacity-70">
+      Paste your script here or upload a file. New to the format?
+      <a class="underline text-primary-950-50" href="/guide" target="_blank" rel="noopener">Read the script guide</a>.
+    </p>
+  {/if}
+  {#if model.note}
+    <p class="preset-tonal-warning rounded-base px-3 py-2">{model.note}</p>
+  {/if}
+  {#if model.uploadError}
+    <p class="text-error-950-50" role="alert">{model.uploadError}</p>
+  {/if}
+  {#if model.saveError}
+    <p class="text-error-950-50" role="alert">{model.saveError}</p>
+  {/if}
+
+  <div class={PANEL}>
+    <textarea
+      bind:this={box}
+      class="textarea h-[28rem] w-full resize-y font-mono text-[0.95rem] leading-normal"
+      aria-label="Script text"
+      rows="20"
+      value={model.text}
+      oninput={(event) => model.edit(event.currentTarget.value)}
+    ></textarea>
+
+    <ProblemList
+      check={model.check}
+      checkError={model.checkError}
+      checking={model.checking}
+      {empty}
+      onShowLine={showLine}
+    />
   </div>
 </div>
-
-{#if empty}
-  <p class="hint">
-    Paste your script here or upload a file. New to the format?
-    <a href="/guide" target="_blank" rel="noopener">Read the script guide</a>.
-  </p>
-{/if}
-{#if model.note}
-  <p class="notice">{model.note}</p>
-{/if}
-{#if model.uploadError}
-  <p class="problem" role="alert">{model.uploadError}</p>
-{/if}
-{#if model.saveError}
-  <p class="problem" role="alert">{model.saveError}</p>
-{/if}
-
-<textarea
-  bind:this={box}
-  aria-label="Script text"
-  rows="20"
-  value={model.text}
-  oninput={(event) => model.edit(event.currentTarget.value)}
-></textarea>
-
-<ProblemList
-  check={model.check}
-  checkError={model.checkError}
-  checking={model.checking}
-  {empty}
-  onShowLine={showLine}
-/>
-
-<NextVoice {id} enabled={voiceReady} />
-
-<style>
-  .head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.5rem; }
-  .file { font-weight: normal; color: #555; font-size: 1rem; margin-left: 0.5rem; }
-  .controls { display: flex; gap: 0.75rem; align-items: center; }
-  .indicator { color: #1a6b2f; min-width: 8rem; }
-  textarea {
-    width: 100%;
-    box-sizing: border-box;
-    height: 28rem;
-    padding: 0.5rem;
-    font: 0.95rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
-    resize: vertical;
-  }
-  .hint { color: #555; }
-  .problem { color: #a11; }
-  .notice { background: #fff6dd; padding: 0.5rem 0.75rem; border-radius: 4px; }
-</style>

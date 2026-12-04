@@ -1,6 +1,6 @@
 # SceneVoice product boundary
 
-The `audio/` folder layout and the optional Resolve timeline below were reopened on 2026-10-07. The `audio/` folder layout (WS22) and the `pack --editor resolve` timeline with scene markers (WS23) are implemented; the line markers, check 4a and the `NOTE` lines are implemented in WS25, and `scenevoice align` is built in WS25 (offline) and was live-accepted in WS26 (2026-10-09, with a real key and in DaVinci Resolve 21.1.1); its record path (check 5a, start times from `DIR/synth_record.json` for ElevenLabs scenes) is built in WS32 and was accepted offline on the R2 pack. The contracts are `docs/specs/pack-contract.md`, `docs/specs/synth-contract.md` and `docs/specs/align-contract.md`.
+The `audio/` folder layout and the optional Resolve timeline below were reopened on 2026-10-07. The `audio/` folder layout (WS22) and the `pack --editor resolve` timeline with scene markers (WS23) are implemented; the line markers, check 4a and the `NOTE` lines are implemented in WS25, and `scenevoice align` is built in WS25 (offline) and was live-accepted in WS26 (2026-10-09, with a real key and in DaVinci Resolve 21.1.1); its record path (check 5a, start times from `DIR/synth_record.json` for ElevenLabs scenes) is built in WS32 and was accepted offline on the R2 pack. Since WS57, `scene_manifest.csv` also carries the scene and line markers, one row per marker, so an editor without a supported timeline can place them by hand. `synth`, `align` and `pack` are described in `docs/cli.md` and pinned by their tests.
 
 ## Product direction
 
@@ -14,29 +14,38 @@ A scene-marked creator script becomes a pack folder (`DIR`) holding:
 
 - `resolve_timeline.otio`, a DaVinci Resolve timeline with the scene audio linked, the pauses between clips and scene and line markers already placed, so an editor imports it in one step (written by `pack --editor resolve`);
 - ordered per-scene WAVs in an `audio/` folder, which the timeline links to;
-- `scene_manifest.csv`, for editors the timeline does not cover.
+- `scene_manifest.csv`, the clips and the same scene and line markers, for editors the timeline does not cover.
 
-The timeline is the product; the WAVs and the manifest are what it is built from and the fallback for other editors. Without `--editor resolve` the pack is the WAVs plus the manifest. The line markers rest on line timings that `scenevoice align [PLAN] DIR` writes to `DIR` beforehand (it has no language option; the contract is `docs/specs/align-contract.md`); `pack` itself never calls `align`.
+The timeline is the product; the WAVs and the manifest are what it is built from and the fallback for other editors. Without `--editor resolve` the pack is the WAVs plus the manifest. The line markers rest on line timings that `scenevoice align [PLAN] DIR` writes to `DIR` beforehand (it has no language option; `--aligner local` is an opt-in offline alternative that runs the user's own `whisper-cli` and model with no key and no network for scenes that would otherwise go to transcription; see `docs/cli.md`); `pack` itself never calls `align`. Every `pack` run reads `DIR/line_timings.json`: a scene gets line markers only when its timings match its current audio. Without the file, or with one it cannot use, plain `pack` notes it and writes scene markers only; `--editor resolve` does the same: it notes it and writes scene markers only.
 
 ### `scene_manifest.csv`
 
-One header row, then one row per scene in script order. It gives an editor without a supported timeline (Final Cut Pro, Premiere Pro, and similar) what they need to place the clips by hand.
+One header row, then one row per marker. For each scene in script order comes its scene row, then a row for each of its line markers in time order. Every scene has a scene row; line rows appear only for scenes whose line timings match the current audio, and a line with no marker gets no row. The rows are the same markers the Resolve timeline holds. It gives an editor without a supported timeline (Final Cut Pro, Premiere Pro, and similar) what they need to place the clips and the markers by hand.
 
-| Column | Meaning |
-| --- | --- |
-| `scene` | 1-based scene number, in script order |
-| `label` | Scene label as written in the creator script |
-| `file` | WAV path, `audio/NNN.wav`, relative to the pack folder |
-| `duration_s` | Clip length in seconds, 3 decimal places |
+Times are in seconds with 3 decimal places and `.` as the decimal point. `timeline_s` assumes the pack layout, the same one `resolve_timeline.otio` uses: the clips back to back in script order from 0, each cut to whole 1/24 s frames, with a 10-frame gap between clips. `offset_s` does not depend on the layout, so it holds wherever the clip is placed.
+
+| Column | Scene row | Line row |
+| --- | --- | --- |
+| `scene` | 1-based scene number, in script order | the scene the line belongs to |
+| `marker` | `scene` | `line` |
+| `line` | empty | 1-based line number within the scene |
+| `label` | scene label as written in the creator script | empty |
+| `file` | WAV path, `audio/NNN.wav`, relative to the pack folder | the scene's WAV path |
+| `duration_s` | WAV length, before the cut to whole frames | empty |
+| `offset_s` | `0.000` | the line marker's place inside the clip |
+| `timeline_s` | clip start on the pack layout | the line marker's place on the pack layout |
+| `text` | the scene's text as written | the line's text |
+
+A line row gives where the marker is placed, not the raw line start: the start rounded to the nearest 1/24 s frame, kept inside the clip, and moved to the next free frame when two markers would share one. A clip shorter than one frame has no place on the timeline: its scene row leaves `offset_s` and `timeline_s` empty.
 
 ## Provider
 
-The default provider is Vertex AI `gemini-3.8-flash-tts` (the earlier `gemini-3.1-flash-tts-preview` was superseded in M4) with the 30 prebuilt Gemini TTS voices and a required `--model` choice among the four models of the synth contract (`synth --voice`, `synth --model`; the contract is `docs/specs/synth-contract.md`). The TTS provider is inferred from `--model`: the two Gemini models (`gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts`) use Vertex, and `eleven_flash_v2_5` and `eleven_v4` use ElevenLabs with a BYOK key; there is no `--provider` flag and no default model (see the synth contract). Each script, hence each pack, is voiced by one provider, chosen for the script, and `synth --scene N` uses the same provider; mixed-provider packs are unsupported. OpenRouter is used by `align` and `beats` only: `openai/whisper-large-v3-turbo` for `align`, where the align contract routes a scene to transcription (the contract is `docs/specs/align-contract.md`), and a chat model chosen by `--model` for `beats`.
+The default provider is Vertex AI `gemini-3.8-flash-tts` (the earlier `gemini-3.1-flash-tts-preview` was superseded in M4) with the 30 prebuilt Gemini TTS voices and a required `--model` choice among the models of the synth command (see docs/cli.md and its tests) (`synth --voice`, `synth --model`). The TTS provider is inferred from `--model`: the two Gemini models (`gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts`) use Vertex, and `eleven_flash_v2_5` and `eleven_v4` use ElevenLabs with a BYOK key; there is no `--provider` flag and no default model (see docs/cli.md and its tests). Each script, hence each pack, is voiced by one provider, chosen for the script, and `synth --scene N` uses the same provider; mixed-provider packs are unsupported. Local providers run on the user's machine using commands and models the user installs themselves (SceneVoice installs and downloads nothing), with no key and no hosted call: Kokoro (`--model kokoro`, using `kokoro` and cached English voices), Piper (`--model piper`, using `piper` and `SCENEVOICE_PIPER_VOICES_DIR`) and Qwen (`--model qwen3-tts-customvoice`, using `mlx_audio.tts.generate` and `SCENEVOICE_QWEN_MODEL`). Their line markers are timed locally by default using the user's `whisper-cli` and `SCENEVOICE_WHISPER_MODEL`, unless `--aligner openrouter` is given. Each script is still voiced by one provider. OpenRouter is used by `align` and `beats` only: `openai/whisper-large-v3-turbo` for `align`, where a scene without record start times goes to transcription — except an ElevenLabs scene whose recorded text differs from the plan, which stops the run when no `--aligner` is given (no key read, nothing sent) until the user runs `synth --scene N` again or passes `--aligner local` or `--aligner openrouter` — unless `--aligner local` is given, which aligns locally with no OpenRouter call (see `docs/cli.md`), and a chat model chosen by `--model` for `beats`.
 
 ## Out of scope
 
 - Inherited normalization, limiting, de-essing, defect flags, reports, and self-checks
-- Master WAV, generic marker CSV, EDL, and FCPXML
+- Master WAV, marker files in other editors' own formats, EDL, and FCPXML
 - Timelines for any editor other than Resolve
 - Legacy compatibility
 - A provider or voice marketplace

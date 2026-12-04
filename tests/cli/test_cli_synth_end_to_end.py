@@ -55,13 +55,23 @@ def env(tmp_path, monkeypatch):
     return tmp_path
 
 
-@pytest.mark.parametrize("script", ["sample/scripts/short.md", "sample/scripts/long.md"])
+@pytest.mark.parametrize(
+    "script", ["sample/scripts/short.md", "sample/scripts/long.md"]
+)
 @pytest.mark.parametrize("via", ["file", "stdin"])
 def test_writes_one_valid_wav_per_scene(env, capsys, monkeypatch, script, via):
     data = plan_bytes(script)
     scene_count = len(json.loads(data)["scenes"])
     out = env / "out"
-    args = ["synth", "--out", str(out), "--voice", "Charon", "--model", "gemini-3.8-flash-tts"]
+    args = [
+        "synth",
+        "--out",
+        str(out),
+        "--voice",
+        "Charon",
+        "--model",
+        "gemini-3.8-flash-tts",
+    ]
     if via == "file":
         plan = env / "plan.json"
         plan.write_bytes(data)
@@ -92,7 +102,16 @@ def test_writes_one_valid_wav_per_scene(env, capsys, monkeypatch, script, via):
 def test_rerun_into_same_directory_is_refused(env, capsys):
     plan = env / "plan.json"
     plan.write_bytes(plan_bytes("sample/scripts/short.md"))
-    args = ["synth", str(plan), "--out", str(env / "out"), "--voice", "Charon", "--model", "gemini-3.8-flash-tts"]
+    args = [
+        "synth",
+        str(plan),
+        "--out",
+        str(env / "out"),
+        "--voice",
+        "Charon",
+        "--model",
+        "gemini-3.8-flash-tts",
+    ]
     assert main(args, provider_factory=Fake().factory) == 0
     capsys.readouterr()
     again = Fake()
@@ -117,7 +136,17 @@ def test_missing_env_fails_without_directory_or_real_factory(
         lambda env, model: called.append(env),
     )
     out = tmp_path / "out"
-    code = main(["synth", "--out", str(out), "--voice", "Charon", "--model", "gemini-3.8-flash-tts"])
+    code = main(
+        [
+            "synth",
+            "--out",
+            str(out),
+            "--voice",
+            "Charon",
+            "--model",
+            "gemini-3.8-flash-tts",
+        ]
+    )
     captured = capsys.readouterr()
     assert code == 1
     assert captured.out == ""
@@ -130,12 +159,14 @@ def test_missing_env_fails_without_directory_or_real_factory(
 
 
 def test_env_example_matches_env_names():
+    # P1: every name the commands read is documented in .env.example, and nothing else is.
+    # Order and sample values are the owner's to choose.
     lines = (ROOT / ".env.example").read_text().splitlines()
-    assert [ln for ln in lines if ln and not ln.startswith("#")] == [
-        *(f"{name}=" for name in ENV_NAMES),
-        *(f"{name}=" for name in ELEVENLABS_ENV_NAMES),  # the ElevenLabs key after the Vertex names
-        *(f"{name}=" for name in ALIGN_ENV_NAMES),  # the align key last
-    ]
+    names = [ln.split("=", 1)[0] for ln in lines if ln and not ln.startswith("#")]
+    tool_settings = {"SCENEVOICE_WHISPER_MODEL", "SCENEVOICE_PIPER_VOICES_DIR", "SCENEVOICE_QWEN_MODEL"}
+    used = {*ENV_NAMES, *ELEVENLABS_ENV_NAMES, *ALIGN_ENV_NAMES, *tool_settings}
+    assert len(names) == len(set(names))
+    assert set(names) == used
 
 
 def run_through_real_adapter(env, model, voice):
@@ -162,26 +193,50 @@ def test_both_models_run_through_the_injected_post(env, capsys):
         code, out, posts = run_through_real_adapter(env, model, "Puck")
         capsys.readouterr()
         assert code == 0
-        assert len(posts) == scene_count >= 1  # positive control: post called once per scene
+        assert (
+            len(posts) == scene_count >= 1
+        )  # positive control: post called once per scene
         for url, body in posts:
             assert f"/models/{model}:generateContent" in url
-            assert body["generationConfig"]["speechConfig"]["voiceConfig"]["voice"] == "Puck"
+            assert (
+                body["generationConfig"]["speechConfig"]["voiceConfig"]["voice"]
+                == "Puck"
+            )
         wavs = sorted((out / "audio").glob("*.wav"))
         assert len(wavs) == scene_count
         for path in wavs:
             with wave.open(str(path), "rb") as w:
-                assert (w.getframerate(), w.getnchannels(), w.getsampwidth(), w.getnframes()) == (
-                    24000, 1, 2, FRAMES)
+                assert (
+                    w.getframerate(),
+                    w.getnchannels(),
+                    w.getsampwidth(),
+                    w.getnframes(),
+                ) == (24000, 1, 2, FRAMES)
 
 
 def test_scene_regenerates_only_that_scene(env, capsys):
     plan = env / "plan.json"
-    plan.write_text(json.dumps({"scenes": [
-        {"ordinal": 1, "title": "a", "body": "body one"},
-        {"ordinal": 2, "title": "b", "body": "body two"},
-    ]}))
+    plan.write_text(
+        json.dumps(
+            {
+                "scenes": [
+                    {"ordinal": 1, "title": "a", "body": "body one"},
+                    {"ordinal": 2, "title": "b", "body": "body two"},
+                ]
+            }
+        )
+    )
     out = env / "out"
-    base = ["synth", str(plan), "--out", str(out), "--voice", "Charon", "--model", "gemini-3.8-flash-tts"]
+    base = [
+        "synth",
+        str(plan),
+        "--out",
+        str(out),
+        "--voice",
+        "Charon",
+        "--model",
+        "gemini-3.8-flash-tts",
+    ]
     assert main(base, provider_factory=Fake().factory) == 0
     first = (out / "audio" / "001.wav").read_bytes()
     capsys.readouterr()

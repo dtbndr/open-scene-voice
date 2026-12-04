@@ -1,7 +1,8 @@
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from .aligner_ready import aligner_ready
 from .can_flags import can_flags
 from .check_script import CHECK_FAILED
 from .cli_result import CliResult
@@ -22,6 +23,7 @@ from .route_table import Handler
 from .run_plan import run_plan
 from .scan_backups import scan_backups
 from .script_bytes import ScriptBytes
+from .tools_cache import ToolsCache
 from .with_root import with_root
 
 
@@ -32,7 +34,14 @@ def _script_state(script: ScriptBytes, plan: PlanRun | PlanProblem | None) -> st
 
 
 def _read(
-    directory: Path, key_file: Path | None, run: Callable[..., CliResult], launch_dir: Path, lock: threading.Lock, job_active: Callable[[], bool]
+    directory: Path,
+    key_file: Path | None,
+    run: Callable[..., CliResult],
+    launch_dir: Path,
+    lock: threading.Lock,
+    job_active: Callable[[], bool],
+    environ: Mapping[str, str],
+    tools_cache: ToolsCache | None = None,
 ) -> Response:
     script = read_script_bytes(directory, key_file)
     plan = None
@@ -58,6 +67,8 @@ def _read(
             },
             "kept_backups": None if job_active() else scan_backups(directory),
             "can": can_flags(facts),
+            "aligner_ready": aligner_ready(environ) if tools_cache is None else tools_cache.tool_state("whisper-cli") == "ready",
+            "aligner_checking": False if tools_cache is None else tools_cache.tool_state("whisper-cli") == "checking",
         },
     )
 
@@ -70,6 +81,8 @@ def get_project_detail(
     launch_dir: Path,
     lock: threading.Lock,
     job_active: Callable[[], bool],
+    environ: Mapping[str, str],
+    tools_cache: ToolsCache | None = None,
 ) -> Handler:
     """GET /api/projects/{id}: everything the screen needs from disk, plus `plan` once on the saved script; writes nothing.
 
@@ -82,7 +95,7 @@ def get_project_detail(
             directory = project_dir(root, project_id)
             if directory is None:
                 return error_envelope("not_found", "That project does not exist.")
-            return _read(directory, key_file, run, launch_dir, lock, job_active)
+            return _read(directory, key_file, run, launch_dir, lock, job_active, environ, tools_cache)
 
         return with_root(root_getter, use)
 

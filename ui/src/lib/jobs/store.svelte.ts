@@ -62,12 +62,17 @@ export class JobStore {
     return isLive(this.view.current.state);
   }
 
-  /** Counts for display, from the job JSON only. A finished job with no scenes done (pack) shows none. */
+  /**
+   * Counts for display. `total` and the finished figure come from the job JSON; while it runs the JSON is only read
+   * at the snapshot or a poll, so `done` is never less than the scenes the stream reported done (the rows) and never
+   * over `total`. A finished job with no scenes done (pack) shows none.
+   */
   get counts(): { done: number; total: number } | null {
     const job = this.view.current.job;
     if (job === null || job.total <= 0) return null;
     if (job.finished && job.scenes_done === 0) return null;
-    return { done: job.scenes_done, total: job.total };
+    const seen = Object.values(this.view.scenes).filter((status) => status !== 'started').length;
+    return { done: Math.min(Math.max(job.scenes_done, seen), job.total), total: job.total };
   }
 
   /** One `GET /api/jobs/current`; the connection watcher calls this as its poll. Throws what the client throws. */

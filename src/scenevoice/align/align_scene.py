@@ -40,6 +40,6 @@ def align_scene(
     if isinstance(heard, str):
         return Failure(f"malformed response: {heard}", kind="other")
     sentences = split_sentences(scene.body)
-    starts = match_scene(sentences, heard)
-    lines = [LineTiming(text, start) for text, start in zip(sentences, starts, strict=True)]
+    matches = match_scene(sentences, heard)
+    lines = [LineTiming(text, *match) for text, match in zip(sentences, matches, strict=True)]
     return SceneTimings(scene.ordinal, hashlib.sha256(wav.data).hexdigest(), lines)

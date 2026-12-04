@@ -7,7 +7,7 @@ PLACEHOLDER_INDEX = (
     b'</head>\n'
     b'<body>\n'
     b'<h1>SceneVoice is running</h1>\n'
-    b'<p>The full interface arrives in a later release. For now, use the scenevoice command in Terminal.</p>\n'
+    b'<p>The full interface arrives in a later release. For now, use the scenevoice command in a terminal.</p>\n'
     b'</body>\n'
     b'</html>\n'
 )

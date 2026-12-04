@@ -27,7 +27,7 @@ def job_refusal(request: JobRequest, plan: PlanRun, data: bytes, facts: ProjectF
     confirm = request.confirm or {}
     recorded = common_settings(facts.record.items) or {}
     model = request.model or recorded.get("model") or str(confirm.get("model"))
-    echo = align_echo(facts, data) if request.kind == "align" else job_echo(scenes, model, data)
+    echo = align_echo(facts, data, request.aligner) if request.kind == "align" else job_echo(scenes, model, data)
     if request.kind != "pack" and confirm != echo:  # pack is free and carries no confirmation
         return error_envelope("changed", CHANGED)
     supplied = {name: getattr(request, name) for name in _SETTINGS if getattr(request, name) is not None}

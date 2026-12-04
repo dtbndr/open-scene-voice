@@ -14,7 +14,7 @@ from .workspace_error import NothingPackedError, PackTooLargeError
 
 NO_PROJECT = "There is no project with that name."
 NOTHING_PACKED = "Nothing has been packed yet."
-TOO_LARGE = "The pack is larger than 1 GiB, so it cannot be downloaded here. Use Show in Finder to open the folder."
+TOO_LARGE = "The pack is larger than 1 GiB, so it cannot be downloaded here. Use Open folder instead."
 
 
 def get_pack_zip(

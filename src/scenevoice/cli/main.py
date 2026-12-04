@@ -4,6 +4,7 @@ import webbrowser
 from collections.abc import Callable
 
 from scenevoice.align import TranscriberFactory, make_openrouter_transcriber
+from scenevoice.align.whisper_line_timer import LocalAlignerFactory
 from scenevoice.cli.align import run_align_command
 from scenevoice.cli.align_args import add_align_parser
 from scenevoice.cli.beats import run_beats_command
@@ -18,6 +19,8 @@ from scenevoice.cli.plan import run_plan
 from scenevoice.cli.progress_arg import add_progress_argument
 from scenevoice.cli.synth import run_synth_command
 from scenevoice.cli.synth_args import add_synth_parser
+from scenevoice.cli.tools import run_tools_command
+from scenevoice.cli.tools_args import add_tools_parser
 from scenevoice.cli.web import run_web_command
 from scenevoice.cli.web_args import add_web_parser
 from scenevoice.openrouter import ChatFactory, make_openrouter_chat
@@ -38,6 +41,7 @@ def _build_parser() -> argparse.ArgumentParser:
     add_pack_parser(subparsers)
     add_beats_parser(subparsers)
     add_keys_parser(subparsers)
+    add_tools_parser(subparsers)
     add_web_parser(subparsers)
     return parser
 
@@ -49,6 +53,7 @@ def main(
     transcriber_factory: TranscriberFactory | None = None,
     beats_factory: ChatFactory | None = None,
     browser_opener: Callable[[str], object] | None = None,
+    local_aligner_factory: LocalAlignerFactory | None = None,
 ) -> int:
     if argv is None:
         argv = sys.argv[1:]
@@ -67,7 +72,7 @@ def main(
         transcriber = (
             transcriber_factory if transcriber_factory is not None else make_openrouter_transcriber
         )
-        return run_align_command(args, transcriber)
+        return run_align_command(args, transcriber, local_aligner_factory)
     if args.command == "pack":
         return run_pack_command(args)
     if args.command == "beats":
@@ -75,6 +80,8 @@ def main(
         return run_beats_command(args, beats_chat)
     if args.command == "keys":
         return run_keys_command(args)
+    if args.command == "tools":
+        return run_tools_command(args)
     if args.command == "web":
         return run_web_command(args, browser_opener if browser_opener is not None else webbrowser.open)
     return run_plan(args.file_path, progress_mode=args.progress)

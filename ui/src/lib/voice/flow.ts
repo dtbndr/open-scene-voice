@@ -89,7 +89,10 @@ export const MODEL_LABELS: Record<string, string> = {
   'gemini-3.8-flash-tts': 'Gemini, standard quality (Google Cloud key)',
   'gemini-3.8-flash-lite-tts': 'Gemini, lighter and quicker (Google Cloud key)',
   eleven_flash_v2_5: 'ElevenLabs, quick (ElevenLabs key)',
-  eleven_v4: 'ElevenLabs, highest quality (ElevenLabs key)'
+  eleven_v4: 'ElevenLabs, highest quality (ElevenLabs key)',
+  kokoro: 'Kokoro (on this computer)',
+  piper: 'Piper (on this computer)', // PROPOSED (owner gate, WS53)
+  'qwen3-tts-customvoice': 'Qwen3-TTS (on this computer)' // brief-approved (WS54)
 };
 export const VOICE_WORDS = {
   title: 'Voice',
@@ -110,7 +113,12 @@ export const VOICE_WORDS = {
   fullyVoiced: 'Every scene is voiced.',
   toReview: 'Review the scenes',
   startAgain: 'Start again',
-  back: 'Back'
+  groupLocal: 'On this computer (free)', // owner-given (WS57 ruling 3): heading over the local models
+  groupKey: 'Needs a key', // owner-given (WS57 ruling 3): heading over the hosted models
+  doneModel: 'Model', // PROPOSED (owner gate, WS57): summary-card label for the model the scenes were voiced with
+  doneScenes: 'Scenes voiced',
+  checkingLocal: 'Checking local tools on this computer…',
+  openLocalTools: 'Open Local tools'
 } as const;
 
 // Approved wording (owner, 2026-11-21): the confirmation (spec text, short model names) and the running view.
@@ -118,11 +126,29 @@ export const SHORT_LABELS: Record<string, string> = {
   'gemini-3.8-flash-tts': 'Gemini standard',
   'gemini-3.8-flash-lite-tts': 'Gemini lighter',
   eleven_flash_v2_5: 'ElevenLabs quick',
-  eleven_v4: 'ElevenLabs highest quality'
+  eleven_v4: 'ElevenLabs highest quality',
+  kokoro: 'Kokoro',
+  piper: 'Piper', // PROPOSED (owner gate, WS53)
+  'qwen3-tts-customvoice': 'Qwen' // brief-approved (WS54)
 };
+const KOKORO_NOT_READY =
+  'Kokoro is not ready on this computer yet. Open Local tools to see what is missing.';
+const QWEN_NOT_READY =
+  'Qwen is not ready on this computer yet. Open Local tools to see what is missing or set its model.';
+const PIPER_NOT_READY =
+  'Piper is not ready on this computer yet. Open Local tools to see what is missing or set its voices folder.';
+/** the per-model not-ready sentence; points to Local tools. */
+export function localNotReadyText(model: string): string {
+  if (model === 'qwen3-tts-customvoice') return QWEN_NOT_READY;
+  if (model === 'piper') return PIPER_NOT_READY;
+  if (model === 'kokoro') return KOKORO_NOT_READY;
+  const label = SHORT_LABELS[model] ?? model;
+  return `${label} is not ready on this computer yet.`;
+}
 export const CONFIRM_WORDS = {
   title: 'Ready to voice this script?',
   quota: 'This uses your provider quota. You can cancel while it runs, but scenes already voiced have already used quota.',
+  free: 'Free. Runs on this machine.', // PROPOSED (owner gate): replaces the quota notes for a keyless, local provider
   back: 'Back'
 } as const;
 export const PROGRESS_WORDS = {
@@ -130,12 +156,13 @@ export const PROGRESS_WORDS = {
   title: 'Generating',
   cancel: 'Cancel',
   stopping: 'Stopping...',
-  keepOpen: 'Keep the Terminal window open. This can take a few minutes.',
+  keepOpen: 'Keep the terminal window open. This can take a few minutes.',
   cancelNote: 'Scenes already voiced have already used quota.',
   done: 'done',
   voicing: 'voicing...',
   waiting: 'waiting',
   play: 'Play scene', // approved: the row play button, for a voiced scene
+  pause: 'Pause scene', // the same button while its scene plays
   failed: 'Voicing did not finish.'
 } as const;
 
@@ -167,9 +194,42 @@ export function progressRows(pending: readonly number[], seen: Readonly<Record<n
 }
 
 /** The cost line shared by the choice screen and the confirmation: "This job: N scenes, M characters. ..." */
-export function costLine(scenes: number, characters: number): string {
+export function costLine(scenes: number, characters: number, local = false): string {
   const noun = scenes === 1 ? 'scene' : 'scenes';
-  return `This job: ${scenes} ${noun}, ${characters.toLocaleString('en-GB')} characters. Voicing uses your provider quota.`;
+  const tail = local ? CONFIRM_WORDS.free : 'Voicing uses your provider quota.';
+  return `This job: ${scenes} ${noun}, ${characters.toLocaleString('en-GB')} characters. ${tail}`;
+}
+
+/** A local provider runs on this computer: the catalog gives it an `installed` flag, never null. */
+export function isLocal(spec: Catalog['providers'][string] | null): boolean {
+  return spec !== null && spec.installed !== null && spec.installed !== undefined;
+}
+
+/** True while the server's background smoke check for this provider is still running. */
+export function isChecking(spec: Catalog['providers'][string] | null): boolean {
+  return spec?.checking === true;
+}
+
+/** This local model is not ready on this computer yet (and not currently checking). */
+export function localNotReady(spec: Catalog['providers'][string] | null, model: string): boolean {
+  return isLocal(spec) && !isChecking(spec) && spec?.installed?.[model] === false;
+}
+
+/** The language and style a synth job sends: only what the provider's capabilities accept (Kokoro and ElevenLabs send neither). */
+export function textFields(
+  spec: Catalog['providers'][string] | null,
+  language: string,
+  style: string
+): { language?: string; instruction?: string } {
+  return {
+    language: spec?.accepts_language === true ? language.trim() : undefined,
+    instruction: spec?.accepts_instruction === true ? style.trim() : undefined
+  };
+}
+
+/** The voice a provider's list starts on: Gemini keeps Leda, Kokoro af_heart, Piper en_US-lessac-medium (PROPOSED, owner gate), Qwen ryan (owner approved), else the first. */
+export function defaultVoice(voices: readonly string[]): string {
+  return ['Leda', 'af_heart', 'en_US-lessac-medium', 'ryan'].find((name) => voices.includes(name)) ?? voices[0] ?? '';
 }
 
 export function entryOf(detail: ProjectDetail): VoiceEntry {

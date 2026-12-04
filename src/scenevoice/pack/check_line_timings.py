@@ -10,9 +10,9 @@ from scenevoice.synth import PlanScene, SceneWav
 def check_line_timings(
     directory: str | Path, scenes: list[PlanScene], wavs: list[SceneWav]
 ) -> tuple[TimingsFreshness, bool] | str:
-    """Check 4a (editor runs only): the freshness per scene from the held WAV bytes, plus whether the file was absent.
+    """Check 4a: the freshness per scene from the held WAV bytes, plus whether the file was absent.
 
-    Returns a one-line failure message for a present but unusable file. An absent file gives (empty freshness, True).
+    Returns a one-line message for a present but unusable file: a NOTE on every run, editor or not (scene markers only). An absent file gives (empty freshness, True).
     """
     content = read_line_timings_file(directory)
     if isinstance(content, str):

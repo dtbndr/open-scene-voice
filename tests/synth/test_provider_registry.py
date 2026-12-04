@@ -21,18 +21,21 @@ from scenevoice.synth.check_body_chars import check_body_chars
 from scenevoice.synth.check_limits import check_limits
 from scenevoice.synth.check_model import check_model
 from scenevoice.synth.env_names import ELEVENLABS_ENV_NAMES
-from scenevoice.synth.limits import ELEVENLABS_CHAR_LIMITS
+from scenevoice.synth.limits import CHAR_LIMITS
 from scenevoice.synth.make_elevenlabs_provider import make_elevenlabs_provider
 from scenevoice.synth.make_provider import make_provider
 from scenevoice.synth.plan_scene import PlanScene
 from scenevoice.synth.provider_registry import ELEVENLABS, provider_for_model
 from scenevoice.validation import Violation
 
-FOUR = (
+FIVE = (
     "gemini-3.8-flash-tts",
     "gemini-3.8-flash-lite-tts",
     "eleven_flash_v2_5",
     "eleven_v4",
+    "kokoro",
+    "piper",
+    "qwen3-tts-customvoice",
 )
 
 
@@ -46,7 +49,7 @@ def test_elevenlabs_fields():
 
 
 def test_char_limits():
-    assert ELEVENLABS_CHAR_LIMITS == {"eleven_flash_v2_5": 40000, "eleven_v4": 10000}
+    assert CHAR_LIMITS == {"eleven_flash_v2_5": 40000, "eleven_v4": 10000, "kokoro": 5000, "piper": 5000, "qwen3-tts-customvoice": 2500}
 
 
 @pytest.mark.parametrize(
@@ -68,9 +71,9 @@ def test_other_models_resolve_to_none(model):
     assert provider_for_model(model) is None
 
 
-def test_check_model_text_names_four():
+def test_check_model_text_names_five():
     violation = check_model("eleven_v3")
-    assert violation == Violation("synth-option", "model must be one of " + ", ".join(FOUR))
+    assert violation == Violation("synth-option", "model must be one of " + ", ".join(FIVE))
 
 
 def test_check_limits_reports_count_first_then_characters():
@@ -214,3 +217,26 @@ def test_run_synth_binds_the_model_into_the_body_check(tmp_path, monkeypatch):
     assert code == 1 and err.getvalue() == "scenevoice synth: FAIL stop here\n"
     assert len(received) == 1
     assert received[0][1] == MODEL and received[0][0][0].body == "hello"
+
+
+def test_keyless_spec_never_reads_key_file_or_dotenv_key_leak_criterion(tmp_path):
+    """Key-leak criterion: a spec with no env names must not open a key file or `.env` (D9)."""
+    from preflight_helper import plan_bytes
+
+    from scenevoice.synth import PreflightResult
+
+    keyless = dataclasses.replace(VERTEX, env_names=())
+    plan = tmp_path / "plan.json"
+    plan.write_bytes(plan_bytes())
+    broken_key_file = tmp_path / "keys.env"
+    broken_key_file.write_bytes(b"\xff\xfe not a key file \x00")
+    broken_key_file.chmod(0o000)
+    unreadable_dotenv = tmp_path / "dotenv-dir"
+    unreadable_dotenv.mkdir()  # a directory: reading it as .env fails
+    result = run_preflight(
+        plan, None, {}, unreadable_dotenv, tmp_path / "out",
+        spec=keyless, key_file_path=broken_key_file,
+    )  # fmt: skip
+    broken_key_file.chmod(0o600)
+    assert isinstance(result, PreflightResult), result
+    assert result.env == {}

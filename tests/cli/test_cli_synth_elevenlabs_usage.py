@@ -58,7 +58,7 @@ def test_blank_language_with_elevenlabs_is_left_to_argparse(probes, capsys):
 def test_other_elevenlabs_models_are_invalid_choices(probes, capsys, model):
     captured = run_usage(probes, argv(probes, "--model", model, "--voice", VOICE_ID), capsys)
     line = error_line(captured)
-    assert "invalid choice" in line and all(name in line for name in MODELS) and len(MODELS) == 4
+    assert "invalid choice" in line and all(name in line for name in MODELS) and len(MODELS) == 7
 
 
 def test_gemini_bad_voice_line_is_byte_identical_to_argparse_choices(probes, capsys):

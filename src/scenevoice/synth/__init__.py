@@ -67,6 +67,7 @@ from scenevoice.synth.record_settings import RecordSettings
 from scenevoice.synth.redact_secret import redact_secret
 from scenevoice.synth.regen_notes import missing_entry_note, missing_record_note
 from scenevoice.synth.resolve_env import resolve_env
+from scenevoice.synth.routes_local import routes_local
 from scenevoice.synth.run_preflight import run_preflight
 from scenevoice.synth.run_synth import run_synth
 from scenevoice.synth.scene_wav import SceneWav
@@ -151,6 +152,7 @@ __all__ = [
     "read_wav_frames",
     "redact_secret",
     "resolve_env",
+    "routes_local",
     "run_preflight",
     "run_synth",
     "serialize_record",

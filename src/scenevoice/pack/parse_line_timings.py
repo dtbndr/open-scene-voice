@@ -31,7 +31,7 @@ def _parse_line(where: str, line: object) -> LineTiming | str:
     start = line["start_ms"]
     if start is not None and not (_is_int(start) and start >= 0):
         return _bad(f"{where}: start_ms is not a non-negative integer or null")
-    return LineTiming(text, start)
+    return LineTiming(text, start, line.get("first_word_unheard") is True)
 
 
 def _parse_entry(

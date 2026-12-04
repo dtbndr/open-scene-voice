@@ -24,7 +24,7 @@ def job_runs(
     if is_beats(request) and candidate is not None:
         return [build_beats_argv(plan_file, candidate, str(request.model))]
     if request.kind == "align":
-        return [build_align_argv(plan_file, directory)]
+        return [build_align_argv(plan_file, directory, request.aligner)]
     if request.kind == "pack":
         return [build_pack_argv(plan_file, directory)]
     settings = job_settings(request, facts)

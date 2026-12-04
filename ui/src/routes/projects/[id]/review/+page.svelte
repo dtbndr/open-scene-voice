@@ -3,13 +3,22 @@
   import { onMount, untrack } from 'svelte';
   import { page } from '$app/state';
   import { jobs } from '$lib/app.svelte';
+  import { useDetailStore } from '$lib/project-detail.svelte';
+  import MissingKeyPopup from '$lib/components/MissingKeyPopup.svelte';
+  import PageHeader from '$lib/components/PageHeader.svelte';
+  import NextStep from '$lib/components/NextStep.svelte';
+  import ReviewAlignCard from '$lib/components/ReviewAlignCard.svelte';
+  import ReviewAlignDialog from '$lib/components/ReviewAlignDialog.svelte';
   import ReviewConfirmDialog from '$lib/components/ReviewConfirmDialog.svelte';
   import ReviewScene from '$lib/components/ReviewScene.svelte';
   import VoiceFailureView from '$lib/components/VoiceFailureView.svelte';
   import VoiceProgress from '$lib/components/VoiceProgress.svelte';
-  import { PROGRESS_WORDS, VOICE_WORDS, progressRows } from '$lib/voice/flow';
+  import { player } from '$lib/player.svelte';
+  import { PROGRESS_WORDS, progressRows } from '$lib/voice/flow';
+  import { SUBTITLES } from '$lib/shell/words';
+  import { stepStates } from '$lib/steps/step-states';
   import { voiceFailureView } from '$lib/voice/failure';
-  import { REVIEW_WORDS } from '$lib/voice/review';
+  import { REVIEW_WORDS, sceneState } from '$lib/voice/review';
   import { ReviewController } from '$lib/voice/review.svelte';
   const id = $derived(page.params.id ?? '');
   const ctl = new ReviewController(() => id);
@@ -24,16 +33,35 @@
     const seen = jobs.view.current;
     untrack(() => ctl.see(seen));
   });
+  // Each read the controller makes also fills the shared detail store (the strip reads it). The id is read untracked:
+  // after an address change the controller clears its detail first, so nothing of the old project is written.
+  const store = useDetailStore();
+  $effect(() => {
+    const read = ctl.detail;
+    if (read) untrack(() => store.put(id, read));
+  });
+  // The scene list: every script scene with its state (unvoiced, changed, marked or not).
+  const sceneRows = $derived(
+    ctl.ordinals.map((ordinal) => ({
+      ordinal,
+      state: sceneState(ctl.detail?.audio?.scenes.find((candidate) => candidate.ordinal === ordinal), store.approved(ordinal))
+    }))
+  );
+  // One orange action per screen: Try again while a redo has failed, else Sounds good while this scene is voiced and unmarked, else Next: Pack.
+  const markPending = $derived(ctl.entry?.voiced === true && !store.approved(ctl.scene));
   onMount(() => ctl.mount());
 </script>
-<p><a href={`/projects/${encodeURIComponent(id)}`}>{VOICE_WORDS.back}</a></p>
 {#if ctl.problem}
-  <p class="problem" role="alert">{ctl.problem}</p>
+  <p class="text-error-950-50" role="alert">{ctl.problem}</p>
 {:else if !ctl.detail}
   <p>Loading...</p>
 {:else}
+  <!-- One h1: while a redo is running, VoiceProgress renders the page's header. -->
+  {#if ctl.redoing === null || ctl.held.run === null}
+    <PageHeader title={REVIEW_WORDS.title} subtitle={SUBTITLES.review} />
+  {/if}
   {#if ctl.notice}
-    <p class="problem" role="alert">{ctl.notice}</p>
+    <p class="text-error-950-50" role="alert">{ctl.notice}</p>
   {/if}
   {#if ctl.redoing !== null}
     {#if ctl.held.run === null}
@@ -47,39 +75,55 @@
         canCancel={true}
         cancelling={ctl.cancelling}
         oncancel={() => ctl.cancel()}
+        local={ctl.redoWords.free}
       />
     {/if}
   {:else}
     {#if failure}
-      <VoiceFailureView {failure} ontryagain={() => ctl.askRedo()} onback={() => (ctl.failure = null)} />
+      <VoiceFailureView {failure} provider={ctl.failedProvider} ontryagain={() => ctl.askRedo()} onback={() => (ctl.failure = null)} />
     {/if}
+    <div class="flex flex-col gap-6">
+    <ReviewAlignCard align={ctl.align} detail={ctl.detail} />
     <ReviewScene
-      projectId={id}
       ordinal={ctl.scene}
       entry={ctl.entry}
       settings={ctl.detail.audio?.settings}
       nonce={ctl.audioNonce}
+      scenes={sceneRows}
       hasPrevious={ctl.previous !== null}
       hasNext={ctl.next !== null}
       redo={ctl.redo}
+      approved={store.approved(ctl.scene)}
+      primary={!failure}
+      playing={player.playing && player.ordinal === ctl.scene}
+      position={player.timeMs}
+      duration={player.durationMs}
+      loaded={player.ordinal === ctl.scene}
+      lines={ctl.timings.lines}
+      lit={ctl.timings.lit}
+      ontoggle={() => ctl.playback.toggle(ctl.scene)}
+      onseek={(ms) => player.seek(ms)}
+      onselect={(ordinal) => ctl.select(ordinal)}
       onprevious={() => ctl.goto(ctl.previous)}
       onnext={() => ctl.goto(ctl.next)}
       onredo={() => ctl.askRedo()}
+      onapprove={() => ctl.approve(store, id)}
     />
-    {#if ctl.detail.can?.pack}
-      <p class="next"><a class="button" href={`/projects/${encodeURIComponent(id)}/pack`}>{REVIEW_WORDS.nextPack}</a></p>
+    </div>
+    {#if stepStates(ctl.detail).pack.available}
+      <NextStep href={`/projects/${encodeURIComponent(id)}/pack`} label={REVIEW_WORDS.nextPack} primary={!markPending && !failure} />
     {/if}
   {/if}
+  {#if ctl.align.phase === 'popup'}
+    <MissingKeyPopup missing={ctl.align.popupMissing} onsaved={() => ctl.align.afterPopup()} oncancel={() => ctl.align.dismiss()} />
+  {/if}
+  <ReviewAlignDialog open={ctl.align.phase === 'confirming'} align={ctl.align} />
   <ReviewConfirmDialog
     open={ctl.snapshot !== null}
     snapshot={ctl.snapshot}
     settings={ctl.detail.audio?.settings}
+    catalog={ctl.catalog}
     onconfirm={() => ctl.confirm()}
     ondismiss={() => ctl.dismissConfirmation()}
   />
 {/if}
-<style>
-  .problem { color: #a11; }
-  .next { margin-top: 1rem; }
-  .button { display: inline-block; padding: 0.25rem 0.75rem; border: 1px solid #333; border-radius: 4px; color: inherit; text-decoration: none; }
-</style>

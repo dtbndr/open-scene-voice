@@ -1,17 +1,13 @@
 <script lang="ts">
+  import ArrowRight from '@lucide/svelte/icons/arrow-right';
   /** The way on to the voice screen; a disabled button until the page says the step is ready. */
   let { id, enabled }: { id: string; enabled: boolean } = $props();
 </script>
 
-<p class="next">
+<p class="mt-4">
   {#if enabled}
-    <a class="button" href={`/projects/${encodeURIComponent(id)}/voice`}>Next: Voice</a>
+    <a class="btn preset-tonal" href={`/projects/${encodeURIComponent(id)}/voice`}>Next: Voice<ArrowRight size={16} aria-hidden="true" /></a>
   {:else}
-    <button type="button" disabled>Next: Voice</button>
+    <button type="button" class="btn preset-tonal" disabled>Next: Voice<ArrowRight size={16} aria-hidden="true" /></button>
   {/if}
 </p>
-
-<style>
-  .next { margin-top: 1rem; }
-  .button { display: inline-block; padding: 0.25rem 0.75rem; border: 1px solid #333; border-radius: 4px; color: inherit; text-decoration: none; }
-</style>

@@ -4,7 +4,11 @@ from scenevoice.synth.accept_alignment import accept_alignment
 from scenevoice.synth.alignment import Alignment
 from scenevoice.synth.decode_json_document import decode_json_document
 from scenevoice.synth.is_text_blank import is_text_blank
-from scenevoice.synth.provider_registry import ELEVENLABS, VERTEX, provider_for_model
+from scenevoice.synth.provider_registry import (
+    ELEVENLABS,
+    VERTEX,
+    provider_for_model,
+)
 from scenevoice.synth.record_entry import RecordEntry
 from scenevoice.validation import Violation
 
@@ -54,13 +58,16 @@ def _entry(item: object, previous: int) -> RecordEntry | None:
         if isinstance(accepted, str):
             return None
         alignment = accepted
+    elif spec is not None and spec.local_alignment:  # local (Kokoro, Piper): no language, no instruction, no hosted alignment
+        if language is not None or instruction is not None or item["alignment"] is not None:
+            return None
     else:
         return None
     return RecordEntry(ordinal, sha256, voice, model, language, instruction, alignment)
 
 
 def parse_record(data: bytes) -> tuple[RecordEntry, ...] | Violation:
-    """Strictly parse synth_record.json entries (Gemini and ElevenLabs); never raises, never repairs."""
+    """Strictly parse synth_record.json entries (Gemini, ElevenLabs and local providers); never raises, never repairs."""
     malformed = Violation(_RULE, _MESSAGE, line=None)
     document = decode_json_document(data)
     if isinstance(document, Violation):

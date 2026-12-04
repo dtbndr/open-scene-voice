@@ -1,12 +1,15 @@
 import hashlib
 import io
 import json
+from dataclasses import asdict
 
 from align_run_helper import RUN_NOTE, SCENE2_NOTE
 from paths_helper import FIXTURES
 from wav_helper import make_wav
 
+from scenevoice.align.align_scene import align_scene
 from scenevoice.align.run_align import run_align
+from scenevoice.synth import PlanScene, SceneWav
 
 FIXTURE = FIXTURES / "line_timings_contract_example.json"
 ENV = {"OPENROUTER_API_KEY": "dummy-key-value"}
@@ -85,6 +88,14 @@ def go(plan_path, out, fake, tmp_path):
         plan_path, NoTerminal(), ENV, tmp_path / "no.env", out, factory, err
     )
     return code, err.getvalue(), keys
+
+
+def test_p0_hosted_alignment_carries_the_first_word_flag_so_a_late_marker_is_not_silent():
+    heard = body([(" it", 0.3), (" simple.", 0.5)])
+    result = align_scene(PlanScene(1, "T", "Keep it simple."), SceneWav(make_wav(1000), 1000), lambda _: heard)
+    assert [asdict(line) for line in result.lines] == [
+        {"text": "Keep it simple.", "start_ms": 300, "first_word_unheard": True}
+    ]
 
 
 def test_contract_worked_example(tmp_path):

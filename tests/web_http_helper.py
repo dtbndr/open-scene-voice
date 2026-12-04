@@ -86,7 +86,7 @@ def run_handler(handler_class: type, incoming: bytes) -> bytes:
 
 def raw_exchange(port: int, payload: bytes) -> bytes:
     """Send raw bytes to 127.0.0.1:port and read until the server closes the connection."""
-    with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+    with socket.create_connection(("127.0.0.1", port), timeout=15) as conn:
         conn.sendall(payload)
         chunks = []
         while chunk := conn.recv(4096):

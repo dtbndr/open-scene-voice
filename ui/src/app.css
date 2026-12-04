@@ -1,0 +1,31 @@
+@import 'tailwindcss';
+@import '@skeletonlabs/skeleton';
+@import '@skeletonlabs/skeleton-svelte';
+@import '@skeletonlabs/skeleton/themes/fennec';
+
+/* Tailwind must scan the Skeleton Svelte components for the classes they use. */
+@source '../node_modules/@skeletonlabs/skeleton-svelte/dist';
+
+/* Self-hosted Barlow (latin 400 and 600 only); relative urls, no CDN. */
+@import '@fontsource/barlow/latin-400.css';
+@import '@fontsource/barlow/latin-600.css';
+
+[data-theme='fennec'] {
+  --typo-base--font-family: 'Barlow', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --typo-heading--font-family: 'Barlow', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --typo-base--font-size: 16px;
+}
+
+/* Owner ruling (WS55): a bolder label on the orange primary buttons, same size and fill. Barlow 600 is the loaded bold. */
+.preset-filled-primary-500 {
+  font-weight: 600;
+}
+
+/* One keyboard focus ring for every interactive element, so a new button needs no per-element class (same ring as FOCUS_RING in shell/surfaces.ts).
+   In `@layer base` so Skeleton's own (layered) input styles win: a clicked text field gets no extra orange outline (WS58 slice F). */
+@layer base {
+  :where(a, button, [role='button'], input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-primary-500);
+    outline-offset: 2px;
+  }
+}

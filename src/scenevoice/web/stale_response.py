@@ -3,8 +3,8 @@ from .request import Request
 from .response import Response
 
 MESSAGE = (
-    "This link is from an earlier run of SceneVoice. Open Terminal, type scenevoice web "
-    "and press Return. A new window opens with your projects."
+    "This link is from an earlier run of SceneVoice. Open a terminal, type scenevoice web "
+    "and press Enter. A new window opens with your projects."
 )
 PAGE = (
     "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"

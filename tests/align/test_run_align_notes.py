@@ -39,7 +39,7 @@ def test_note_interleaving_in_an_elevenlabs_pack(tmp_path):
         eleven_entry(2, wavs[1], "other text"),
     )
     fake = Fake([body(HELLO)])
-    code, err, keys = go(plan_path, out, fake, tmp_path)
+    code, err, keys = go(plan_path, out, fake, tmp_path, aligner="openrouter")
     assert code == 0
     assert fake.received == [wavs[1]]
     assert keys == [KEY]
@@ -98,7 +98,9 @@ def test_check_7_failure_prints_no_f_note(tmp_path):
         *record_entries(wavs[:1], BODIES[:1], [{0: 0.24}]),
         eleven_entry(2, wavs[1], "different"),
     )
-    code, err, _ = go(plan_path, out, Fake([fail_with(503, "down")]), tmp_path)
+    code, err, _ = go(
+        plan_path, out, Fake([fail_with(503, "down")]), tmp_path, aligner="openrouter"
+    )
     assert code == 1
     assert err == f"{PREFIX}FAIL scene 2: provider error (HTTP 503): down\n"
 
@@ -128,7 +130,8 @@ def test_check_8_failure_prints_routing_and_line_notes_before_fail(tmp_path):
     err = io.StringIO()
     try:
         code = run_align(
-            plan_path, NoTerminal(), ENV, tmp_path / "no.env", out, lambda k: lock_after_last_call, err
+            plan_path, NoTerminal(), ENV, tmp_path / "no.env", out, lambda k: lock_after_last_call, err,
+            aligner="openrouter",
         )
     finally:
         os.chmod(out, 0o700)

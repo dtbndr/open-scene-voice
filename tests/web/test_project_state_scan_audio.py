@@ -268,4 +268,4 @@ def test_the_collapsed_body_is_what_the_stored_sentence_texts_join_to(body, tmp_
     (tmp_path / "line_timings.json").write_bytes(serialize_timings([scene]))
     table = read_line_timings(tmp_path, None)
     assert table.state == "ok"
-    assert text_witness(PlannedScene(1, "T", body), None, sha, table) is True
+    assert text_witness(PlannedScene(1, "T", body), None, sha, table)[0] is True

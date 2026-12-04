@@ -5,7 +5,7 @@ import json
 import sys
 
 import pytest
-from pack_run_helper import FakeStdin, make_out, run_text, write_plan
+from pack_run_helper import MISSING_NOTE, FakeStdin, make_out, run_text, write_plan
 
 from scenevoice.pack import run_pack
 
@@ -32,8 +32,8 @@ def test_success_is_one_ok_event_with_the_written_text(tmp_path):
     out = make_out(tmp_path)
     code, events = run_json(write_plan(tmp_path), out)
     assert code == 0
-    assert [e["event"] for e in events] == ["ok"]
-    assert events[0]["message"] == f"2 scenes written to {out}/scene_manifest.csv"
+    assert [e["event"] for e in events] == ["note", "ok"]
+    assert events[1]["message"] == f"2 scenes written to {out}/scene_manifest.csv"
 
 
 def test_editor_notes_are_note_events_in_text_order_then_one_ok(tmp_path):
@@ -59,7 +59,7 @@ def test_text_mode_is_unchanged_by_the_parameter(tmp_path):
     err = io.StringIO()
     code = run_pack(write_plan(tmp_path), FakeStdin(b""), out, err, None, progress_mode="text")
     assert code == 0
-    assert err.getvalue() == f"scenevoice pack: OK 2 scenes written to {out}/scene_manifest.csv\n"
+    assert err.getvalue() == MISSING_NOTE + f"scenevoice pack: OK 2 scenes written to {out}/scene_manifest.csv\n"
 
 
 def test_plan_problem_is_invalid_input(tmp_path):
@@ -113,14 +113,6 @@ def test_missing_wav_is_invalid_input(tmp_path):
     only_fail(events, "invalid_input")
 
 
-def test_bad_line_timings_file_is_invalid_input(tmp_path):
-    out = make_out(tmp_path)
-    (out / "line_timings.json").write_bytes(b"not json")
-    code, events = run_json(write_plan(tmp_path), out, "resolve")
-    assert code == 1
-    only_fail(events, "invalid_input")
-
-
 def test_manifest_write_failure_is_other(tmp_path, monkeypatch):
     def boom(directory, data):
         raise OSError("injected")
@@ -128,7 +120,9 @@ def test_manifest_write_failure_is_other(tmp_path, monkeypatch):
     monkeypatch.setattr(sys.modules["scenevoice.pack.write_manifest"], "write_temp_file", boom)
     code, events = run_json(write_plan(tmp_path), make_out(tmp_path))
     assert code == 1
-    assert only_fail(events, "other")["message"] == "could not write scene_manifest.csv"
+    assert [e["event"] for e in events] == ["note", "fail"]
+    assert events[1]["kind"] == "other"
+    assert events[1]["message"] == "could not write scene_manifest.csv"
 
 
 def test_timeline_write_failure_is_other_after_its_notes(tmp_path, monkeypatch):

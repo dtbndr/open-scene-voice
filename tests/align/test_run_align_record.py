@@ -105,7 +105,7 @@ def test_f_variant_needs_the_key_and_makes_one_call(tmp_path):
         eleven_entry(2, wavs[1], "Keep it simple. See you next time. [laughs]"),
     )
     fake = Fake([body(SCENE2_FULL)])
-    code, err, keys = go(plan_path, out, fake, tmp_path)
+    code, err, keys = go(plan_path, out, fake, tmp_path, aligner="openrouter")
     assert code == 0
     assert (len(fake.received), fake.received[0], keys) == (1, wavs[1], [KEY])
     assert err == (
@@ -122,7 +122,7 @@ def test_f_variant_without_the_key_fails_before_any_call(tmp_path):
         eleven_entry(2, wavs[1], "different"),
     )
     fake = Fake([body(SCENE2_FULL)])
-    code, err, keys = go(plan_path, out, fake, tmp_path, env={})
+    code, err, keys = go(plan_path, out, fake, tmp_path, env={}, aligner="openrouter")
     assert code == 1
     assert err.startswith(PREFIX + "FAIL ") and "OPENROUTER_API_KEY" in err
     assert err.count("\n") == 1

@@ -8,10 +8,11 @@ _KEYS = {
     "synth-scene": {"scene", *_TEXT, "confirm"},
     "beats": {"model", "confirm"},
     "beats-redo": {"model", "confirm"},
-    "align": {"confirm"},
+    "align": {"aligner", "confirm"},
     "pack": set(),
 }
 _MODES = ("all", "rest", "restart")
+_ALIGNERS = ("local", "openrouter")
 
 
 def _required(kind: str, mode: str | None) -> set[str]:
@@ -39,10 +40,13 @@ def parse_job_request(body: object) -> JobRequest | None:
         return None
     if any(key in body and not valid_text(body[key]) for key in _TEXT) or not _required(kind, mode) <= set(body):
         return None
+    aligner = body.get("aligner")
+    if "aligner" in body and (not isinstance(aligner, str) or aligner not in _ALIGNERS):
+        return None
     confirm = None
     if kind != "pack":
         confirm = parse_confirm(body.get("confirm"), with_model=kind != "align", with_characters=kind != "align")
         if confirm is None:
             return None
     voice, model, language, instruction = (body.get(key) for key in _TEXT)
-    return JobRequest(kind, mode, scene, voice, model, language, instruction, confirm)
+    return JobRequest(kind, mode, scene, voice, model, language, instruction, confirm, aligner)

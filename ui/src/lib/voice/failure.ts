@@ -3,15 +3,15 @@
 // PROPOSED (owner gate): everything marked below, including the provider name filled in for the other provider.
 import { FIXED_MESSAGE } from '../api/errors';
 import type { Catalog, ProjectDetail } from '../api/types';
-import type { VoiceFailure, VoiceMode } from './flow';
-export type ProviderName = 'google' | 'elevenlabs';
+import { isLocal, type VoiceFailure, type VoiceMode } from './flow';
+export type ProviderName = 'google' | 'elevenlabs' | 'kokoro' | 'piper' | 'qwen';
 export type FailureButton = 'checkDetails' | 'tryAgain' | 'back';
 export interface VoiceFailureView {
   heading?: string;
   text: string;
   buttons: FailureButton[];
 }
-const NAMES: Record<ProviderName, string> = { google: 'Google Cloud', elevenlabs: 'ElevenLabs' };
+const NAMES: Record<ProviderName, string> = { google: 'Google Cloud', elevenlabs: 'ElevenLabs', kokoro: 'Kokoro', piper: 'Piper', qwen: 'Qwen' }; // kokoro and piper PROPOSED
 export const FAILURE_WORDS = {
   googleBadKey:
     'Google Cloud did not accept your details. Check that you pasted all of the key, that the project ID and region are right, and that the account is active.',
@@ -22,8 +22,9 @@ export const FAILURE_WORDS = {
   tryAgain: 'Try again',
   back: 'Back'
 } as const;
-/** Which provider a catalog entry is: the ElevenLabs key means ElevenLabs, anything else is Google Cloud. */
+/** Which provider a catalog entry is: a local spec is Piper when its id says so, else Kokoro, the ElevenLabs key means ElevenLabs, anything else is Google Cloud. */
 export function providerName(spec: Catalog['providers'][string] | null): ProviderName {
+  if (isLocal(spec)) return spec?.id === 'piper' ? 'piper' : spec?.id === 'qwen' ? 'qwen' : 'kokoro';
   return spec?.env_names.includes('ELEVENLABS_API_KEY') ? 'elevenlabs' : 'google';
 }
 export function voiceFailureView(failure: VoiceFailure, provider: ProviderName): VoiceFailureView {
@@ -43,6 +44,11 @@ export function voiceFailureView(failure: VoiceFailure, provider: ProviderName):
     default: // other (and missing_key, which the flow sends to the popup instead)
       return { text: failure.message !== '' && failure.message !== FIXED_MESSAGE ? failure.message : FAILURE_WORDS.generic, buttons: ['back'] };
   }
+}
+/** The one filled orange primary of a failure view: Try again when offered, else Back when it is the only way on, else none. */
+export function primaryButton(buttons: FailureButton[]): FailureButton | null {
+  if (buttons.includes('tryAgain')) return 'tryAgain';
+  return buttons.length === 1 && buttons[0] === 'back' ? 'back' : null;
 }
 /** The mode "Try again" reopens: after a partial run the rest (when the server allows it); else the same mode. */
 export function tryAgainMode(can: ProjectDetail['can'], mode: VoiceMode): VoiceMode {

@@ -1,4 +1,6 @@
 
+import json
+
 import pytest
 from paths_helper import FIXTURES
 
@@ -105,3 +107,9 @@ def test_serializer_output_parses_to_the_same_lines():
     table = parse_line_timings(serialize_timings(scenes))
     assert table == {s.ordinal: (s.sha256, s.lines) for s in scenes}
     assert parse_line_timings(serialize_timings([])) == {}
+    # P0 (a possibly late marker stays badged): the first-word flag survives the file; the key is written only when true.
+    lines = [{"text": "Late.", "start_ms": 7, "first_word_unheard": True}, {"text": "Fine.", "start_ms": 9}]
+    document = {"scenes": [{"ordinal": 1, "sha256": HASH_A, "lines": lines}]}
+    data = (json.dumps(document, indent=2) + "\n").encode()
+    sha256, parsed = parse_line_timings(data)[1]
+    assert serialize_timings([SceneTimings(1, sha256, parsed)]) == data

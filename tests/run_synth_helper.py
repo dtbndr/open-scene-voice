@@ -29,13 +29,15 @@ class Recorder:
     def __init__(self, provider=None, factory_error=None):
         self.envs = []
         self.models = []
+        self.directories = []
         self.calls = []
         self.provider_impl = provider
         self.factory_error = factory_error
 
-    def factory(self, env, model):
+    def factory(self, env, model, *, directory=None):  # keyless providers are given the project folder
         self.envs.append(env)
         self.models.append(model)
+        self.directories.append(directory)
         if self.factory_error is not None:
             raise self.factory_error
 

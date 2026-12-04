@@ -62,11 +62,12 @@ def test_a_missing_manifest_is_a_404_saying_nothing_has_been_packed(project):
     assert kind(ask(project)) == (404, "not_found", "Nothing has been packed yet.")
 
 
-def test_a_total_over_the_cap_is_a_413_pointing_to_show_in_finder(project):
+def test_a_total_over_the_cap_is_a_413_pointing_to_open_folder(project):
+    # P1: 413 pack-too-large message uses OS-neutral "Open folder" wording.
     response = ask(project, cap=5)
     status, error_kind, message = kind(response)
     assert (status, error_kind) == (413, "bad_request")
-    assert "Show in Finder" in message and "1 GiB" in message
+    assert "Open folder" in message and "1 GiB" in message
     assert response.no_store is True
 
 

@@ -1,5 +1,5 @@
-// Pack decisions (pure): what "Update line markers" does, whether the key popup is needed, whether a download is
-// offered. `can` does not carry busy; the controller adds the active-job check.
+// Shared align and pack decisions (pure): what an align does (free or paid), whether the key popup is needed, whether a download is
+// offered. `can` does not carry busy; the controllers add the active-job check.
 import type { ProjectDetail } from '../api/types';
 
 export { alignFailureView, packFailureView } from './failure';
@@ -23,3 +23,5 @@ export function needsOpenRouterKey(detail: ProjectDetail): boolean {
 export function canDownload(detail: ProjectDetail, jobActive: boolean): boolean {
   return !jobActive && detail.pack?.manifest === true;
 }
+
+export type Aligner = 'local' | 'openrouter';

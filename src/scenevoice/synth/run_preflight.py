@@ -47,6 +47,8 @@ def run_preflight(
     settings: RecordSettings | None = None,
     note: Callable[[str], None] = lambda text: None,
     key_file_path: str | Path | None = None,
+    model: str = "",
+    check_ready: bool = True,
 ) -> PreflightResult | str:
     """Contract steps 1-7 in order; the first failure returns its message (no prefix, no key values).
 
@@ -73,13 +75,19 @@ def run_preflight(
         out_of_range = check_scene(scene, len(scenes))
         if out_of_range is not None:
             return _text(out_of_range)
-    env = resolve_env(
-        process_env, dotenv_path, spec.env_names, key_file=key_file_path, warn=note
-    )
+    env: dict[str, str] | list[str] | Violation = {}
+    if spec.env_names:  # a keyless provider never opens the key file or .env
+        env = resolve_env(
+            process_env, dotenv_path, spec.env_names, key_file=key_file_path, warn=note
+        )
     if isinstance(env, Violation):
         return _text(env)
     if isinstance(env, list):
         return Failure(missing_key_message(env, key_file_path), "missing_key")
+    if check_ready and spec.check_ready is not None:  # a local provider must be usable before any file is written
+        not_ready = spec.check_ready(process_env, model or (settings.model if settings else spec.models[0]))
+        if not_ready is not None:
+            return not_ready
     if scene is not None:
         # Scene mode: --out, DIR/audio, the target, the record path, the record (with settings), then the probe.
         selected = [s for s in scenes if s.ordinal == scene]

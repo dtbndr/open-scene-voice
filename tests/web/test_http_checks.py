@@ -181,9 +181,10 @@ def test_read_cookie_picks_the_named_cookie_and_tolerates_malformed_headers(
     assert read_cookie(cookie_request(header), "scenevoice_5000") == expected
 
 
+# P1: OS-neutral stale-link wording ("Open a terminal", "Enter") for macOS and Linux.
 WORDING = (
-    "This link is from an earlier run of SceneVoice. Open Terminal, type scenevoice web "
-    "and press Return. A new window opens with your projects."
+    "This link is from an earlier run of SceneVoice. Open a terminal, type scenevoice web "
+    "and press Enter. A new window opens with your projects."
 )
 
 

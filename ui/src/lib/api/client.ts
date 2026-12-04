@@ -3,6 +3,7 @@ import { ApiError, FIXED_MESSAGE, NetworkError, notifyStaleLink } from './errors
 import type {
   Catalog,
   BeatsDocument,
+  ScenesTimings,
   CheckAnswer,
   CreatedProject,
   CurrentJob,
@@ -11,7 +12,8 @@ import type {
   ProjectDetail,
   ProjectList,
   ScriptText,
-  StartBody
+  StartBody,
+  ToolsView
 } from './types';
 
 async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
@@ -64,6 +66,12 @@ export const api = {
   saveKey: (name: KeyName, value: string) =>
     request<KeysView>('PUT', `/api/keys/${encodeURIComponent(name)}`, { value }),
   removeKey: (name: KeyName) => request<KeysView>('DELETE', `/api/keys/${encodeURIComponent(name)}`),
+  tools: () => request<ToolsView>('GET', '/api/tools'),
+  saveTool: (name: string, value: string) =>
+    request<ToolsView>('PUT', `/api/tools/${encodeURIComponent(name)}`, { value }),
+  removeTool: (name: string) => request<ToolsView>('DELETE', `/api/tools/${encodeURIComponent(name)}`),
+  checkTools: (tool?: string) =>
+    request<ToolsView>('POST', '/api/tools/check', tool === undefined ? {} : { tool }),
   projects: () => request<ProjectList>('GET', '/api/projects'),
   createProject: (name: string) => request<CreatedProject>('POST', '/api/projects', { name }),
   project: (id: string) => request<ProjectDetail>('GET', projectPath(id)),
@@ -73,6 +81,10 @@ export const api = {
   catalog: () => request<Catalog>('GET', '/api/catalog'),
   beats: (id: string) => request<BeatsDocument>('GET', projectPath(id, '/beats')),
   startJob: (id: string, body: StartBody) => request<CurrentJob>('POST', projectPath(id, '/jobs'), body),
+  timings: (id: string) => request<ScenesTimings>('GET', projectPath(id, '/timings')),
+  marks: (id: string) => request<{ ordinals: number[] }>('GET', projectPath(id, '/marks')),
+  setMark: (id: string, ordinal: number, sha256: string, marked: boolean) =>
+    request<{ saved: boolean }>('POST', projectPath(id, '/marks'), { ordinal, sha256, marked }),
   reveal: (id: string) => request<{ ok: boolean }>('POST', projectPath(id, '/reveal')),
   currentJob: () => request<CurrentJob>('GET', '/api/jobs/current'),
   cancelJob: (run: string) => request<{ cancelling: boolean }>('POST', '/api/jobs/current/cancel', { run }),
@@ -81,9 +93,13 @@ export const api = {
 
 export const getCatalog = api.catalog;
 
-/** The audio route's URL; ordinals are zero-padded to NNN.wav (the server takes three to six digits). */
-export function audioUrl(projectId: string, ordinal: number): string {
-  return projectPath(projectId, `/audio/${String(ordinal).padStart(3, '0')}.wav`);
+/**
+ * The audio route's URL; ordinals are zero-padded to NNN.wav (the server takes three to six digits). With `sha256` the
+ * server serves the file only while it is that version (409 `changed` otherwise), so every range request is checked.
+ */
+export function audioUrl(projectId: string, ordinal: number, sha256?: string | null): string {
+  const url = projectPath(projectId, `/audio/${String(ordinal).padStart(3, '0')}.wav`);
+  return sha256 ? `${url}?sha256=${encodeURIComponent(sha256)}` : url;
 }
 
 /** The pack zip download URL (same-origin GET navigation; the cookie authenticates it). */

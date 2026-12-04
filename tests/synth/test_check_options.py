@@ -68,7 +68,7 @@ def test_voice_message_and_kind():
     assert violation.rule == "synth-option"
     assert (
         violation.message
-        == "voice must be one of the 30 prebuilt voices (see the synth contract)"
+        == "voice must be one of the 30 prebuilt Gemini voices (see docs/cli.md)"
     )
 
 
@@ -83,7 +83,7 @@ def test_instruction_accepted_and_blank_or_unencodable_rejected():
         assert isinstance(check_instruction(text), Violation)
 
 
-MODEL_MESSAGE = "model must be one of gemini-3.8-flash-tts, gemini-3.8-flash-lite-tts, eleven_flash_v2_5, eleven_v4"
+MODEL_MESSAGE = "model must be one of gemini-3.8-flash-tts, gemini-3.8-flash-lite-tts, eleven_flash_v2_5, eleven_v4, kokoro, piper, qwen3-tts-customvoice"
 
 
 @pytest.mark.parametrize("scene,count", [(1, 5), (5, 5)])
@@ -191,7 +191,7 @@ def test_gemini_unencodable_language(tmp_path):
 def test_gemini_surrogate_voice_gets_the_30_voices_text(tmp_path):
     code, err = call(tmp_path, model="gemini-3.8-flash-tts", voice="\udcff")
     assert err == (
-        "scenevoice synth: FAIL voice must be one of the 30 prebuilt voices (see the synth contract)\n"
+        "scenevoice synth: FAIL voice must be one of the 30 prebuilt Gemini voices (see docs/cli.md)\n"
     )
 
 

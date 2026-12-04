@@ -53,7 +53,7 @@ def synth_scenes(
             request = ProviderRequest(scene.body, previous_text, next_text, voice, language, instruction)
             audio = provider(request)
         except ProviderError as error:
-            kind = failure_kind("tts", error.status, transport=error.transport)
+            kind = error.kind or failure_kind("tts", error.status, transport=error.transport)
             return Failure(f"scene {scene.ordinal}: {error}", kind, scene=scene.ordinal, status=error.status)
         bad = validate_audio(audio) or write_wav(write_dir, scene.ordinal, audio.wav)
         if bad is not None:

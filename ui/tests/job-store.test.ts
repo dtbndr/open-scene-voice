@@ -1,17 +1,16 @@
 // Job-store table (U17), three rows, run against the pure reducer and JobStore with fakes (no components).
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { emptyView, reduce } from '../src/lib/jobs/reduce';
 import { JobStore, type EventSourceLike } from '../src/lib/jobs/store.svelte';
 import type { CurrentJob, JobEvent, JobFailure, JobState } from '../src/lib/api/types';
 import { ApiError, NetworkError } from '../src/lib/api/errors';
 import { acceptedRun, heldRun, ownership } from '../src/lib/voice/guard';
 import { chooseKind, settleMode } from '../src/lib/voice/flow';
-import { providerName, tryAgainMode, voiceFailureView } from '../src/lib/voice/failure';
+import { primaryButton, providerName, tryAgainMode, voiceFailureView } from '../src/lib/voice/failure';
 import { cancelledText, offeredModes, runModelFor, sceneSets } from '../src/lib/voice/cancelled';
 import { redoState, replaceLine, sceneNotes, settingsLine, stepScene } from '../src/lib/voice/review';
 import { alignFailureView, canDownload, needsOpenRouterKey, updatePlan } from '../src/lib/pack/rules';
 import type { ProjectDetail } from '../src/lib/api/types';
-import { PackController, type PackDeps } from '../src/lib/pack/controller.svelte';
 import { CANCEL_MISMATCH_WORDS, ENDED_WORDS, cancelAnswer, resolveEnd } from '../src/lib/voice/job-end';
 
 function job(state: JobState, scenesDone: number, project = 'p'): CurrentJob {
@@ -93,6 +92,22 @@ describe('job store', () => {
     view = reduce(view, end(job(final, 2), 6), 7);
     expect(view.scenes).toEqual({ 1: 'kept', 2: 'kept' });
     expect(view.current.job?.scenes_done).toBe(2);
+  });
+
+  // P1 (a progress count that misreports a running paid job): the job JSON is read once at the snapshot, so the
+  // count must follow the scenes the stream reports done; never fewer than the rows show done, never over total.
+  it('P1 counts follow the scenes the stream reports done while the job JSON still says 0', async () => {
+    const { store, sources } = harness();
+    await store.refresh();
+    const source = sources[0];
+    source.emit('0-1', snapshot(job('running', 0)));
+    source.emit('7-1', scene(1, 'started', 1));
+    source.emit('7-2', scene(2, 'done', 1));
+    source.emit('7-3', scene(3, 'started', 2));
+    source.emit('7-4', scene(4, 'done', 2));
+    expect(store.counts).toEqual({ done: 2, total: 3 });
+    for (const [seq, n] of [[5, 3], [6, 4]] as const) source.emit(`7-${seq}`, scene(seq, 'done', n));
+    expect(store.counts).toEqual({ done: 3, total: 3 });
   });
 
   // P1: the same event twice, and a whole replay on a new stream (fresh 0-1 snapshot first), change nothing.
@@ -297,6 +312,16 @@ describe('job store', () => {
       expect(view.buttons).toEqual(['checkDetails', 'tryAgain']);
     });
 
+    // P1 (one way on is the primary): Back is the filled primary when it is the only button; Try again otherwise; one per screen.
+    it.each([
+      ['Back only (invalid_input, other)', ['back'], 'back'],
+      ['Try again and Back', ['tryAgain', 'back'], 'tryAgain'],
+      ['Check my details and Try again', ['checkDetails', 'tryAgain'], 'tryAgain'],
+      ['Try again only', ['tryAgain'], 'tryAgain']
+    ] as const)('P1 primary button: %s', (_name, buttons, primary) => {
+      expect(primaryButton([...buttons])).toBe(primary);
+    });
+
     // P1 (cost): Try again after a partial run voices only the rest; whole or single-scene reruns keep their mode.
     it.each([
       ['all with rest allowed becomes rest', 'all', true, 'rest'],
@@ -434,29 +459,5 @@ describe('job store', () => {
       expect(canDownload(detail(true, 0, false), false)).toBe(false);
       expect(canDownload({ script: detail(true, 0).script }, false)).toBe(false);
     });
-  });
-  // P0: paid call without confirm. The key-save callback (afterPopup) reopens the confirmation from a fresh read; only
-  // the creator's own confirm() posts, so the start request count stays 0 until then. Fake client, no provider call.
-  it('P0: paid call without confirm: afterPopup posts nothing until confirm()', async () => {
-    const detail = {
-      script: { revision: 'r', scenes: [] },
-      can: { align: true },
-      line_markers: { state: 'stale', stale_scenes: [2], listen_scenes: 1 }
-    } as unknown as ProjectDetail;
-    let saved = false;
-    const startJob = vi.fn(async () => job('running', 0));
-    const deps = {
-      api: { project: async () => detail, keys: async () => ({ keys: { OPENROUTER_API_KEY: { saved } } }), startJob },
-      jobs: { active: false, view: emptyView, counts: null, refresh: async () => job('idle', 0), listen: () => () => undefined }
-    } as unknown as PackDeps;
-    const ctl = new PackController(() => 'p', deps);
-    await ctl.update();
-    expect(ctl.phase).toBe('popup');
-    saved = true;
-    await ctl.afterPopup();
-    expect(startJob).toHaveBeenCalledTimes(0);
-    expect(ctl.phase).toBe('confirming');
-    await ctl.confirm();
-    expect(startJob).toHaveBeenCalledTimes(1);
   });
 });

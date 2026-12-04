@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import type { KeyName } from '$lib/api/types';
   import { afterPartialSave, KeysModel, SEND_ORDER } from '$lib/keys.svelte';
+  import { DIALOG_ACTIONS, DIALOG_BACKDROP, DIALOG_PANEL, DIALOG_POSITIONER, DIALOG_TITLE, FOCUS_RING } from '$lib/shell/surfaces';
 
   /** `missing`: key names to ask for (see `missingKeys`); `onsaved` runs once after every field saved. */
   let {
@@ -11,7 +13,8 @@
   }: { missing: KeyName[]; onsaved: () => void | Promise<void>; oncancel: () => void } = $props();
 
   const model = new KeysModel();
-  let dialog = $state<HTMLDialogElement>();
+  // The popup exists only while the page's phase is `popup`; `open` is its own, closed on save or cancel.
+  let open = $state(true);
 
   const ordered = $derived(SEND_ORDER.filter((name) => missing.includes(name)));
   // Names the server confirmed during this popup's life; a later try asks for and sends only the rest (item 15).
@@ -39,7 +42,6 @@
   let incomplete = $state(false);
 
   onMount(() => {
-    dialog?.showModal();
     model.load();
   });
 
@@ -48,58 +50,63 @@
     incomplete = asking.some((name) => model.fields[name].input.trim() === '');
     if (incomplete) return;
     const result = await model.save(asking);
+    // Cancel (or Escape) while the save was in flight: the person walked away, so nothing carries on (no `onsaved`, which
+    // may post a job on the free path).
+    if (finished) return;
     savedNames = [...savedNames, ...result.saved];
     for (const name of afterPartialSave(asking, result.saved).clear) model.fields[name].input = '';
     if (!result.ok) return;
     finished = true;
-    dialog?.close();
+    open = false;
     await onsaved();
   }
 
+  // Escape, a click outside and Cancel all land here; once saved or cancelled, later closes do nothing.
   function cancel() {
-    dialog?.close();
+    if (finished) return;
+    finished = true;
+    open = false;
     oncancel();
   }
 </script>
 
-<dialog bind:this={dialog} aria-labelledby="missing-key-title" oncancel={(event) => { event.preventDefault(); cancel(); }}>
-  <h2 id="missing-key-title">{title}</h2>
-  {#if model.loaded}
-    {#each asking as name (name)}
-      {@const field = model.fields[name]}
-      <div class="field">
-        <label for={`popup-${name}`}>{LABELS[name]}</label>
-        <input
-          id={`popup-${name}`}
-          type={field.secret ? 'password' : 'text'}
-          autocomplete="off"
-          spellcheck="false"
-          bind:value={field.input}
-        />
-      </div>
-    {/each}
-  {:else if model.loadError}
-    <p class="problem" role="alert">{model.loadError}</p>
-  {:else}
-    <p>Loading...</p>
-  {/if}
-  {#if incomplete}
-    <p class="problem" role="alert">Fill in every field to continue.</p>
-  {/if}
-  {#if failure}
-    <p class="problem" role="alert">Not saved: {LABELS[failure.name]}. {failure.message}</p>
-  {/if}
-  <div class="buttons">
-    <button type="button" onclick={cancel}>Cancel</button>
-    <button type="button" onclick={saveAndContinue} disabled={!model.loaded || model.busy}>Save and continue</button>
-  </div>
-</dialog>
-
-<style>
-  dialog { border: 1px solid #999; border-radius: 6px; padding: 1.25rem; max-width: 30rem; }
-  h2 { margin-top: 0; font-size: 1.1rem; }
-  .field { display: grid; grid-template-columns: 8rem 1fr; gap: 0.5rem; margin: 0.5rem 0; align-items: center; }
-  .field input { padding: 0.35rem; }
-  .buttons { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
-  .problem { color: #a11; }
-</style>
+<Dialog {open} onOpenChange={(details) => { if (!details.open) cancel(); }}>
+  <Portal>
+    <Dialog.Backdrop class={DIALOG_BACKDROP} />
+    <Dialog.Positioner class={DIALOG_POSITIONER}>
+      <Dialog.Content class={DIALOG_PANEL}>
+        <Dialog.Title class={DIALOG_TITLE}>{title}</Dialog.Title>
+        {#if model.loaded}
+          {#each asking as name (name)}
+            {@const field = model.fields[name]}
+            <div class="grid grid-cols-[8rem_1fr] items-center gap-2">
+              <label for={`popup-${name}`}>{LABELS[name]}</label>
+              <input
+                id={`popup-${name}`}
+                class="input"
+                type={field.secret ? 'password' : 'text'}
+                autocomplete="off"
+                spellcheck="false"
+                bind:value={field.input}
+              />
+            </div>
+          {/each}
+        {:else if model.loadError}
+          <p class="text-error-950-50" role="alert">{model.loadError}</p>
+        {:else}
+          <p>Loading...</p>
+        {/if}
+        {#if incomplete}
+          <p class="text-error-950-50" role="alert">Fill in every field to continue.</p>
+        {/if}
+        {#if failure}
+          <p class="text-error-950-50" role="alert">Not saved: {LABELS[failure.name]}. {failure.message}</p>
+        {/if}
+        <div class={DIALOG_ACTIONS}>
+          <button type="button" class="btn preset-tonal {FOCUS_RING}" onclick={cancel}>Cancel</button>
+          <button type="button" class="btn preset-filled-primary-500 {FOCUS_RING}" onclick={saveAndContinue} disabled={!model.loaded || model.busy}>Save and continue</button>
+        </div>
+      </Dialog.Content>
+    </Dialog.Positioner>
+  </Portal>
+</Dialog>

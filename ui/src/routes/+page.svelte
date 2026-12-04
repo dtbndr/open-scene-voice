@@ -1,10 +1,12 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import PageHeader from '$lib/components/PageHeader.svelte';
+  import { onMount, tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { api, isProjectId } from '$lib/api/client';
   import { ApiError, NetworkError } from '$lib/api/errors';
   import type { ProjectEntry } from '$lib/api/types';
   import { firstLaunch, launchCheck } from '$lib/first-launch.svelte';
+  import { PANEL } from '$lib/shell/surfaces';
 
   let workspace = $state('');
   let projects = $state<ProjectEntry[]>([]);
@@ -13,6 +15,7 @@
   let name = $state('');
   let createError = $state<string | null>(null);
   let creating = $state(false);
+  let nameInput = $state<HTMLInputElement>();
 
   function messageOf(error: unknown): string {
     return error instanceof ApiError || error instanceof NetworkError
@@ -34,13 +37,20 @@
       workspace = list.workspace;
       projects = list.projects;
       loaded = true;
+      let redirected = false;
       if (!launchCheck.done) {
         launchCheck.done = true;
         const anyKey = Object.values(keys.keys).some((status) => status.saved);
         if (!anyKey && list.projects.length === 0) {
+          redirected = true;
           firstLaunch.value = true;
           await goto('/keys');
         }
+      }
+      // Focus the name field only once the list is shown and the first-launch check did not send the creator to Keys.
+      if (!redirected) {
+        await tick();
+        nameInput?.focus();
       }
     } catch (error) {
       launchCheck.done = true;
@@ -68,49 +78,47 @@
   }
 </script>
 
-<h1>Projects</h1>
+<PageHeader title="Projects" subtitle={loaded ? `Your projects live in ${workspace}` : undefined} />
 
 {#if loadError}
-  <p class="problem" role="alert">{loadError}</p>
+  <p class="text-error-950-50" role="alert">{loadError}</p>
 {:else if !loaded}
   <p>Loading...</p>
 {:else}
-  <p class="workspace">Your projects live in {workspace}</p>
+  <div class="max-w-3xl space-y-4">
+    <form class={PANEL} onsubmit={create}>
+      {#if projects.length === 0}
+        <p class="text-lg">Make your first project</p>
+      {/if}
+      <div class="flex flex-wrap items-center gap-3">
+        <label for="new-project">New project</label>
+        <input id="new-project" class="input max-w-xs" type="text" autocomplete="off" spellcheck="false" bind:this={nameInput} bind:value={name} />
+        <button type="submit" class="btn preset-filled-primary-500" disabled={creating}>Create</button>
+      </div>
+      {#if createError}
+        <p class="text-error-950-50" role="alert">{createError}</p>
+      {/if}
+    </form>
 
-  {#if projects.length === 0}
-    <p class="empty">Make your first project</p>
-  {:else}
-    <ul class="list">
-      {#each projects as project (project.id)}
-        <li>
-          {#if isProjectId(project.id)}
-            <a href={`/projects/${project.id}`}>{project.id}</a>
-          {:else}
-            <span>{project.id}</span>
-          {/if}
-          <span class="date">{dateOf(project.modified)}</span>
-        </li>
-      {/each}
-    </ul>
-  {/if}
-
-  <form onsubmit={create}>
-    <label for="new-project">New project</label>
-    <input id="new-project" type="text" autocomplete="off" spellcheck="false" bind:value={name} />
-    <button type="submit" disabled={creating}>Create</button>
-    {#if createError}
-      <p class="problem" role="alert">{createError}</p>
+    {#if projects.length > 0}
+      <div class={PANEL}>
+        <table class="table">
+          <tbody>
+            {#each projects as project (project.id)}
+              <tr>
+                <td>
+                  {#if isProjectId(project.id)}
+                    <a class="font-semibold text-primary-950-50 underline" href={`/projects/${project.id}`}>{project.id}</a>
+                  {:else}
+                    <span>{project.id}</span>
+                  {/if}
+                </td>
+                <td class="text-right text-sm opacity-70">{dateOf(project.modified)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
     {/if}
-  </form>
+  </div>
 {/if}
-
-<style>
-  .workspace { color: #555; font-size: 0.85rem; margin: 0 0 1rem; }
-  .empty { font-size: 1.1rem; }
-  .list { list-style: none; padding: 0; margin: 0 0 1.5rem; }
-  .list li { display: flex; justify-content: space-between; border-top: 1px solid #d8d8d8; padding: 0.5rem 0; max-width: 32rem; }
-  .date { color: #555; }
-  form { margin-top: 1rem; }
-  input { padding: 0.35rem; margin: 0 0.5rem; }
-  .problem { color: #a11; }
-</style>

@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scenevoice"
-version = "0.2.0"
+version = "0.3.0"
 requires-python = ">=3.12"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
-dependencies = ["python-dotenv>=1.2.3,<2"]
+dependencies = ["python-dotenv>=1.2.3,<2", "numpy>=2.5,<3", "scipy>=1.18,<2"]
 
 [project.scripts]
 scenevoice = "scenevoice.cli.main:main"
@@ -26,6 +26,10 @@ ignore = ["E501"]
 [tool.mypy]
 python_version = "3.12"
 files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["scipy", "scipy.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]

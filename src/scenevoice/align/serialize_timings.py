@@ -1,6 +1,14 @@
 import json
 
 from scenevoice.align.scene_timings import SceneTimings
+from scenevoice.pack import LineTiming
+
+
+def _line(line: LineTiming) -> dict[str, object]:
+    entry: dict[str, object] = {"text": line.text, "start_ms": line.start_ms}
+    if line.first_word_unheard:
+        entry["first_word_unheard"] = True
+    return entry
 
 
 def serialize_timings(scenes: list[SceneTimings]) -> bytes:
@@ -10,10 +18,7 @@ def serialize_timings(scenes: list[SceneTimings]) -> bytes:
             {
                 "ordinal": scene.ordinal,
                 "sha256": scene.sha256,
-                "lines": [
-                    {"text": line.text, "start_ms": line.start_ms}
-                    for line in scene.lines
-                ],
+                "lines": [_line(line) for line in scene.lines],
             }
             for scene in scenes
         ]

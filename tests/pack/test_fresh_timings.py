@@ -6,6 +6,7 @@ from scenevoice.pack import (
     MISSING_FILE_NOTE,
     LineTiming,
     fresh_timings,
+    ordered_notes,
     skipped_marker_note,
     timings_notes,
 )
@@ -94,6 +95,19 @@ def test_pinned_note_wording():
     assert skipped_marker_note(3, 2) == (
         "scenevoice pack: NOTE scene 3 line 2: marker skipped, no free frame"
     )
+    # P1 (WS57 A1): a scene-marker skip (line 0) names the scene marker, not "line 0".
+    assert skipped_marker_note(3, 0) == (
+        "scenevoice pack: NOTE scene 3: scene marker skipped, clip shorter than one frame"
+    )
+
+
+def test_unusable_note_precedes_the_scene_skip_of_the_same_scene():
+    # P1 (WS57 A1): both carry the sort key (ordinal, 0); the unusable-entry note comes first.
+    freshness = fresh_timings({}, [(1, WAV1)])
+    assert ordered_notes(freshness, False, [(1, 0)]) == [
+        "scenevoice pack: NOTE scene 1: no line timings entry, scene marker only",
+        "scenevoice pack: NOTE scene 1: scene marker skipped, clip shorter than one frame",
+    ]
 
 
 @pytest.mark.parametrize("position", [8, 63], ids=["first-eight-characters-only", "all-but-the-last"])

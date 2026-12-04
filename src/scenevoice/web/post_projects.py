@@ -2,7 +2,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .error_envelope import error_envelope
-from .get_projects import DOCUMENTS_DENIED
+from .get_projects import workspace_denied_message
 from .json_response import json_response
 from .make_project import make_project
 from .request import Request
@@ -14,7 +14,7 @@ _MAX_NAME = 200
 NEEDS_NAME = "Give the project a name of 1 to 200 characters."
 
 
-def post_projects(root_getter: Callable[[], Path]) -> Handler:
+def post_projects(root_getter: Callable[[], Path], platform: str | None = None) -> Handler:
     """POST /api/projects with {"name": str}: create the folder only, answer 201 with its id."""
 
     def handle(request: Request) -> Response:
@@ -25,6 +25,6 @@ def post_projects(root_getter: Callable[[], Path]) -> Handler:
         try:
             return with_root(root_getter, lambda root: json_response(201, {"id": make_project(root, name.strip())}))
         except PermissionError:
-            return error_envelope("internal_error", DOCUMENTS_DENIED)
+            return error_envelope("internal_error", workspace_denied_message(platform))
 
     return handle

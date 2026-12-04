@@ -3,7 +3,7 @@ from scenevoice.align.white_space import WHITE_SPACE_RUN
 
 
 def sentence_offsets(body: str) -> list[int]:
-    """Body offset of the first non-whitespace character of each sentence (see align contract)."""
+    """Body offset of the first non-whitespace character of each sentence."""
     offsets: list[int] = []
     pending: int | None = None
     last_word = ""

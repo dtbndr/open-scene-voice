@@ -271,18 +271,33 @@ def test_the_project_routes_get_the_runners_job_active_so_the_detail_hides_kept_
     assert seen[0]["job_active"] == runners[0]["runner"].job_active
 
 
-def test_p1_catalog_route_is_merged_by_run_web_and_equals_the_registry_voices_and_default_language(recorder):
-    from scenevoice.synth import DEFAULT_LANGUAGE, PROVIDERS, VOICES
+def test_p1_catalog_route_is_merged_by_run_web_and_equals_the_registry_voices_and_default_language(recorder, tmp_path):
+    from scenevoice.synth import DEFAULT_LANGUAGE, PROVIDERS
 
     serve, results = probe(recorder, [("GET", "/api/catalog", None)])
-    assert recorder.run(serve=serve, no_open=True) == 0
+    # The HF cache and tools paths point at tmp_path: `installed` and `voices` must never read the real per-user cache.
+    env = {"HF_HUB_CACHE": str(tmp_path / "hf"), "SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env")}
+    assert recorder.run(serve=serve, no_open=True, environ=env) == 0
     assert results[0].status == 200
-    by_id = dict(zip(("vertex", "elevenlabs"), PROVIDERS, strict=True))
-    assert results[0].json() == {
+    by_id = {spec.id: spec for spec in PROVIDERS}
+    assert list(by_id) == ["vertex", "elevenlabs", "kokoro", "piper", "qwen"]
+    body = results[0].json()
+    assert isinstance(body["aligner_checking"], bool)
+    assert body == {
         "providers": {
-            name: {"models": list(spec.models), "env_names": list(spec.env_names), "voices": None if spec.voices is None else list(VOICES)}
+            name: {
+                "id": name,
+                "models": list(spec.models),
+                "env_names": list(spec.env_names),
+                "voices": None if (voices := spec.voices_for(env)) is None else list(voices),
+                "accepts_language": spec.accepts_language,
+                "accepts_instruction": spec.accepts_instruction,
+                "installed": {m: False for m in spec.models} if spec.check_ready is not None else None,
+                "checking": body["providers"][name]["checking"] if spec.check_ready is not None else False,
+            }
             for name, spec in by_id.items()
         },
         "default_language": DEFAULT_LANGUAGE,
+        "aligner_checking": body["aligner_checking"],
     }
     assert results[0].json()["providers"]["elevenlabs"]["voices"] is None

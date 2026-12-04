@@ -1,9 +1,13 @@
 <script lang="ts">
+  import PageHeader from '$lib/components/PageHeader.svelte';
+  import { SUBTITLES } from '$lib/shell/words';
+  import Mic from '@lucide/svelte/icons/mic';
   // Screen 5: provider, voice, language, delivery style, the cost line and "Next: Generate". All strings are in
   // VOICE_WORDS (proposed wording). With `locked` (voice the rest) the settings are shown read-only from the record.
   import type { AudioSettings, Catalog } from '$lib/api/types';
-  import { MODEL_LABELS, VOICE_WORDS, costLine, providerOf, radioModels, type VoiceMode } from '$lib/voice/flow';
+  import { MODEL_LABELS, VOICE_WORDS, costLine, isChecking, isLocal, localNotReady, localNotReadyText, providerOf, radioModels, type VoiceMode } from '$lib/voice/flow';
   import type { VoiceModel } from '$lib/voice/voice.svelte';
+  import { FOCUS_RING, PANEL } from '$lib/shell/surfaces';
 
   let {
     catalog,
@@ -27,96 +31,126 @@
     onpress: () => void;
   } = $props();
 
-  const radios = $derived(radioModels(catalog));
+  // Owner ruling 3 (WS57): the radios sit under two headings, local models first, by what the catalog says each
+  // provider is (never a fixed id list). One radio group throughout: every radio keeps the name "voice-model".
+  const groups = $derived.by(() => {
+    const all = radioModels(catalog);
+    const local = all.filter((radio) => isLocal(providerOf(catalog, radio.id)));
+    const keyed = all.filter((radio) => !isLocal(providerOf(catalog, radio.id)));
+    return [
+      { heading: VOICE_WORDS.groupLocal, radios: local },
+      { heading: VOICE_WORDS.groupKey, radios: keyed }
+    ].filter((group) => group.radios.length > 0);
+  });
   const spec = $derived(providerOf(catalog, model.modelId));
+  const activeModel = $derived(locked?.model || model.modelId);
+  const activeSpec = $derived(providerOf(catalog, activeModel));
   const pasted = $derived(spec !== null && spec.voices === null);
   const lockedModel = $derived(locked?.model ? (MODEL_LABELS[locked.model] ?? locked.model) : '');
 </script>
 
-<h1>{VOICE_WORDS.title}</h1>
+<PageHeader title={VOICE_WORDS.title} subtitle={locked ? undefined : SUBTITLES.voice} />
 
-{#if modes.length > 1}
-  <div role="radiogroup" aria-label="What to do">
-    {#each modes as option (option)}
-      <label>
-        <input type="radio" name="voice-mode" value={option} checked={model.mode === option} onchange={() => (model.mode = option)} />
-        {option === 'rest' ? VOICE_WORDS.modeRest : VOICE_WORDS.modeRestart}
-      </label>
-    {/each}
-  </div>
-{/if}
-
-{#if locked}
-  <p>{VOICE_WORDS.restNote}</p>
-  <dl class="settings">
-    <dt>{VOICE_WORDS.provider}</dt>
-    <dd>{lockedModel}</dd>
-    <dt>{VOICE_WORDS.voice}</dt>
-    <dd>{locked.voice ?? ''}</dd>
-    {#if locked.language}
-      <dt>{VOICE_WORDS.language}</dt>
-      <dd>{locked.language}</dd>
-    {/if}
-    {#if locked.instruction}
-      <dt>{VOICE_WORDS.style}</dt>
-      <dd>{locked.instruction}</dd>
-    {/if}
-  </dl>
-{:else}
-  <fieldset>
-    <legend>{VOICE_WORDS.provider}</legend>
-    {#each radios as radio (radio.id)}
-      <label>
-        <input type="radio" name="voice-model" value={radio.id} bind:group={model.modelId} />
-        {radio.label}
-      </label>
-    {/each}
-  </fieldset>
-
-  <div class="field">
-    {#if pasted}
-      <label for="voice-id">{VOICE_WORDS.voiceId}</label>
-      <input id="voice-id" type="text" autocomplete="off" spellcheck="false" maxlength="1000" bind:value={model.pastedVoiceId} />
-      <p class="hint">{VOICE_WORDS.voiceIdHint}</p>
-    {:else}
-      <label for="voice-name">{VOICE_WORDS.voice}</label>
-      <select id="voice-name" bind:value={model.geminiVoice}>
-        {#each spec?.voices ?? [] as name (name)}
-          <option value={name}>{name}</option>
+<div class="space-y-4">
+  {#if modes.length > 1}
+    <div class={PANEL}>
+      <div class="flex flex-wrap gap-x-8 gap-y-2" role="radiogroup" aria-label="What to do">
+        {#each modes as option (option)}
+          <label class="flex items-center gap-2">
+            <input class="radio" type="radio" name="voice-mode" value={option} checked={model.mode === option} onchange={() => (model.mode = option)} />
+            {option === 'rest' ? VOICE_WORDS.modeRest : VOICE_WORDS.modeRestart}
+          </label>
         {/each}
-      </select>
-      <label for="voice-language">{VOICE_WORDS.language}</label>
-      <input id="voice-language" type="text" autocomplete="off" spellcheck="false" maxlength="1000" bind:value={model.language} />
-      <label for="voice-style">{VOICE_WORDS.style}</label>
-      <input
-        id="voice-style"
-        type="text"
-        autocomplete="off"
-        maxlength="1000"
-        placeholder={VOICE_WORDS.stylePlaceholder}
-        bind:value={model.style}
-      />
-    {/if}
-  </div>
-{/if}
+      </div>
+    </div>
+  {/if}
 
-{#if unavailable}
-  <p class="problem" role="status">{VOICE_WORDS.unavailable}</p>
-{:else if cost}
-  <p>{costLine(cost.scenes, cost.characters)}</p>
-{/if}
-{#if busy}
-  <p role="status">{VOICE_WORDS.busy}</p>
-{/if}
-<button type="button" onclick={onpress} disabled={!canPress}>{VOICE_WORDS.next}</button>
+  {#if locked}
+    <section class={PANEL}>
+      <p>{VOICE_WORDS.restNote}</p>
+      <dl class="grid max-w-xl grid-cols-[8rem_1fr] gap-x-2 gap-y-1">
+        <dt class="opacity-80">{VOICE_WORDS.provider}</dt>
+        <dd class="m-0">{lockedModel}</dd>
+        <dt class="opacity-80">{VOICE_WORDS.voice}</dt>
+        <dd class="m-0">{locked.voice ?? ''}</dd>
+        {#if locked.language}
+          <dt class="opacity-80">{VOICE_WORDS.language}</dt>
+          <dd class="m-0">{locked.language}</dd>
+        {/if}
+        {#if locked.instruction}
+          <dt class="opacity-80">{VOICE_WORDS.style}</dt>
+          <dd class="m-0">{locked.instruction}</dd>
+        {/if}
+      </dl>
+    </section>
+  {:else}
+    <fieldset class={PANEL}>
+      <!-- float + full width keeps the legend inside the card instead of on its border -->
+      <legend class="h6 float-left mb-3 w-full">{VOICE_WORDS.provider}</legend>
+      <div class="clear-both grid grid-cols-2 gap-6">
+        {#each groups as group (group.heading)}
+          <fieldset class="space-y-2">
+            <legend class="mb-2 text-sm font-semibold opacity-80">{group.heading}</legend>
+            {#each group.radios as radio (radio.id)}
+              <label class="flex items-center gap-2">
+                <input class="radio" type="radio" name="voice-model" value={radio.id} checked={model.modelId === radio.id} onchange={() => model.chooseModel(catalog, radio.id)} />
+                {radio.label}
+              </label>
+            {/each}
+          </fieldset>
+        {/each}
+      </div>
+    </fieldset>
 
-<style>
-  .problem { color: #a11; }
-  fieldset { border: 0; padding: 0; margin: 0.75rem 0; }
-  fieldset label, [role='radiogroup'] label { display: block; margin: 0.25rem 0; }
-  .field { display: grid; grid-template-columns: 8rem 1fr; gap: 0.5rem; align-items: center; margin: 0.75rem 0; max-width: 40rem; }
-  .field input, .field select { padding: 0.35rem; }
-  .hint { grid-column: 2; margin: 0; font-size: 0.9rem; }
-  .settings { display: grid; grid-template-columns: 8rem 1fr; gap: 0.25rem 0.5rem; max-width: 40rem; }
-  .settings dd { margin: 0; }
-</style>
+    <div class={PANEL}>
+      <div class="grid grid-cols-[8rem_minmax(0,28rem)] items-center gap-x-3 gap-y-2">
+        {#if pasted}
+          <label for="voice-id">{VOICE_WORDS.voiceId}</label>
+          <input id="voice-id" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="1000" bind:value={model.pastedVoiceId} />
+          <p class="col-start-2 m-0 text-sm opacity-70">{VOICE_WORDS.voiceIdHint}</p>
+        {:else}
+          <label for="voice-name">{VOICE_WORDS.voice}</label>
+          <select id="voice-name" class="select" bind:value={model.geminiVoice}>
+            {#each spec?.voices ?? [] as name (name)}
+              <option value={name}>{name}</option>
+            {/each}
+          </select>
+          {#if spec?.accepts_language}
+            <label for="voice-language">{VOICE_WORDS.language}</label>
+            <input id="voice-language" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="1000" bind:value={model.language} />
+          {/if}
+          {#if spec?.accepts_instruction}
+            <label for="voice-style">{VOICE_WORDS.style}</label>
+            <input
+              id="voice-style"
+              class="input"
+              type="text"
+              autocomplete="off"
+              maxlength="1000"
+              placeholder={VOICE_WORDS.stylePlaceholder}
+              bind:value={model.style}
+            />
+          {/if}
+        {/if}
+      </div>
+    </div>
+  {/if}
+
+  {#if isChecking(activeSpec)}
+    <p class="preset-tonal rounded-base px-3 py-2" role="status">{VOICE_WORDS.checkingLocal}</p>
+  {:else if localNotReady(activeSpec, activeModel)}
+    <p class="preset-tonal-warning rounded-base px-3 py-2" role="status">
+      {localNotReadyText(activeModel)} <a href="/tools" class="underline font-medium">{VOICE_WORDS.openLocalTools}</a>
+    </p>
+  {/if}
+
+  {#if unavailable}
+    <p class="text-error-950-50" role="status">{VOICE_WORDS.unavailable}</p>
+  {:else if cost}
+    <p>{costLine(cost.scenes, cost.characters, isLocal(providerOf(catalog, locked?.model || model.modelId)))}</p>
+  {/if}
+  {#if busy}
+    <p role="status">{VOICE_WORDS.busy}</p>
+  {/if}
+  <button type="button" class="btn preset-filled-primary-500 {FOCUS_RING}" onclick={onpress} disabled={!canPress}><Mic size={16} aria-hidden="true" />{VOICE_WORDS.next}</button>
+</div>

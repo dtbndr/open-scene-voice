@@ -43,21 +43,23 @@ def test_text_is_collapsed_by_unicode_white_space_runs_only(raw, collapsed):
     assert collapse_text(raw) == collapsed
 
 
-def test_a_record_alignment_is_the_witness_by_exact_joined_characters():
-    assert text_witness(SCENE, item(SCENE.body), SHA, TimingsRead("none")) is True
-    assert text_witness(SCENE, item(SCENE.body + " "), SHA, TimingsRead("none")) is False
-    assert text_witness(SCENE, item("Hello there.\r\nNext\xa0line."), SHA, TimingsRead("none")) is False  # not collapsed
+def test_a_record_alignment_is_the_witness_by_exact_joined_characters_and_gives_its_text():
+    assert text_witness(SCENE, item(SCENE.body), SHA, TimingsRead("none")) == (True, SCENE.body)
+    assert text_witness(SCENE, item(SCENE.body + " "), SHA, TimingsRead("none")) == (False, SCENE.body + " ")
+    raw = "Hello there.\r\nNext\xa0line."
+    assert text_witness(SCENE, item(raw), SHA, TimingsRead("none")) == (False, raw)  # not collapsed
 
 
 def test_the_alignment_wins_over_a_fresh_line_timings_entry():
-    assert text_witness(SCENE, item("other"), SHA, timings()) is False
+    assert text_witness(SCENE, item("other"), SHA, timings()) == (False, "other")
 
 
-def test_a_fresh_line_timings_entry_is_the_witness_by_the_collapsed_body_without_an_alignment():
+def test_a_fresh_line_timings_entry_is_the_witness_by_the_collapsed_body_without_an_alignment_and_gives_its_text():
     gemini = item(None)
-    assert text_witness(SCENE, gemini, SHA, timings()) is True
-    assert text_witness(SCENE, None, SHA, timings()) is True
-    assert text_witness(SCENE, gemini, SHA, timings(text="Hello there. Another line.")) is False
+    assert text_witness(SCENE, gemini, SHA, timings()) == (True, "Hello there. Next line.")
+    assert text_witness(SCENE, None, SHA, timings()) == (True, "Hello there. Next line.")
+    other = "Hello there. Another line."
+    assert text_witness(SCENE, gemini, SHA, timings(text=other)) == (False, other)
 
 
 @pytest.mark.parametrize(
@@ -71,7 +73,7 @@ def test_a_fresh_line_timings_entry_is_the_witness_by_the_collapsed_body_without
     ],
 )
 def test_a_gemini_scene_never_aligned_or_with_a_stale_entry_has_no_witness(wav_sha, table):
-    assert text_witness(SCENE, item(None), wav_sha, table) is None
+    assert text_witness(SCENE, item(None), wav_sha, table) == (None, None)
 
 
 SAVE = "Save a script first."

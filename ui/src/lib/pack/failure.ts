@@ -9,7 +9,6 @@ export interface AlignFailureShown {
   popup: false;
   heading: string;
   text: string;
-  footer: string;
   buttons: PackButton[];
 }
 /** A missing key is not a failure screen: the controller opens the key popup and retries from a fresh read. */
@@ -47,7 +46,7 @@ export function alignFailureView(failure: VoiceFailure): AlignFailureView {
     default: // invalid_input and other show the CLI text
       text = usable(message) ? message : PACK_WORDS.generic;
   }
-  return { popup: false, heading: PACK_WORDS.alignHeading, text: withScene(text, scene), footer: PACK_WORDS.footer, buttons };
+  return { popup: false, heading: PACK_WORDS.alignHeading, text: withScene(text, scene), buttons };
 }
 
 export function packFailureView(failure: VoiceFailure): PackFailureView {

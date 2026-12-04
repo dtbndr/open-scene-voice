@@ -37,6 +37,6 @@ def check_rest_ready(
         item = entries[scene.ordinal]
         if item.sha256 != voiced[scene.ordinal]:
             return MISMATCH
-        if text_witness(scene, item, voiced[scene.ordinal], timings) is False:
+        if text_witness(scene, item, voiced[scene.ordinal], timings)[0] is False:
             return MISMATCH
     return None

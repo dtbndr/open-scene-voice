@@ -82,14 +82,21 @@ DOCUMENTS_MESSAGE = (
     "SceneVoice could not open your Documents folder. Open System Settings, Privacy and Security, "
     "Files and Folders, and allow Terminal, then try again."
 )
+WORKSPACE_MESSAGE = "SceneVoice could not open your workspace folder. Check folder permissions and try again."
 
 
 @pytest.mark.parametrize(
     ("method", "body", "module"),
     [("GET", None, "list_projects"), ("POST", {"name": "x"}, "make_project")],
 )
-def test_denied_documents_folder_is_a_plain_message_for_both_project_routes(root, monkeypatch, method, body, module):
-    # P1: a denied macOS Documents prompt must not break the first run with "Something went wrong."
+@pytest.mark.parametrize(
+    ("platform", "expected_message"),
+    [("darwin", DOCUMENTS_MESSAGE), ("linux", WORKSPACE_MESSAGE)],
+)
+def test_denied_workspace_folder_is_a_platform_plain_message_for_both_project_routes(
+    root, monkeypatch, method, body, module, platform, expected_message
+):
+    # P1: a denied workspace folder returns a platform-appropriate plain message instead of "Something went wrong."
     # The PermissionError is raised inside the listing itself (not by root_getter), so a catch placed
     # around root_getter alone fails this test.
     root.mkdir(parents=True)
@@ -103,7 +110,30 @@ def test_denied_documents_folder_is_a_plain_message_for_both_project_routes(root
         return real(path)
 
     monkeypatch.setattr(sys.modules[f"scenevoice.web.{module}"].os, "listdir", denied)
-    response = call(routes_for(lambda: root), method, body)
+    response = call(routes_for(lambda: root, platform=platform), method, body)
     assert calls
     assert response.status == 500
-    assert json.loads(response.body) == {"error": {"kind": "internal_error", "message": DOCUMENTS_MESSAGE}}
+    assert json.loads(response.body) == {"error": {"kind": "internal_error", "message": expected_message}}
+
+
+def test_denied_workspace_folder_resolves_sys_platform_per_request_when_platform_is_none(root, monkeypatch):
+    # P1: when ProjectRoutes.platform is None, GET and POST handlers read sys.platform per request, not at build time.
+    root.mkdir(parents=True)
+    real = os.listdir
+
+    def denied(path="."):
+        if Path(path) == root:
+            raise PermissionError(1, "Operation not permitted")
+        return real(path)
+
+    monkeypatch.setattr(sys.modules["scenevoice.web.list_projects"].os, "listdir", denied)
+    monkeypatch.setattr(sys.modules["scenevoice.web.make_project"].os, "listdir", denied)
+    handlers = routes_for(lambda: root, platform=None)["/api/projects"]
+
+    for platform, expected_message in (("darwin", DOCUMENTS_MESSAGE), ("linux", WORKSPACE_MESSAGE)):
+        monkeypatch.setattr(sys, "platform", platform)
+        for method, body in (("GET", None), ("POST", {"name": "x"})):
+            request = replace(make_request(method, "/api/projects"), json_body=body)
+            response = handlers[method](request)
+            assert response.status == 500
+            assert json.loads(response.body) == {"error": {"kind": "internal_error", "message": expected_message}}
