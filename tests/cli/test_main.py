@@ -10,7 +10,8 @@ from scenevoice.cli.main import main
 
 
 def test_console_script_installed_next_to_interpreter():
-    script = Path(os.path.dirname(sys.executable)) / "scenevoice"
+    name = "scenevoice.exe" if sys.platform == "win32" else "scenevoice"
+    script = Path(os.path.dirname(sys.executable)) / name
     assert script.exists()
 
 

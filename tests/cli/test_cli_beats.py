@@ -22,7 +22,7 @@ pytestmark = pytest.mark.usefixtures("no_sockets")
 def isolated(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-    (tmp_path / "s.md").write_text(SCRIPT, encoding="utf-8")
+    (tmp_path / "s.md").write_text(SCRIPT, encoding="utf-8", newline="\n")
 
 
 @pytest.fixture

@@ -162,6 +162,7 @@ def test_rename_failure_returns_violation_and_cleans_up(tmp_path, monkeypatch):
     assert os.listdir(tmp_path) == []
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX umask/st_mode bits are not enforced on Windows")
 @pytest.mark.parametrize(("mask", "mode"), [(0o077, 0o600)])
 def test_written_file_mode_follows_the_umask(tmp_path, mask, mode):
     old = os.umask(mask)

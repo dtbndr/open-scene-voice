@@ -1,6 +1,7 @@
 import errno
 import io
 import os
+import sys
 import zipfile
 
 import pytest
@@ -168,21 +169,36 @@ def descriptors(monkeypatch, project):
     state = {"open": set(), "peak": 0, "limit": None}
     real_open, real_close = os.open, os.close
 
-    def tracked_open(path, flags, *args, **kwargs):
+    def record_open(path, opener):
         mine = str(path).startswith(str(project))
         if mine and state["limit"] is not None and len(state["open"]) >= state["limit"]:
             raise OSError(errno.EMFILE, "Too many open files")
-        fd = real_open(path, flags, *args, **kwargs)
+        fd = opener()
         if mine:
             state["open"].add(fd)
             state["peak"] = max(state["peak"], len(state["open"]))
         return fd
 
+    def tracked_open(path, flags, *args, **kwargs):
+        return record_open(path, lambda: real_open(path, flags, *args, **kwargs))
+
     def tracked_close(fd):
         state["open"].discard(fd)
         real_close(fd)
 
-    monkeypatch.setattr(os, "open", tracked_open)
+    if sys.platform == "win32":
+        win_open_mod = sys.modules["scenevoice.web._win_open"]
+        real_win_open = win_open_mod.win_open_readonly
+
+        def tracked_win_open(path):
+            return record_open(path, lambda: real_win_open(path))
+
+        monkeypatch.setattr(win_open_mod, "win_open_readonly", tracked_win_open)
+        for mod_name in ("scenevoice.web.open_regular_file", "scenevoice.web.read_regular_bytes"):
+            if mod_name in sys.modules:
+                monkeypatch.setattr(sys.modules[mod_name], "win_open_readonly", tracked_win_open)
+    else:
+        monkeypatch.setattr(os, "open", tracked_open)
     monkeypatch.setattr(os, "close", tracked_close)
     return state
 

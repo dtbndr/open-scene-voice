@@ -2,6 +2,7 @@
 
 import io
 import math
+import os
 import sys
 import wave
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from scipy.io import wavfile
-from tools_helper import fake_tool
+from tools_helper import fake_tool, tool_env
 
 from scenevoice.tools.audio import CEILING
 from scenevoice.tools.checks import TOOL_CHECKS
@@ -32,13 +33,13 @@ def _setup_voices(voices_dir: Path, *names: str) -> Path:
     return voices_dir
 
 
-def _fake_piper_bin(root: Path, *, wav_bytes: bytes | None = None, exit_code: int = 0) -> tuple[Path, Path]:
+def _fake_piper_bin(root: Path, *, wav_bytes: bytes | None = None, exit_code: int = 0) -> tuple[Path, Path, str]:
     user_bin = root / "user-bin"
     log = root / "piper_calls.log"
     payload = _make_wav_22k() if wav_bytes is None else wav_bytes
     payload_path = root / "payload.wav"
     payload_path.write_bytes(payload)
-    fake_tool(
+    tool_path = fake_tool(
         user_bin,
         "piper",
         f"open({str(log)!r}, 'a').write(' '.join(sys.argv[1:]) + '|' + sys.stdin.read() + '\\n')\n"
@@ -48,7 +49,7 @@ def _fake_piper_bin(root: Path, *, wav_bytes: bytes | None = None, exit_code: in
         f"open(out, 'wb').write(open({str(payload_path)!r}, 'rb').read())\n"
         f"sys.exit({exit_code})\n",
     )
-    return user_bin, log
+    return user_bin, log, tool_path
 
 
 def test_p1_find_piper_refuses_own_bin_unset_setting_and_empty_voices_dir(tmp_path):
@@ -107,17 +108,17 @@ def test_p1_find_piper_discovers_english_pairs_and_ignores_non_english_or_incomp
 
 def test_p1_synthesize_piper_refuses_blank_text_before_calling_command_and_converts_valid_wav(tmp_path):
     # P1: blank text is refused before calling piper; non-blank text calls piper -m MODEL -f OUT and returns 24 kHz <= -1 dBFS WAV.
-    user_bin, log = _fake_piper_bin(tmp_path)
+    _, log, tool_path = _fake_piper_bin(tmp_path)
     voices_dir = _setup_voices(tmp_path / "voices", "en_US-lessac-medium")
     model = voices_dir / "en_US-lessac-medium.onnx"
     work = tmp_path / "work"
     work.mkdir()
 
-    blank_err = synthesize_piper(str(user_bin / "piper"), model, "   \n\t ", work, environ={})
+    blank_err = synthesize_piper(tool_path, model, "   \n\t ", work, environ=tool_env({}))
     assert isinstance(blank_err, str) and "blank" in blank_err
     assert not log.exists()
 
-    wav_out = synthesize_piper(str(user_bin / "piper"), model, "Line one.\nLine two.", work, environ={})
+    wav_out = synthesize_piper(tool_path, model, "Line one.\nLine two.", work, environ=tool_env({}))
     assert isinstance(wav_out, bytes)
     call_text = log.read_text(encoding="utf-8")
     assert f"-m {model} -f " in call_text and "-c " not in call_text
@@ -136,15 +137,16 @@ def test_p1_synthesize_piper_refuses_blank_text_before_calling_command_and_conve
         (b"not-a-wav", 0),
         (_make_wav_22k(), 1),
     ],
+    ids=["empty", "corrupt", "nonzero-exit"],
 )
 def test_p1_synthesize_piper_rejects_empty_corrupt_or_nonzero_exit(tmp_path, wav_bytes, exit_code):
     # P1: empty output, corrupt WAV, or non-zero exit is never accepted as voiced audio.
-    user_bin, _ = _fake_piper_bin(tmp_path, wav_bytes=wav_bytes, exit_code=exit_code)
+    _, _, tool_path = _fake_piper_bin(tmp_path, wav_bytes=wav_bytes, exit_code=exit_code)
     voices_dir = _setup_voices(tmp_path / "voices", "en_US-lessac-medium")
     work = tmp_path / "work"
     work.mkdir()
     res = synthesize_piper(
-        str(user_bin / "piper"), voices_dir / "en_US-lessac-medium.onnx", "Hello.", work, environ={}
+        tool_path, voices_dir / "en_US-lessac-medium.onnx", "Hello.", work, environ=tool_env({})
     )
     assert isinstance(res, str)
 
@@ -153,21 +155,21 @@ def test_p1_tool_checks_piper_presence_and_smoke(tmp_path, monkeypatch):
     # P1: `piper` is registered in TOOL_CHECKS; presence runs nothing, check runs --help and one short line.
     by_name = {c.name: c for c in TOOL_CHECKS}
     assert "piper" in by_name
-    user_bin, log = _fake_piper_bin(tmp_path)
+    user_bin, log, tool_path = _fake_piper_bin(tmp_path)
     voices_dir = _setup_voices(tmp_path / "voices", "en_US-lessac-medium")
-    env = {
+    env = tool_env({
         "PATH": str(user_bin),
         "SCENEVOICE_PIPER_VOICES_DIR": str(voices_dir),
         "SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env"),
-    }
+    })
     monkeypatch.setattr(sys, "prefix", str(tmp_path / "venv"))
 
     status = by_name["piper"].presence(env)
-    assert status.available and status.path == str(user_bin / "piper")
+    assert status.available and status.path is not None and os.path.normcase(status.path) == os.path.normcase(tool_path)
     assert not log.exists()
 
     smoke = by_name["piper"].check(env)
-    assert smoke.available and smoke.path == str(user_bin / "piper")
+    assert smoke.available and smoke.path is not None and os.path.normcase(smoke.path) == os.path.normcase(tool_path)
     lines = log.read_text(encoding="utf-8").splitlines()
     assert any("--help" in line for line in lines)
     assert any("-m " in line and "-f " in line for line in lines)

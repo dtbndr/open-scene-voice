@@ -39,6 +39,8 @@ def run_child(code: str, *args: str, timeout: int = 10) -> subprocess.CompletedP
 
 @pytest.fixture
 def fifo(tmp_path):
+    if sys.platform == "win32":
+        pytest.skip("os.mkfifo is POSIX-only")
     path = tmp_path / "pipe"
     os.mkfifo(path)
     return path
@@ -65,9 +67,13 @@ def test_missing_and_dangling_are_left_to_caller(tmp_path):
     assert regular_file_problem(link) is None
 
 
-def test_fifo_directory_and_device_are_refused(tmp_path, fifo):
-    assert regular_file_problem(fifo) == NOT_REGULAR
+def test_fifo_directory_and_device_are_refused(tmp_path):
     assert regular_file_problem(tmp_path) == NOT_REGULAR
+    if sys.platform == "win32":
+        return
+    pipe = tmp_path / "pipe"
+    os.mkfifo(pipe)
+    assert regular_file_problem(pipe) == NOT_REGULAR
     if not Path("/dev/null").exists():
         pytest.skip("no /dev/null")
     assert regular_file_problem("/dev/null") == NOT_REGULAR

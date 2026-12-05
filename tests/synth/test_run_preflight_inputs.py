@@ -1,6 +1,7 @@
 """run_preflight steps 1-4 (stdin, plan, limits, keys): each failure stops before any directory is touched."""
 
 import os
+import sys
 
 import pytest
 from preflight_helper import FakeStdin, plan_bytes, preflight, spy_calls
@@ -160,7 +161,8 @@ def test_mismatch_names_recorded_and_passed_values(tmp_path):
     assert 'voice recorded "Charon", passed "Callirrhoe"' in result
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores modes")
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX chmod 000 does not block reads on Windows")
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root ignores modes")
 def test_scene_range_and_keys_come_before_any_record_read(tmp_path):
     out = make_out(tmp_path, raw=b"not json")
     (out / "synth_record.json").chmod(0)

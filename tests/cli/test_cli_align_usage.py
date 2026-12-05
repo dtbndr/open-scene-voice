@@ -1,6 +1,7 @@
 import builtins
 import io
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -80,7 +81,7 @@ def test_open_spy_positive_control(tmp_path, monkeypatch):
     (tmp_path / "x").write_text("1")
     with open(tmp_path / "x"):
         pass
-    assert any(p.endswith("/x") for p in opened)
+    assert any(Path(p).name == "x" for p in opened)
 
 
 @pytest.mark.parametrize(

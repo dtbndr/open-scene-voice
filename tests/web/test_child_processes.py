@@ -183,7 +183,7 @@ def test_timeout_kills_the_child_and_returns_a_timeout_result(stub_cli, tmp_path
     elapsed = time.monotonic() - started
     assert result == CliResult(-1, "", "", True)
     assert elapsed < 10
-    with pytest.raises(ProcessLookupError):
+    with pytest.raises(OSError):
         os.kill(stub.recording()["pid"], 0)
 
 
@@ -206,3 +206,14 @@ def test_real_cli_keys_status_runs_offline_through_the_default_prefix(key_file, 
     assert result.returncode == 0
     assert set(payload) == {"path", "keys"}
     assert payload["path"] == str(path)
+
+
+def test_security_key_leak_child_env_strips_provider_keys_case_insensitively():
+    # Key-leak criterion: Windows env keys are case-insensitive, so lowercase/mixed-case
+    # provider keys must be stripped by child_env while non-key vars are preserved.
+    environ = {name.lower(): "secret-lower" for name in KEY_NAMES}
+    environ["OpenRouter_Api_Key"] = "secret-mixed"
+    environ["PATH"] = "/usr/bin"
+    cleaned = child_env(environ)
+    assert {k.upper() for k in cleaned}.isdisjoint(KEY_NAMES)
+    assert cleaned == {"PATH": "/usr/bin"}

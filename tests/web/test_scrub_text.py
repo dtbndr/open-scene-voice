@@ -13,7 +13,7 @@ class Dirs:
         self.real = tmp_path / "real"
         self.real.mkdir()
         self.link = tmp_path / "link"
-        os.symlink(self.real, self.link)
+        os.symlink(self.real, self.link, target_is_directory=True)
         (self.real / "ws").mkdir()
         (self.real / "launch").mkdir()
         (self.real / "ws" / "my-video").mkdir()
@@ -84,7 +84,7 @@ def test_missing_project_and_key_file_are_skipped(dirs: Dirs) -> None:
 
 
 def test_paths_with_pattern_characters_are_matched_literally(tmp_path: Path) -> None:
-    odd = tmp_path / "w[1]+(x)*.?"
+    odd = tmp_path / "w[1]+(x)^$.a"
     odd.mkdir()
     launch = tmp_path / "launch"
     launch.mkdir()

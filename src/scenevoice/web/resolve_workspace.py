@@ -19,5 +19,7 @@ def resolve_workspace(environ: Mapping[str, str], override: Path | None = None, 
         if not value:
             return default_workspace(Path.home() if home is None else home)
     if value.startswith("~") or not Path(value).is_absolute():
-        raise WorkspaceError(f"{_VARIABLE} must be an absolute path, such as /Users/you/SceneVoice.")
+        raise WorkspaceError(
+            f"{_VARIABLE} must be an absolute path, such as /Users/you/SceneVoice or C:\\Users\\you\\SceneVoice."
+        )
     return Path(value)

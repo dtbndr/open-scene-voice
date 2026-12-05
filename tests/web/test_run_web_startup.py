@@ -135,7 +135,9 @@ def reveal_after_creating(recorder, tmp_path, **options):
 
 
 def test_the_injected_launcher_receives_the_reveal_and_the_real_opener_is_never_started(recorder, tmp_path, monkeypatch):
-    monkeypatch.setattr(sys, "platform", "darwin")
+    if sys.platform != "win32":
+        monkeypatch.setattr(sys, "platform", "darwin")
+    program = "explorer" if sys.platform == "win32" else "open"
     started = []
     monkeypatch.setattr(
         sys.modules["scenevoice.web.run_opener"].subprocess, "run", lambda *a, **k: started.append(a)  # tripwire
@@ -143,13 +145,21 @@ def test_the_injected_launcher_receives_the_reveal_and_the_real_opener_is_never_
     launched = []
     results = reveal_after_creating(recorder, tmp_path, launch=lambda argv: launched.append(list(argv)) or 0)
     assert [r.status for r in results] == [201, 200]
-    assert launched == [["open", str((tmp_path / "ws" / "my-video").resolve())]]
+    assert launched == [[program, str((tmp_path / "ws" / "my-video").resolve())]]
     assert started == []
 
 
 def test_without_a_launch_argument_run_web_uses_the_real_opener_here_with_subprocess_patched(recorder, tmp_path, monkeypatch):
-    monkeypatch.setattr(sys, "platform", "linux")
     seen = []
+    target_dir = str((tmp_path / "ws" / "my-video").resolve())
+    if sys.platform == "win32":
+        monkeypatch.setattr(sys.modules["scenevoice.web.run_opener"].os, "startfile", lambda path: seen.append(path))
+        results = reveal_after_creating(recorder, tmp_path)
+        assert [r.status for r in results] == [201, 200]
+        assert seen == [target_dir]
+        return
+
+    monkeypatch.setattr(sys, "platform", "linux")
 
     def fake_run(*args, **kwargs):
         seen.append(args[0])
@@ -158,10 +168,10 @@ def test_without_a_launch_argument_run_web_uses_the_real_opener_here_with_subpro
     monkeypatch.setattr(sys.modules["scenevoice.web.run_opener"].subprocess, "run", fake_run)
     results = reveal_after_creating(recorder, tmp_path)
     assert [r.status for r in results] == [201, 200]
-    assert seen == [["xdg-open", str((tmp_path / "ws" / "my-video").resolve())]]
+    assert seen == [["xdg-open", target_dir]]
 
 
-STOP_SIGNALS = [signal.SIGINT, signal.SIGTERM, signal.SIGHUP]
+STOP_SIGNALS = [signal.SIGINT, signal.SIGTERM, *( [signal.SIGHUP] if hasattr(signal, "SIGHUP") else [] )]
 
 
 @pytest.fixture

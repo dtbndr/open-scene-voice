@@ -2,6 +2,7 @@ import base64
 import os
 import re
 import stat
+import sys
 import threading
 
 import pytest
@@ -63,7 +64,9 @@ def test_beats_runs_one_child_on_a_private_script_copy_into_a_candidate_in_the_p
     assert os.path.dirname(candidate) == str(bed.project) and CANDIDATE.fullmatch(os.path.basename(candidate))
     assert os.path.dirname(script_copy) == str(bed.launch)
     seen = bed.stub.recording()["files"][0]
-    assert seen["mode"] == 0o600 and base64.b64decode(seen["bytes_b64"]) == SCRIPT
+    if sys.platform != "win32":
+        assert seen["mode"] == 0o600
+    assert base64.b64decode(seen["bytes_b64"]) == SCRIPT
     assert (bed.project / "beats.json").read_bytes() == GOOD and entries(bed) == ["beats.json", "script.md"]
     assert bed.launch_files() == [] and len(bed.run.calls) == 1
 

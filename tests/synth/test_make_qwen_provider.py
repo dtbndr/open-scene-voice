@@ -1,13 +1,15 @@
 """Qwen provider factory with a fake `mlx_audio.tts.generate` executable (WS60 slice F)."""
 
 import io
+import os
+import sys
 import wave
 from pathlib import Path
 
 import numpy as np
 import pytest
 from run_synth_helper import Recorder, run
-from tools_helper import fake_tool
+from tools_helper import fake_tool, tool_env
 
 from scenevoice.synth import ProviderError, ProviderRequest, validate_audio
 from scenevoice.synth.make_qwen_provider import make_qwen_provider
@@ -25,7 +27,7 @@ def _ready_env(tmp_path: Path, body: str) -> dict[str, str]:
     fake_tool(user_bin, QWEN_COMMAND, body)
     model_dir = tmp_path / "qwen-model"
     model_dir.mkdir(exist_ok=True)
-    return {"PATH": str(user_bin), QWEN_MODEL: str(model_dir)}
+    return tool_env({"PATH": str(user_bin), QWEN_MODEL: str(model_dir)})
 
 
 def _wav_tool_body(*, peak: float = 0.5) -> str:
@@ -64,7 +66,7 @@ def test_p1_make_qwen_provider_refuses_blank_text_and_maps_missing_exec_to_inval
         provider(ProviderRequest("   ", "before", "after", "ryan", None, None))
     assert blank_exc.value.kind == "invalid_input"
 
-    Path(env["PATH"], QWEN_COMMAND).unlink()
+    Path(env["PATH"], QWEN_COMMAND + (".cmd" if sys.platform == "win32" else "")).unlink()
     with pytest.raises(ProviderError) as missing_exc:
         provider(ProviderRequest("Hello.", "before", "after", "ryan", None, None))
     assert missing_exc.value.kind == "invalid_input"
@@ -93,4 +95,7 @@ def test_keyless_run_reads_no_env_or_key_file_and_hands_the_factory_only_tool_se
     assert code == 0, err
     assert SENTINEL not in err and len(seen) == 1
     assert SENTINEL not in seen[0].values() and "OPENROUTER_API_KEY" not in seen[0]
-    assert set(seen[0]) == {"PATH", "HOME", "XDG_CONFIG_HOME", QWEN_MODEL}
+    expected = {"PATH", "HOME", "XDG_CONFIG_HOME", QWEN_MODEL}
+    if sys.platform == "win32":
+        expected |= {k for k in ("COMSPEC", "SYSTEMROOT") if k in os.environ}
+    assert set(seen[0]) == expected

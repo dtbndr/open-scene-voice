@@ -230,13 +230,17 @@ def test_keyless_spec_never_reads_key_file_or_dotenv_key_leak_criterion(tmp_path
     plan.write_bytes(plan_bytes())
     broken_key_file = tmp_path / "keys.env"
     broken_key_file.write_bytes(b"\xff\xfe not a key file \x00")
-    broken_key_file.chmod(0o000)
+    if sys.platform != "win32":
+        broken_key_file.chmod(0o000)
     unreadable_dotenv = tmp_path / "dotenv-dir"
     unreadable_dotenv.mkdir()  # a directory: reading it as .env fails
-    result = run_preflight(
-        plan, None, {}, unreadable_dotenv, tmp_path / "out",
-        spec=keyless, key_file_path=broken_key_file,
-    )  # fmt: skip
-    broken_key_file.chmod(0o600)
+    try:
+        result = run_preflight(
+            plan, None, {}, unreadable_dotenv, tmp_path / "out",
+            spec=keyless, key_file_path=broken_key_file,
+        )  # fmt: skip
+    finally:
+        if sys.platform != "win32":
+            broken_key_file.chmod(0o600)
     assert isinstance(result, PreflightResult), result
     assert result.env == {}

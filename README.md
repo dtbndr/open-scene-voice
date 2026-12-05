@@ -22,7 +22,7 @@ The result in `out/` is a DaVinci Resolve timeline (`resolve_timeline.otio`) wit
 - Setup, lint and typecheck, and contributor and agent rules: [`CLAUDE.md`](CLAUDE.md)
 - How the stages fit together: [`docs/architecture.md`](docs/architecture.md)
 - Every command and option, with examples: [`docs/cli.md`](docs/cli.md)
-- Install on Mac or Linux without writing code: [`docs/install.md`](docs/install.md)
+- Install on Mac, Linux or Windows (experimental) without writing code: [`docs/install.md`](docs/install.md)
 
 ## Contributing
 

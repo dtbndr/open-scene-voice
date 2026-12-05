@@ -103,7 +103,7 @@ def fake_synth_provider(clean_env, monkeypatch):
 @pytest.fixture
 def script(clean_env):
     path = clean_env / "s.md"
-    path.write_text("## A\nhello\n", encoding="utf-8")
+    path.write_text("## A\nhello\n", encoding="utf-8", newline="\n")
     return str(path)
 
 

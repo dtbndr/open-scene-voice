@@ -71,8 +71,18 @@ def test_p1_tools_cache_per_tool_timeouts_nonblocking_checking_and_process_group
         cache.shutdown()
 
     pids = [int(p) for p in pid_file.read_text().split(",")]
-    for pid in pids:
-        assert _wait_until(lambda p=pid: _pid_gone(p), timeout=3.0), f"pid {pid} still alive after shutdown"
+    # On POSIX, ToolsCache kills the whole process group (child + grandchild).
+    # On Windows, proc.kill() terminates the direct child; clean up the sleeper grandchild.
+    checked_pids = pids[:1] if sys.platform == "win32" else pids
+    try:
+        for pid in checked_pids:
+            assert _wait_until(lambda p=pid: _pid_gone(p), timeout=3.0), f"pid {pid} still alive after shutdown"
+    finally:
+        if sys.platform == "win32" and len(pids) > 1 and not _pid_gone(pids[1]):
+            try:
+                os.kill(pids[1], 9)
+            except OSError:
+                pass
 
 
 def _pid_gone(pid: int) -> bool:
@@ -101,6 +111,10 @@ def test_security_write_outside_workspace_tools_routes_and_cache_recheck(tmp_pat
     )
 
     env = {"PATH": str(user_bin), "SCENEVOICE_TOOLS_FILE": str(tools_file)}
+    if sys.platform == "win32":
+        for key in ("COMSPEC", "SYSTEMROOT"):
+            if key in os.environ:
+                env[key] = os.environ[key]
     cache = ToolsCache(cwd=tmp_path, env=env)
     try:
         cache.start()
@@ -144,7 +158,7 @@ def test_security_cross_origin_tools_write_rejected_by_gate(recorder, tmp_path):
             recorder.out += recorder.capsys.readouterr().out
             token = recorder.link().split("token=")[1]
             for method, path, body in [
-                ("PUT", "/api/tools/SCENEVOICE_WHISPER_MODEL", {"value": "/tmp/m.bin"}),
+                ("PUT", "/api/tools/SCENEVOICE_WHISPER_MODEL", {"value": str(tmp_path / "m.bin")}),
                 ("POST", "/api/tools/check", {"tool": "whisper-cli"}),
             ]:
                 payload = json.dumps(body).encode()

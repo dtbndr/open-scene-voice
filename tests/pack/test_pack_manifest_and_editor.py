@@ -97,7 +97,7 @@ def test_plain_run_never_touches_a_timeline_and_notes_the_missing_timings(tmp_pa
     (out / TIMELINE).write_bytes(b"old")
     code, text = run_text(write_plan(tmp_path), out)
     assert code == 0
-    assert text == MISSING_NOTE + f"scenevoice pack: OK 2 scenes written to {out}/{MANIFEST}\n"
+    assert text == MISSING_NOTE + f"scenevoice pack: OK 2 scenes written to {out / MANIFEST}\n"
     assert (out / TIMELINE).read_bytes() == b"old"
 
 

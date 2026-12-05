@@ -64,8 +64,8 @@ def run(tmp_path, out, editor="resolve"):
 
 def ok_line(out, count=2):
     return (
-        f"scenevoice pack: OK {count} scenes written to {out}/scene_manifest.csv"
-        f" and {out}/resolve_timeline.otio\n"
+        f"scenevoice pack: OK {count} scenes written to {out / 'scene_manifest.csv'}"
+        f" and {out / 'resolve_timeline.otio'}\n"
     )
 
 

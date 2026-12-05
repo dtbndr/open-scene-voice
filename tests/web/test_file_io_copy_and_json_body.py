@@ -27,7 +27,8 @@ def test_the_bytes_are_copied_to_a_new_file_with_an_ordinary_mode_and_one_link(t
     copy_file(source, tmp_path / "b")
     status = os.lstat(tmp_path / "b")
     assert (tmp_path / "b").read_bytes() == source.read_bytes() and status.st_nlink == 1
-    assert status.st_mode & 0o777 == 0o666 & ~_umask()
+    if sys.platform != "win32":
+        assert status.st_mode & 0o777 == 0o666 & ~_umask()
 
 
 def _umask() -> int:
@@ -57,7 +58,8 @@ def test_writes_exact_bytes_with_the_umask_derived_mode(tmp_path, monkeypatch):
     data = b"\xef\xbb\xbfline\r\nno newline"
     write_file_atomic(tmp_path, "script.md", data)
     assert (tmp_path / "script.md").read_bytes() == data
-    assert stat.S_IMODE(os.stat(tmp_path / "script.md").st_mode) == 0o666 & ~0o027
+    if sys.platform != "win32":
+        assert stat.S_IMODE(os.stat(tmp_path / "script.md").st_mode) == 0o666 & ~0o027
     assert os.listdir(tmp_path) == ["script.md"]
 
 
@@ -131,7 +133,8 @@ def test_the_exact_bytes_land_in_a_new_0600_file_in_the_directory(tmp_path):
     path = write_private_file(tmp_path, "plan-", ".json", data)
     assert path.parent == tmp_path and path.name.startswith("plan-") and path.name.endswith(".json")
     assert path.read_bytes() == data
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if sys.platform != "win32":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
 def test_two_files_never_share_a_name(tmp_path):
@@ -143,7 +146,8 @@ def test_launch_dir_is_private_empty_and_unique():
     try:
         assert first != second
         assert first.is_dir() and list(first.iterdir()) == []
-        assert stat.S_IMODE(os.stat(first).st_mode) == 0o700
+        if sys.platform != "win32":
+            assert stat.S_IMODE(os.stat(first).st_mode) == 0o700
     finally:
         remove_launch_dir(first)
         remove_launch_dir(second)

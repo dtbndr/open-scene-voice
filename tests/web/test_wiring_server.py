@@ -161,11 +161,20 @@ def test_web_serves_its_link_and_keys_api_then_exits_zero_on_sigint(tmp_path):
     home, scratch = tmp_path / "home", tmp_path / "tmpdir"
     home.mkdir()
     scratch.mkdir()
-    env = {k: v for k, v in os.environ.items() if k not in KEY_NAMES}
-    env |= {"HOME": str(home), "SCENEVOICE_KEYS_FILE": str(home / "keys.env"), "TMPDIR": str(scratch)}
+    env = {k: v for k, v in os.environ.items() if k.upper() not in KEY_NAMES}
+    env |= {
+        "HOME": str(home),
+        "SCENEVOICE_KEYS_FILE": str(home / "keys.env"),
+        "TMPDIR": str(scratch),
+        "TMP": str(scratch),
+        "TEMP": str(scratch),
+    }
     port = free_port()
     command = [sys.executable, "-B", "-m", "scenevoice", "web", "--no-open", "--port", str(port)]
-    process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, text=True, stdin=subprocess.DEVNULL)
+    popen_kwargs: dict = {"env": env, "stdout": subprocess.PIPE, "text": True, "stdin": subprocess.DEVNULL}
+    if sys.platform == "win32":
+        popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    process = subprocess.Popen(command, **popen_kwargs)
     try:
         link = read_link(process)
         assert link.startswith(f"http://127.0.0.1:{port}/?token=")
@@ -176,7 +185,8 @@ def test_web_serves_its_link_and_keys_api_then_exits_zero_on_sigint(tmp_path):
         assert get_web_wiring(port, "/api/keys", cookie).status == 200
         page = get_web_wiring(port, "/", cookie)
         assert page.status == 200 and b"<html" in page.read().lower()  # an index page (build or placeholder), not the stale-link page
-        process.send_signal(signal.SIGINT)
+        stop_sig = signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT
+        process.send_signal(stop_sig)
         assert process.wait(timeout=15) == 0
         assert list(scratch.iterdir()) == []
     finally:

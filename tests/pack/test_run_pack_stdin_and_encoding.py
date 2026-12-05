@@ -2,6 +2,7 @@
 
 import io
 import os
+import sys
 
 import pytest
 from pack_run_helper import FakeStdin, make_out, scene, write_plan
@@ -78,8 +79,19 @@ def _surrogate_missing_dir(tmp_path):
     return write_plan(tmp_path), tmp_path / os.fsdecode(b"gone-\xff")
 
 
+_SKIP_WIN32_SURROGATE = pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX surrogateescape bytes are not valid on Windows"
+)
+
+
 @pytest.mark.parametrize(
-    "case", [_surrogate_title, _surrogate_plan_path, _non_ascii_missing_dir, _surrogate_missing_dir]
+    "case",
+    [
+        _surrogate_title,
+        pytest.param(_surrogate_plan_path, marks=_SKIP_WIN32_SURROGATE),
+        _non_ascii_missing_dir,
+        pytest.param(_surrogate_missing_dir, marks=_SKIP_WIN32_SURROGATE),
+    ],
 )
 def test_fail_line_is_ascii_for_non_ascii_input(tmp_path, case):
     plan, out = case(tmp_path)
@@ -90,8 +102,15 @@ def test_fail_line_is_ascii_for_non_ascii_input(tmp_path, case):
     assert raw.getvalue().decode("ascii").startswith("scenevoice pack: FAIL ")
 
 
-@pytest.mark.parametrize("name", ["déjà-日本", os.fsdecode(b"out-\xff")], ids=["non-ascii", "surrogate-escaped"])
-def test_ok_line_is_ascii_for_non_ascii_dir(tmp_path, name):
+@pytest.mark.parametrize(
+    "raw_name",
+    [
+        pytest.param("déjà-日本", id="non-ascii"),
+        pytest.param(b"out-\xff", marks=_SKIP_WIN32_SURROGATE, id="surrogate-escaped"),
+    ],
+)
+def test_ok_line_is_ascii_for_non_ascii_dir(tmp_path, raw_name):
+    name = os.fsdecode(raw_name) if isinstance(raw_name, bytes) else raw_name
     try:
         out = make_out(tmp_path, name)
     except OSError:

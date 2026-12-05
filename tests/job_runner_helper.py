@@ -80,10 +80,10 @@ def wait_started(stub: Any, count: int = 1) -> None:
 def pid_gone(pid: int) -> bool:
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
     except PermissionError:
         return False
+    except OSError:
+        return True
     return False
 
 

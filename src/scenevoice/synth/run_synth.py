@@ -128,15 +128,35 @@ def run_synth(
     return 0
 
 
-_KEYLESS_ENV_VARS = ("PATH", "HOME", "TMPDIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "HF_HOME", "HF_HUB_CACHE")
+_KEYLESS_ENV_VARS = (
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "XDG_CONFIG_HOME",
+    "XDG_CACHE_HOME",
+    "HF_HOME",
+    "HF_HUB_CACHE",
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "PATHEXT",
+    "USERPROFILE",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "TEMP",
+    "TMP",
+)
 
 
 def _keyless_factory_env(process_env: Mapping[str, str]) -> dict[str, str]:
     """Safe runtime paths and resolved tool settings; never provider keys or .env."""
     env: dict[str, str] = {}
+    upper_env = {k.upper(): v for k, v in process_env.items()}
     for name in _KEYLESS_ENV_VARS:
         if name in process_env:
             env[name] = process_env[name]
+        elif name in upper_env:
+            env[name] = upper_env[name]
     for name in SETTING_NAMES:
         resolved = resolve_setting(name, process_env)
         if resolved.value is not None:

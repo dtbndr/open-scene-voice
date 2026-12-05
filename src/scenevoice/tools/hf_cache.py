@@ -15,7 +15,7 @@ def hf_hub_cache(environ: Mapping[str, str]) -> Path:
     xdg = environ.get("XDG_CACHE_HOME", "").strip()
     if xdg and Path(xdg).is_absolute():
         return Path(xdg) / "huggingface" / "hub"
-    home = environ.get("HOME", "").strip()
+    home = environ.get("HOME", "").strip() or environ.get("USERPROFILE", "").strip()
     base_home = Path(home) if home and Path(home).is_absolute() else Path.home()
     return base_home / ".cache" / "huggingface" / "hub"
 
@@ -33,7 +33,7 @@ def find_hf_snapshot(
     ref_main = repo / "refs" / "main"
     if ref_main.is_file():
         rev = ref_main.read_text(encoding="utf-8", errors="replace").strip()
-        if rev and "/" not in rev and ".." not in rev and rev != ".":
+        if rev and "/" not in rev and "\\" not in rev and ":" not in rev and ".." not in rev and rev != ".":
             snap = repo / "snapshots" / rev
             if snap.is_dir() and is_valid(snap):
                 return snap

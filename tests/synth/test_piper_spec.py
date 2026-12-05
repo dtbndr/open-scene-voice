@@ -1,6 +1,7 @@
 """Piper registry spec, readiness, and run_synth wiring (keyless, not-ready, DIR) (WS60 slice D)."""
 
 import json
+import os
 import sys
 
 import pytest
@@ -46,8 +47,8 @@ def test_readiness_checks_piper_command_and_voices_dir_and_ignores_own_bin(tmp_p
     # P1: .venv/bin/piper is never detected; piper_not_ready checks command, setting, and voice files.
     own_bin = tmp_path / "own-bin"
     fake_tool(own_bin, "piper", "sys.exit(0)")
-    monkeypatch.setattr(sys, "prefix", str(tmp_path))  # sys.prefix/bin == own_bin? No, use "bin"
-    own_venv_bin = tmp_path / "bin"
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    own_venv_bin = tmp_path / ("Scripts" if os.name == "nt" else "bin")
     fake_tool(own_venv_bin, "piper", "sys.exit(0)")
 
     res_own = piper_not_ready({"PATH": str(own_venv_bin), "SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env")}, "piper")

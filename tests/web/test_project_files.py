@@ -24,7 +24,7 @@ def test_a_missing_root_is_an_empty_list_and_nothing_is_created(tmp_path):
 def test_only_real_directories_matching_the_id_rule_are_listed(tmp_path):
     for name in ("alpha", "beta", ".hidden", "Caps", "has space"):
         (tmp_path / name).mkdir()
-    (tmp_path / "link").symlink_to(tmp_path / "alpha")
+    (tmp_path / "link").symlink_to(tmp_path / "alpha", target_is_directory=True)
     (tmp_path / "afile").write_text("x")
     assert sorted(entry["id"] for entry in list_projects(tmp_path)) == ["alpha", "beta"]
 
@@ -163,7 +163,7 @@ def test_missing_file_symlink_and_dot_directory_return_none(tmp_path):
     (tmp_path / "plain").write_text("x")
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
-    (tmp_path / "link").symlink_to(elsewhere)
+    (tmp_path / "link").symlink_to(elsewhere, target_is_directory=True)
     (tmp_path / ".hidden").mkdir()
     assert project_dir(tmp_path, "absent") is None
     assert project_dir(tmp_path, "plain") is None
@@ -175,7 +175,7 @@ def test_symlinked_root_is_fine_when_the_caller_resolved_it(tmp_path):
     real = tmp_path / "real"
     (real / "p").mkdir(parents=True)
     link = tmp_path / "rootlink"
-    link.symlink_to(real)
+    link.symlink_to(real, target_is_directory=True)
     assert project_dir(link.resolve(), "p") == real.resolve() / "p"
 
 

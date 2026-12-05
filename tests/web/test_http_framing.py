@@ -79,6 +79,7 @@ def long_line() -> bytes:
         (b"GARBAGE?token=SECRET\r\n\r\n", 400),
         (long_line(), 414),
     ],
+    ids=["malformed-request", "request-line-too-long"],
 )
 # Key leak: the token rides the query string, so a refused request is never echoed back.
 def test_parse_failures_get_the_envelope_and_headers_and_never_echo_the_request(raw: bytes, status: int) -> None:

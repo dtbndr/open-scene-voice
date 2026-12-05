@@ -116,7 +116,7 @@ def test_double_dash_makes_weird_name_the_dir(tmp_path, capsys, monkeypatch):
 
 def test_plan_stdout_piped_into_pack(tmp_path, capsys, monkeypatch):
     script = tmp_path / "script.md"
-    script.write_text("# T\n\n## Scene 1: First\nHello there.\n\n## Scene 2: Second\nMore.\n")
+    script.write_text("# T\n\n## Scene 1: First\nHello there.\n\n## Scene 2: Second\nMore.\n", encoding="utf-8", newline="\n")
     assert main(["plan", str(script)]) == 0
     plan_json = capsys.readouterr().out.encode("utf-8")
     out = _out(tmp_path)
@@ -160,7 +160,8 @@ def test_align_then_pack_resolve_through_main(tmp_path, capsys):
 
 
 def test_installed_script_packs_plan_from_a_pipe(tmp_path):
-    if not (Path(os.path.dirname(sys.executable)) / "scenevoice").exists():
+    script_name = "scenevoice.exe" if sys.platform == "win32" else "scenevoice"
+    if not (Path(os.path.dirname(sys.executable)) / script_name).exists():
         pytest.skip("scenevoice console script is not installed")
     out = tmp_path / "out"
     out.mkdir()

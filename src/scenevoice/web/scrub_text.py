@@ -26,8 +26,9 @@ def scrub_text(
     for directory in (launch_dir, workspace):
         for spelling in _spellings(directory):
             pairs[spelling + "/"] = ""
+            pairs[spelling + "\\"] = ""
             pairs[spelling] = ""
-    for needle in sorted((n for n in pairs if n and n != "/"), key=len, reverse=True):
+    for needle in sorted((n for n in pairs if n and n not in ("/", "\\")), key=len, reverse=True):
         text = text.replace(needle, pairs[needle])
     return text
 

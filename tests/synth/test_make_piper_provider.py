@@ -2,6 +2,7 @@
 
 import io
 import math
+import sys
 import wave
 from pathlib import Path
 
@@ -9,7 +10,7 @@ import numpy as np
 import pytest
 from run_synth_helper import Recorder, run
 from scipy.io import wavfile
-from tools_helper import fake_tool
+from tools_helper import fake_tool, tool_env
 
 from scenevoice.synth import ProviderError, ProviderRequest, validate_audio
 from scenevoice.synth.make_piper_provider import make_piper_provider
@@ -47,11 +48,11 @@ def _setup_env(tmp_path: Path, *, wav_bytes: bytes | None = None, exit_code: int
     for name in ("en_US-lessac-medium", "en_GB-alan-medium"):
         (voices_dir / f"{name}.onnx").write_bytes(b"onnx")
         (voices_dir / f"{name}.onnx.json").write_text("{}", encoding="utf-8")
-    env = {
+    env = tool_env({
         "PATH": str(user_bin),
         "SCENEVOICE_PIPER_VOICES_DIR": str(voices_dir),
         "SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env"),
-    }
+    })
     return env, log
 
 
@@ -113,8 +114,12 @@ def test_p1_unready_piper_fails_at_factory_creation(tmp_path):
 def test_p1_could_not_start_reaches_web_job_as_invalid_input(tmp_path):
     # P1: failure class stays invalid_input for "could not start" so the web can show the sentence.
     env, _ = _setup_env(tmp_path)
-    broken = Path(env["PATH"]) / "piper"
-    broken.write_text("#!/nonexistent/interpreter\n", encoding="utf-8")
+    if sys.platform == "win32":
+        (Path(env["PATH"]) / "piper.cmd").unlink()
+        (Path(env["PATH"]) / "piper.exe").write_bytes(b"not a valid PE\x00")
+    else:
+        broken = Path(env["PATH"]) / "piper"
+        broken.write_text("#!/nonexistent/interpreter\n", encoding="utf-8")
 
     def factory(f_env, model, *, directory):
         return make_piper_provider(f_env, model, directory=directory)

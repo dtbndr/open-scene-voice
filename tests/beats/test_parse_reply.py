@@ -145,7 +145,7 @@ def test_real_provider_reply_judges_valid(tmp_path):
     from scenevoice.openrouter.parse_chat_response import parse_chat_response
 
     script = tmp_path / "short.txt"
-    script.write_text(_REAL_SCRIPT, encoding="utf-8")
+    script.write_text(_REAL_SCRIPT, encoding="utf-8", newline="\n")
     read = read_beats_script(script)
     assert not isinstance(read, str), read
     script_bytes, scenes = read

@@ -41,7 +41,7 @@ Hosted commands need provider keys. Each key is taken from the environment first
 
 ## scenevoice plan
 
-Reads a scene-marked script (see [script-format.md](script-format.md)) and prints the scene plan as JSON on standard output. Run it first: every later command reads the plan, so keep the file. It also tells you early if the script has a problem. It runs on this computer only, needs no key, makes no provider call and costs nothing. The plan format is in the [plan contract](specs/plan-contract.md).
+Reads a scene-marked script (see [script-format.md](script-format.md)) and prints the scene plan as JSON on standard output. Run it first: every later command reads the plan, so keep the file. It also tells you early if the script has a problem. It runs on this computer only, needs no key, makes no provider call and costs nothing.
 
 Example:
 

@@ -33,7 +33,7 @@ def test_success_is_one_ok_event_with_the_written_text(tmp_path):
     code, events = run_json(write_plan(tmp_path), out)
     assert code == 0
     assert [e["event"] for e in events] == ["note", "ok"]
-    assert events[1]["message"] == f"2 scenes written to {out}/scene_manifest.csv"
+    assert events[1]["message"] == f"2 scenes written to {out / 'scene_manifest.csv'}"
 
 
 def test_editor_notes_are_note_events_in_text_order_then_one_ok(tmp_path):
@@ -59,7 +59,7 @@ def test_text_mode_is_unchanged_by_the_parameter(tmp_path):
     err = io.StringIO()
     code = run_pack(write_plan(tmp_path), FakeStdin(b""), out, err, None, progress_mode="text")
     assert code == 0
-    assert err.getvalue() == MISSING_NOTE + f"scenevoice pack: OK 2 scenes written to {out}/scene_manifest.csv\n"
+    assert err.getvalue() == MISSING_NOTE + f"scenevoice pack: OK 2 scenes written to {out / 'scene_manifest.csv'}\n"
 
 
 def test_plan_problem_is_invalid_input(tmp_path):

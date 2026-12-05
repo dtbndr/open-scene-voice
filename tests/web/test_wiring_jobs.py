@@ -107,15 +107,16 @@ def test_cancel_over_http_ends_the_job_cancelled_after_the_child_exits(stub_cli,
 
 def test_a_traceback_on_the_childs_stderr_appears_in_no_event(stub_cli, tmp_path, loopback_only) -> None:
     secret = "/Users/someone/secret-project"
+    secret_str = str(Path(secret))
     stub = stub_cli(
         exit_code=1,
         stderr_lines=[
             scene(1, "started"),
             "Traceback (most recent call last):",
-            f'  File "{secret}/app.py", line 3, in <module>',
+            f'  File "{Path(secret) / "app.py"}", line 3, in <module>',
             "RuntimeError: boom",
             "usage: scenevoice synth [-h]",
-            event(event="fail", message=f"raw provider text {secret}", kind="quota", scene=1, line=None, status=429),
+            event(event="fail", message=f"raw provider text {secret_str}", kind="quota", scene=1, line=None, status=429),
         ],
     )
     with running_jobs_server(stub, tmp_path) as server:
@@ -125,7 +126,7 @@ def test_a_traceback_on_the_childs_stderr_appears_in_no_event(stub_cli, tmp_path
         server.start(scrub=scrub)
         wait_final(server.runner)
         parsed, events = server.stream()
-        assert all(word not in parsed.body.decode() for word in ("Traceback", "RuntimeError", "usage:", secret))
+        assert all(word not in parsed.body.decode() for word in ("Traceback", "RuntimeError", "usage:", secret_str))
         assert [event["type"] for _, event in events] == ["state", "scene", "fail", "end"]
         failure = events[-1][1]["job"]["failure"]
         assert failure == {"kind": "quota", "message": FIXED_FAILURE, "scene": 1, "status": 429}

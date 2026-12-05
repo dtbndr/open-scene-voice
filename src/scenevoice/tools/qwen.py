@@ -1,6 +1,5 @@
 """The user's `mlx_audio.tts.generate` command (Qwen): finding it with its model, and one synthesis."""
 
-import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,7 +37,7 @@ def find_qwen(environ: Mapping[str, str], *, own_bin: Path | None = None) -> Qwe
         return setting.problem or (
             f"{QWEN_MODEL} is not set. Run: scenevoice tools set {QWEN_MODEL} PATH"
         )
-    if os.path.isabs(setting.value):
+    if Path(setting.value).is_absolute():
         if not Path(setting.value).is_dir():
             return f"the Qwen model folder {setting.value} was not found"
         return Qwen(command.path, setting.value)

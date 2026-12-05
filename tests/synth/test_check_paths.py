@@ -1,4 +1,5 @@
 import os
+import sys
 
 import pytest
 
@@ -110,7 +111,8 @@ def test_prepare_regular_file_returns_violation(tmp_path):
     assert isinstance(prepare_out_dir(f), Violation)
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="permissions not enforced for root")
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX chmod 0555 does not block writes on Windows")
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="permissions not enforced for root")
 def test_prepare_read_only_directory_fails_the_probe(tmp_path):
     ro = tmp_path / "ro"
     ro.mkdir()

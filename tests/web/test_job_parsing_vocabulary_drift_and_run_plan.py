@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import stat
+import sys
 import threading
 from pathlib import Path
 
@@ -113,7 +114,9 @@ def test_the_bytes_go_to_a_private_temp_file_in_the_launch_directory_that_is_del
     run_plan(b"script bytes", run, launch, threading.Lock(), 3.5)
     argv, stdin, timeout = run.calls[0]
     assert argv[:3] == ["plan", "--progress", "json"] and Path(argv[3]).is_absolute() and len(argv) == 4
-    assert run.seen == {"mode": 0o600, "bytes": b"script bytes", "parent": launch}
+    assert run.seen["bytes"] == b"script bytes" and run.seen["parent"] == launch
+    if sys.platform != "win32":
+        assert run.seen["mode"] == 0o600
     assert (stdin, timeout) == (None, 3.5)
     assert list(launch.iterdir()) == []
 
@@ -136,7 +139,7 @@ def test_a_script_problem_is_the_one_problem_without_the_temp_path(launch):
     run = FakeRun(CliResult(1, "", "", False))
 
     def with_path(args, stdin=None, timeout=30.0):
-        return CliResult(1, "", FAIL.format(path=args[-1]), False)
+        return CliResult(1, "", FAIL.format(path=json.dumps(args[-1])[1:-1]), False)
 
     problem = run_plan(b"x", with_path, launch, threading.Lock())
     assert problem == PlanProblem(7, "Scene 2 is empty")

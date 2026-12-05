@@ -1,6 +1,8 @@
 import os
 import sys
 
+import pytest
+
 from scenevoice.pack import read_line_timings_file
 
 
@@ -41,6 +43,7 @@ def test_dangling_symlink_is_a_message_not_absent(tmp_path):
     assert isinstance(result, str) and "line_timings.json" in result
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="os.mkfifo is POSIX-only")
 def test_fifo_is_a_message(tmp_path):
     os.mkfifo(tmp_path / "line_timings.json")
     result = read_line_timings_file(tmp_path)

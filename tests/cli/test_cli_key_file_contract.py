@@ -58,7 +58,7 @@ def run_align(tmp_path: Path, fail: bool):
 
 
 def run_beats(tmp_path: Path, fail: bool):
-    (tmp_path / "s.md").write_text("## A\nHello there.\n", encoding="utf-8")
+    (tmp_path / "s.md").write_text("## A\nHello there.\n", encoding="utf-8", newline="\n")
     reply = {"choices": [{"index": 0, "finish_reason": "stop", "message": {"content": json.dumps(GOOD)}}]}
     seen: list = []
     outcome = ChatError(400, f"bad key {CANARY}") if fail else json.dumps(reply).encode()

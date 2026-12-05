@@ -2,6 +2,7 @@
 
 import os
 import stat
+import sys
 
 import pytest
 from preflight_helper import ENV, preflight, spy_calls
@@ -93,6 +94,7 @@ def test_full_regular_record_is_left_byte_identical(tmp_path):
     assert record.read_bytes() == b"\xff not json" and os.stat(record).st_mtime == 1
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX chmod 0500 does not block writes on Windows")
 @pytest.mark.skipif(
     hasattr(os, "geteuid") and os.geteuid() == 0, reason="permissions not enforced for root"
 )
@@ -218,7 +220,8 @@ def test_scene_absent_and_regular_targets_pass_untouched_and_flat_files_are_igno
     assert sorted(p.name for p in (out / "audio").iterdir()) == ["002.wav"]
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX chmod does not block writes on Windows")
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root ignores directory permissions")
 def test_scene_unwritable_audio_dir_is_refused(tmp_path, out):
     (out / "audio").chmod(stat.S_IRUSR | stat.S_IXUSR)
     try:

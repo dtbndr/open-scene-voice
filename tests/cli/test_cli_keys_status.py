@@ -28,7 +28,7 @@ def test_exact_stdout_shape_and_order(key_file, key_path, capsys):
     )
     out, err = _status(capsys)
     assert out == (
-        '{"path": "' + str(path) + '", "keys": {'
+        '{"path": ' + json.dumps(str(path)) + ', "keys": {'
         '"GOOGLE_CLOUD_PROJECT": {"saved": true, "value": "my-proj"}, '
         '"GOOGLE_CLOUD_LOCATION": {"saved": false}, '
         '"VERTEX_AUTHORIZATION_KEY": {"saved": true}, '

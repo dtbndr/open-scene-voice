@@ -102,8 +102,8 @@ def test_record_write_failure_keeps_new_wav_and_old_record(tmp_path, monkeypatch
 
 @pytest.mark.parametrize("mode", ["malformed"])
 def test_full_run_never_reads_the_record(tmp_path, monkeypatch, capsys, mode):
-    if mode == "mode000" and os.geteuid() == 0:
-        pytest.skip("root ignores modes")
+    if mode == "mode000" and (sys.platform == "win32" or (hasattr(os, "geteuid") and os.geteuid() == 0)):
+        pytest.skip("POSIX chmod 000 not enforced on Windows or for root")
     out = tmp_path / "out"
     out.mkdir()
     target = out / "synth_record.json"

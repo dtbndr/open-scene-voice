@@ -102,7 +102,7 @@ def test_plain_run_writes_line_rows_from_fresh_timings(tmp_path):
     write_timings(out, [(1, sha(out, 1), [500])])
     code, text = run_text(write_plan(tmp_path, [scene(1, "One")]), out)
     assert code == 0
-    assert text == f"scenevoice pack: OK 1 scenes written to {out}/scene_manifest.csv\n"
+    assert text == f"scenevoice pack: OK 1 scenes written to {out / 'scene_manifest.csv'}\n"
     assert (out / "scene_manifest.csv").read_text().splitlines()[1:] == [
         "1,scene,,One,audio/001.wav,1.000,0.000,0.000,Hello.",
         "1,line,1,,audio/001.wav,,0.500,0.500,S1 line 1.",
@@ -119,7 +119,7 @@ def test_plain_run_with_an_unusable_timings_file_notes_it_and_writes_scene_rows(
     assert code == 0
     assert len(lines) == 2
     assert lines[0].startswith("scenevoice pack: NOTE ") and "line_timings.json" in lines[0]
-    assert lines[1] == f"scenevoice pack: OK 2 scenes written to {out}/scene_manifest.csv"
+    assert lines[1] == f"scenevoice pack: OK 2 scenes written to {out / 'scene_manifest.csv'}"
     assert [row.split(",")[1] for row in (out / "scene_manifest.csv").read_text().splitlines()[1:]] == [
         "scene",
         "scene",
@@ -138,6 +138,6 @@ def test_plain_run_prints_the_ordered_notes_for_a_short_clip_without_an_entry(tm
     assert text == (
         "scenevoice pack: NOTE scene 1: no line timings entry, scene marker only\n"
         "scenevoice pack: NOTE scene 1: scene marker skipped, clip shorter than one frame\n"
-        f"scenevoice pack: OK 2 scenes written to {out}/scene_manifest.csv\n"
+        f"scenevoice pack: OK 2 scenes written to {out / 'scene_manifest.csv'}\n"
     )
     assert (out / "scene_manifest.csv").read_text().splitlines()[1] == "1,scene,,One,audio/001.wav,0.042,,,Hello."

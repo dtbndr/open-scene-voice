@@ -1,5 +1,7 @@
 """Tool settings: where they are read from and which values are accepted."""
 
+import os
+
 import pytest
 
 from scenevoice.tools.settings import resolve_setting, tools_file_path
@@ -10,21 +12,28 @@ WHISPER = "SCENEVOICE_WHISPER_MODEL"
 def test_p1_the_environment_wins_over_the_tools_file_and_dot_env_is_never_read(tmp_path, monkeypatch):
     # P1: a local run uses the model the user named.
     monkeypatch.chdir(tmp_path)
-    (tmp_path / ".env").write_text(f"{WHISPER}=/from/dot-env\n")
-    xdg = {"XDG_CONFIG_HOME": str(tmp_path / "config"), "SCENEVOICE_KEYS_FILE": "/elsewhere/keys.env"}
+    from_dotenv = str(tmp_path / "from-dot-env")
+    from_file = str(tmp_path / "from-file")
+    from_env = str(tmp_path / "from-env")
+    (tmp_path / ".env").write_text(f"{WHISPER}={from_dotenv}\n")
+    xdg = {
+        "XDG_CONFIG_HOME": str(tmp_path / "config"),
+        "APPDATA": str(tmp_path / "config"),
+        "SCENEVOICE_KEYS_FILE": str(tmp_path / "elsewhere" / "keys.env"),
+    }
     path = tools_file_path(xdg)
     assert path == tmp_path / "config" / "scenevoice" / "tools.env"
     assert resolve_setting(WHISPER, xdg).value is None
     path.parent.mkdir(parents=True)
-    path.write_text(f"{WHISPER}='/from/file'\n")
-    assert resolve_setting(WHISPER, xdg).value == "/from/file"
-    assert resolve_setting(WHISPER, {**xdg, WHISPER: "/from/env"}).value == "/from/env"
+    path.write_text(f"{WHISPER}='{from_file}'\n")
+    assert resolve_setting(WHISPER, xdg).value == from_file
+    assert resolve_setting(WHISPER, {**xdg, WHISPER: from_env}).value == from_env
 
 
 @pytest.mark.parametrize(
     ("name", "value", "accepted"),
     [
-        (WHISPER, "/models/ggml.bin", True),
+        (WHISPER, os.path.abspath("/models/ggml.bin"), True),
         (WHISPER, "models/ggml.bin", False),
         ("SCENEVOICE_QWEN_MODEL", "mlx-community/Qwen3-TTS", True),
         # security: read outside the workspace

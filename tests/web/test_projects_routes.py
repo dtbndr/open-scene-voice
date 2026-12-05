@@ -63,7 +63,7 @@ def key_workspace(tmp_path):
     key_file = keys / "keys.env"
     key_file.write_text("SECRETMARKER")
     workspace = tmp_path / "ws"
-    workspace.symlink_to(keys)
+    workspace.symlink_to(keys, target_is_directory=True)
     return workspace, key_file, keys
 
 

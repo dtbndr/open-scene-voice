@@ -2,13 +2,14 @@
 
 import io
 import json
+import os
 import struct
 import wave
 from pathlib import Path
 
 import numpy as np
 import pytest
-from tools_helper import fake_tool
+from tools_helper import fake_tool, tool_env
 
 from scenevoice.tools.audio import CEILING
 from scenevoice.tools.checks import TOOL_CHECKS
@@ -95,7 +96,7 @@ def test_p1_synthesize_qwen_refuses_blank_text_before_calling_tool(tmp_path: Pat
     folder = tmp_path / "run"
     folder.mkdir()
 
-    result = synthesize_qwen(str(cmd), "/model", "ryan", "   \n  ", folder, environ={"PATH": str(user_bin)})
+    result = synthesize_qwen(str(cmd), "/model", "ryan", "   \n  ", folder, environ=tool_env({"PATH": str(user_bin)}))
     assert isinstance(result, str)
     assert not ran.exists()
 
@@ -109,7 +110,7 @@ def test_p1_synthesize_qwen_passes_expected_flags_and_clamps_to_ceiling(tmp_path
     folder = tmp_path / "run"
     folder.mkdir()
 
-    wav = synthesize_qwen(str(cmd), "/my/qwen", "ryan", "Hello world.", folder, environ={"PATH": str(user_bin)})
+    wav = synthesize_qwen(str(cmd), "/my/qwen", "ryan", "Hello world.", folder, environ=tool_env({"PATH": str(user_bin)}))
     assert isinstance(wav, bytes)
     recorded = json.loads(ran.read_text(encoding="utf-8"))
     argv = recorded["argv"]
@@ -151,7 +152,7 @@ raise SystemExit({exit_code})
     folder = tmp_path / "run"
     folder.mkdir()
 
-    result = synthesize_qwen(str(cmd), "/my/qwen", "ryan", "Hello.", folder, environ={"PATH": str(user_bin)})
+    result = synthesize_qwen(str(cmd), "/my/qwen", "ryan", "Hello.", folder, environ=tool_env({"PATH": str(user_bin)}))
     assert isinstance(result, str)
 
 
@@ -163,12 +164,12 @@ def test_p1_qwen_tool_check_probes_help_and_model_without_synthesizing(tmp_path:
     cmd = _make_fake_qwen(user_bin, ran)
     model_dir = tmp_path / "qwen-model"
     model_dir.mkdir()
-    env = {"PATH": str(user_bin), QWEN_MODEL: str(model_dir), "HF_HUB_CACHE": str(tmp_path / "hf")}
+    env = tool_env({"PATH": str(user_bin), QWEN_MODEL: str(model_dir), "HF_HUB_CACHE": str(tmp_path / "hf")})
 
     check = _qwen_check()
     assert check.presence(env).available is True
     assert not ran.exists()
 
     status = check.check(env)
-    assert status.available is True and status.path == str(cmd)
+    assert status.available is True and status.path is not None and os.path.normcase(status.path) == os.path.normcase(str(cmd))
     assert not ran.exists()  # only --help ran, never synthesis

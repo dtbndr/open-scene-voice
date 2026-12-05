@@ -2,6 +2,12 @@
 
 Changes that users of the `scenevoice` command will notice. Backward compatibility is not kept between releases; anything that changes how you run a command is listed here.
 
+## 0.4.0 (2026-12-05)
+
+### New
+
+- Experimental Windows support: the CLI, local web app, BYOLI local-tool detection, and install guide now support Windows alongside macOS and Linux (with UTF-8 console output, Windows-safe file writes and folder reveal, `.exe` launcher resolution for Kokoro, and a PowerShell install path in `docs/install.md`). Qwen (`mlx_audio.tts.generate`) remains Apple Silicon only.
+
 ## 0.3.0 (2026-12-04)
 
 ### New

@@ -169,7 +169,7 @@ def test_each_allowlisted_file_is_renamed_in_its_own_directory_to_a_write_restar
         assert backup.parent == original.parent
         assert backup.name == f".write-restart-abc123-{original.name}.tmp"
         assert not original.exists()
-        assert backup.read_bytes() == old[str(original.relative_to(project_set_aside_files))]
+        assert backup.read_bytes() == old[original.relative_to(project_set_aside_files).as_posix()]
     assert {k: v for k, v in snapshot(project_set_aside_files).items() if not k.endswith(".tmp") or k in keep} == keep
     assert scan_backups(project_set_aside_files)
 
@@ -228,17 +228,17 @@ def test_a_copy_or_replace_failure_keeps_every_backup_and_leaves_no_restore_temp
     ops = FileOps(**{phase: failing_on_set_aside_files(call, getattr(FileOps(), phase))})
     assert restore_set_aside(aside, ops) == "failed"
     assert temps(project_set_aside_files) == []
-    assert all(backup.read_bytes() == old[str(original.relative_to(project_set_aside_files))] for original, backup in aside.moves)
+    assert all(backup.read_bytes() == old[original.relative_to(project_set_aside_files).as_posix()] for original, backup in aside.moves)
     restored = [original for original, _ in aside.moves if original.exists()]
     assert len(restored) == (call - 1 if phase == "replace" else 0)
-    assert all(original.read_bytes() == old[str(original.relative_to(project_set_aside_files))] for original in restored)
+    assert all(original.read_bytes() == old[original.relative_to(project_set_aside_files).as_posix()] for original in restored)
 
 
 def test_a_failed_unlink_of_the_backups_is_spares_the_audio_is_back_and_the_strays_stay(project_set_aside_files):
     old, aside = aside_all(project_set_aside_files)
     assert restore_set_aside(aside, FileOps(unlink=failing_on_set_aside_files(2, os.unlink))) == "spares"
     assert snapshot(project_set_aside_files).keys() >= old.keys()
-    assert all(original.read_bytes() == old[str(original.relative_to(project_set_aside_files))] for original, _ in aside.moves)
+    assert all(original.read_bytes() == old[original.relative_to(project_set_aside_files).as_posix()] for original, _ in aside.moves)
     assert len([b for _, b in aside.moves if b.exists()]) == 1
 
 

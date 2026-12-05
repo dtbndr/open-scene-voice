@@ -37,7 +37,7 @@ def test_plan_synth_pack_run_end_to_end_on_the_audio_layout(env, capsys):
     out = env / "out"
 
     script = env / "script.md"
-    script.write_text(SCRIPT, encoding="utf-8")
+    script.write_text(SCRIPT, encoding="utf-8", newline="\n")
     assert main(["plan", str(script)]) == 0
     plan_stdout = capsys.readouterr().out
     plan_file.write_text(plan_stdout, encoding="utf-8")

@@ -4,6 +4,8 @@ Where a case asserts that the losing check is reachable, the winner is chosen by
 not by the loser passing; the rest rely on the loser's message being absent. Mutants: scripts/mutants/pack/run_pack_*_before_*, *_after_*.
 """
 
+import os
+
 import pytest
 from pack_run_helper import make_out, put_wav, run, run_text, scene, write_plan
 
@@ -52,13 +54,29 @@ def test_dir_check_beats_manifest_check(tmp_path):
     assert "not a directory" in text and MANIFEST not in text
 
 
+def test_p1_check_no_collision_reports_not_a_directory_when_child_lstat_raises_file_not_found(tmp_path, monkeypatch):
+    # P1: Windows os.lstat(regular_file / manifest) raises FileNotFoundError instead of NotADirectoryError.
+    not_dir = tmp_path / "afile"
+    not_dir.write_bytes(b"x")
+    real_lstat = os.lstat
+
+    def win_lstat(path):
+        if os.fspath(path) == os.fspath(not_dir / MANIFEST):
+            raise FileNotFoundError(2, "The system cannot find the path specified", str(path))
+        return real_lstat(path)
+
+    monkeypatch.setattr(os, "lstat", win_lstat)
+    result = check_no_collision(not_dir)
+    assert result is not None and "not a directory" in result
+
+
 def test_dir_check_beats_audio_dir_check(tmp_path):
     not_dir = tmp_path / "afile"
     not_dir.write_bytes(b"x")
     assert check_pack_audio_dir(not_dir) is not None
     code, text = run_text(write_plan(tmp_path), not_dir)
     assert code == 1
-    assert f"{not_dir}: not a directory" in text and "/audio" not in text
+    assert f"{not_dir}: not a directory" in text and f"{os.sep}audio" not in text
 
 
 def test_audio_dir_check_beats_manifest_collision(tmp_path):
@@ -68,7 +86,7 @@ def test_audio_dir_check_beats_manifest_collision(tmp_path):
     assert check_no_collision(out) is not None
     code, text = run_text(write_plan(tmp_path, [scene(1)]), out)
     assert code == 1
-    assert f"{out}/audio" in text and MANIFEST not in text
+    assert str(out / "audio") in text and MANIFEST not in text
 
 
 def test_manifest_collision_beats_missing_wav(tmp_path):

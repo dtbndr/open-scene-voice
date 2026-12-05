@@ -31,10 +31,17 @@ def tool_env(environ: Mapping[str, str]) -> dict[str, str]:
 
     env = child_env(environ)
     env["HF_HUB_OFFLINE"] = "1"
-    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
-        env[name] = env[name.lower()] = _DEAD_PROXY
-    env.pop("NO_PROXY", None)
-    env.pop("no_proxy", None)
+    for key in [k for k in env if k.upper() == "NO_PROXY"]:
+        env.pop(key, None)
+    proxy_names = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
+    if os.name == "nt":
+        for key in [k for k in env if k.upper() in proxy_names]:
+            env.pop(key, None)
+        for name in proxy_names:
+            env[name] = _DEAD_PROXY
+    else:
+        for name in proxy_names:
+            env[name] = env[name.lower()] = _DEAD_PROXY
     return env
 
 
@@ -52,7 +59,7 @@ def run_tool(
     Success is exit 0 and, when `output` names the file the tool had to write, that file being non-empty.
     The child stays in this process group, so cancelling the CLI run reaches it too.
     """
-    if not os.path.isabs(argv[0]):
+    if not Path(argv[0]).is_absolute():
         raise ValueError("a tool must be run by its absolute path")
     name = os.path.basename(argv[0])
     try:

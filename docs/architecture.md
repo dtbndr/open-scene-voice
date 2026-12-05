@@ -1,6 +1,6 @@
 # SceneVoice architecture
 
-SceneVoice is a local CLI, with a local web client in scope for release 2, for creators and editors. Hosted providers are used where the stages below call for them. See `SPEC.md` for the product boundary.
+SceneVoice is a local CLI with a local web client, for creators and editors. Hosted providers are used where the stages below call for them. See `SPEC.md` for the product boundary.
 
 ## Stages
 
@@ -15,13 +15,13 @@ The product is the Resolve timeline; the stages below build it in order.
 
 ## Web client
 
-Release 2 adds a local web client. A local server runs `plan`, `synth`, `align`, `pack` and `beats` as subprocesses, reports progress from a machine-readable stream, and cancels a run by ending the process. The CLI remains the only contract: new capabilities arrive as CLI commands first, and planning a script's visual beats arrives that way. Keys are stored per user and never served to the browser. The web server is built (`scenevoice web`); the browser interface is Milestone 13.
+SceneVoice includes a local web client. A local server runs `plan`, `synth`, `align`, `pack` and `beats` as subprocesses, reports progress from a machine-readable stream, and cancels a run by ending the process. The CLI remains the only contract: new capabilities arrive as CLI commands first, and planning a script's visual beats arrives that way. Keys are stored per user and never served to the browser. Both `scenevoice web` and the SvelteKit browser interface are shipped.
 
 The stream is the `--progress json` flag on `plan`, `synth`, `align`, `pack` and `beats`: one JSON object per stderr line, for example `{"command":"synth","event":"scene","message":"scene 2/5 written to audio/002.wav","state":"done","scene":2,"total":5,"path":"audio/002.wav"}`. Every event carries `command`, `event` and `message`, and `event` is one of `scene`, `note`, `ok` or `fail`. A `scene` event adds `state` (`started` or `done`), `scene` and `total`, and a `done` from `synth` also adds `path`. A `fail` event adds `kind`, `scene`, `line` and `status`, and `kind` is one of `missing_key`, `bad_key`, `quota`, `provider_down`, `invalid_input` or `other`. The default, `--progress text`, is unchanged. Stderr lines that are not JSON, such as argparse errors and tracebacks, stay raw text, so a reader treats a line that does not parse as text. Cancelling is killing the process. For `align`, `done` means the scene is aligned in memory, not saved; a later write failure still ends in `fail` with kind `other`. The tests are the authority: `tests/progress/` and `tests/cli/test_cli_progress_flag.py`.
 
 ### The web server
 
-`scenevoice web [--port N] [--no-open]` (code in `src/scenevoice/web/`, one function per file) is the server; each route calls the CLI as a subprocess and holds no business rules of its own. The tests in `tests/web/` are the authority for every rule below and win on conflict; a behaviour change ships with its test.
+`scenevoice web [--port N] [--no-open]` (code in `src/scenevoice/web/`) is the server; each route calls the CLI as a subprocess and holds no business rules of its own. The tests in `tests/web/` are the authority for every rule below and win on conflict; a behaviour change ships with its test.
 
 **Launch and perimeter.** It binds `127.0.0.1` only, on the fixed port 47615 unless `--port` (1024 to 65535) says otherwise, with `SO_REUSEADDR` and never `SO_REUSEPORT`; a busy port ends the command with a plain message and exit 1. It binds before it prints the link or opens a browser, so a program squatting on the port never sees the token. A random token is made per launch and delivered once in `http://127.0.0.1:PORT/?token=TOKEN`; redeeming it is a 303 that sets the session cookie `scenevoice_PORT` (`HttpOnly`, `SameSite=Lax`, no `Secure`, no expiry). Without a valid cookie or a redeemable link every request is 401 (`stale_link` under `/api/`, otherwise a fixed HTML page telling the creator to start `scenevoice web` again). `Host` must be exactly `127.0.0.1:PORT` (else 403 `bad_host`); every request that is not GET or HEAD needs `Origin: http://127.0.0.1:PORT` (else 403 `bad_origin`). No CORS header is sent and `OPTIONS` is 405. GET and HEAD never change state. Checks run in one order: duplicate headers, Host, Origin, authentication, route or static lookup, then body framing and JSON. Tests: `test_bind_socket.py`, `test_loopback_only.py`, `test_authenticate.py`, `test_auth_wiring.py`, `test_check_host.py`, `test_check_origin.py`, `test_dispatch.py`, `test_stale_response.py`.
 
@@ -76,7 +76,7 @@ The browser side is the SvelteKit project in `ui/`, built as a static single-pag
 - **Controllers.** Each page has one controller in `ui/src/lib/<area>/` (for example `pack/controller.svelte.ts`, `PackController`) that owns its state and calls `ui/src/lib/api/`; components render it. Pure rules, failure wording and job handling sit beside it in plain `.ts` files.
 - **`HeldRun`** (`ui/src/lib/jobs/held-run.svelte.ts`): a page holds the run it started or adopted, and Cancel names that run's id.
 - **Job store** (`ui/src/lib/jobs/store.svelte.ts`): follows the one current job by polling and by server-sent events. The run-id rule: a status or event for a run other than the one a page holds is ignored, and the `end` event carries the run id so a page can tell its own run ended.
-- **Free echo.** A free line-marker update (every scene from ElevenLabs) skips the dialog but still sends the confirmation echo with `scenes: 0` and the script revision.
+- **Free echo.** A free line-marker update (every scene from ElevenLabs synth-record alignment, or the local aligner `whisper-cli`) skips the dialog but still sends the confirmation echo with `scenes: 0` and the script revision.
 - **Tests.** The only UI gate is the three tables `ui/tests/confirm-body.test.ts`, `job-store.test.ts` and `key-handling.test.ts`; do not add more UI tests.
 - **Dev stub.** `node ui/scripts/dev.mjs` runs `scripts/dev_web_server.py` with stand-ins for `beats`, `synth` and `align` (scenario files under `ui/.dev/`; `scripts/dev_align_stub.py` has the scenarios ok, slow, fail and hold) and the real `keys`, `plan` and `pack`. `--real` runs the real CLI and can spend quota, so never use it in tests.
 

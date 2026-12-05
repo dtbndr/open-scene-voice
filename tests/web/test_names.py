@@ -96,7 +96,7 @@ def test_a_symlink_to_a_file_or_directory_outside_is_not_an_entry(tmp_path: Path
     root.mkdir()
     (root / "ok.txt").write_bytes(b"ok")
     os.symlink(outside / "secret.txt", root / "link.txt")
-    os.symlink(outside, root / "linkdir")
+    os.symlink(outside, root / "linkdir", target_is_directory=True)
     assert build_allowlist(root) == {"ok.txt": b"ok"}
 
 
@@ -200,7 +200,7 @@ def test_relative_override_becomes_absolute_against_server_cwd(tmp_path, monkeyp
     assert env["SCENEVOICE_KEYS_FILE"] == "rel/keys.env"
 
 
-@pytest.mark.parametrize("env", [{"HOME": "/h"}, {"SCENEVOICE_KEYS_FILE": "/abs/keys.env"}])
+@pytest.mark.parametrize("env", [{"HOME": "/h"}, {"SCENEVOICE_KEYS_FILE": os.path.abspath("/abs/keys.env")}])
 def test_absolute_or_unset_passes_through(env):
     assert absolute_keys_file(env) == env
 

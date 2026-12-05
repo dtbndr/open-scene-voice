@@ -55,6 +55,11 @@ def main(
     browser_opener: Callable[[str], object] | None = None,
     local_aligner_factory: LocalAlignerFactory | None = None,
 ) -> int:
+    if sys.platform == "win32":
+        for stream in (sys.stdout, sys.stderr):
+            reconfigure = getattr(stream, "reconfigure", None)
+            if callable(reconfigure):
+                reconfigure(encoding="utf-8", errors="replace", newline="\n")
     if argv is None:
         argv = sys.argv[1:]
     parser = _build_parser()

@@ -167,6 +167,7 @@ def test_the_given_port_is_the_bound_port(loopback_only):
         sock.close()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="SO_REUSEADDR/SO_REUSEPORT are POSIX-only; Windows uses SO_EXCLUSIVEADDRUSE")
 def test_sets_reuse_address_and_never_reuse_port(loopback_only):
     sock = bind_socket(0)
     try:
@@ -254,6 +255,7 @@ def start_harness(tmp_path, stub_cli, loopback_only) -> Iterator[Callable[..., H
         os.kill(int(grandchild.read_text()), signal.SIGKILL)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX SIGINT/SIGTERM and process-group sweep")
 @pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM])
 def test_a_stop_signal_stops_the_child_and_its_group_before_the_launch_dir_goes(start_harness, sig):
     harness = start_harness()
@@ -263,6 +265,7 @@ def test_a_stop_signal_stops_the_child_and_its_group_before_the_launch_dir_goes(
     assert harness.output().rstrip().splitlines()[-1] == "SceneVoice has stopped."
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX SIGINT/SIGTERM and process-group sweep")
 def test_a_second_signal_while_the_runner_is_stopping_a_stubborn_child_changes_nothing(start_harness, tmp_path):
     harness = start_harness(kill_delay=0.6)
     harness.proc.send_signal(signal.SIGINT)

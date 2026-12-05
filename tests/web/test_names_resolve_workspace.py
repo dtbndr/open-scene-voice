@@ -56,7 +56,7 @@ def test_real_root_resolves_a_symlinked_root(tmp_path):
     target = tmp_path / "target"
     target.mkdir()
     link = tmp_path / "link"
-    link.symlink_to(target)
+    link.symlink_to(target, target_is_directory=True)
     assert real_root(link) == target.resolve()
 
 
@@ -79,7 +79,7 @@ def test_real_root_catches_a_symlink_onto_the_key_folder(tmp_path):
     keys = tmp_path / "keys"
     keys.mkdir()
     ws = tmp_path / "ws"
-    ws.symlink_to(keys)
+    ws.symlink_to(keys, target_is_directory=True)
     with pytest.raises(WorkspaceKeyFileError):
         real_root(ws, key_file=keys / "keys.env")
 

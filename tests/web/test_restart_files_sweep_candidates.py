@@ -87,12 +87,14 @@ SETTINGS = {"voice": "Leda", "model": "gemini-3.8-flash-tts", "language": "en-GB
 
 
 def test_one_argument_list_per_unvoiced_scene_in_order_over_one_plan_file_with_the_records_settings():
-    runs = rest_runs(Path("/x/plan-1.json"), Path("/w/p"), SCENES, SETTINGS)
+    plan = Path(os.path.abspath("/x/plan-1.json"))
+    project = Path(os.path.abspath("/w/p"))
+    runs = rest_runs(plan, project, SCENES, SETTINGS)
     assert runs == [
-        build_synth_argv(Path("/x/plan-1.json"), Path("/w/p"), voice="Leda", model="gemini-3.8-flash-tts", language="en-GB", instruction=None, scene=n)
+        build_synth_argv(plan, project, voice="Leda", model="gemini-3.8-flash-tts", language="en-GB", instruction=None, scene=n)
         for n in (2, 5)
     ]
-    assert [run[-3] for run in runs] == ["--scene=2", "--scene=5"] and {run[1] for run in runs} == {"/x/plan-1.json"}
+    assert [run[-3] for run in runs] == ["--scene=2", "--scene=5"] and {run[1] for run in runs} == {str(plan)}
 
 
 def test_no_scene_left_means_no_run():

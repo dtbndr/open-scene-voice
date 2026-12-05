@@ -1,7 +1,9 @@
 import os
 import stat
+import sys
 from pathlib import Path
 
+from ._win_open import win_open_readonly
 from .is_key_file import is_key_file
 from .workspace_error import FileTooLargeError
 
@@ -12,9 +14,12 @@ def read_regular_bytes(path: Path, cap: int, key_file: Path | None = None) -> by
     Opens without following a symlink and without blocking on a FIFO, checks the open descriptor, and reads at most
     `cap + 1` bytes: more than `cap` raises `FileTooLargeError`.
     """
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
     try:
-        fd = os.open(path, flags)
+        if sys.platform == "win32":
+            fd = win_open_readonly(path)
+        else:
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+            fd = os.open(path, flags)
     except OSError:
         return None
     try:

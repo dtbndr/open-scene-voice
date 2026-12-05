@@ -174,7 +174,8 @@ def test_the_child_runs_in_the_launch_dir_as_a_group_leader_with_no_stdin_and_a_
     recording = stub.recording()
     assert recording["cwd"] == str((tmp_path / "launch").resolve())
     assert recording["stdin"] == b""
-    assert recording["pgid"] == recording["pid"] != os.getpgrp()
+    if sys.platform != "win32":
+        assert recording["pgid"] == recording["pid"] != os.getpgrp()
     assert all(recording["env"][name] is None for name in KEY_NAMES)
     assert recording["env"]["SCENEVOICE_KEYS_FILE"] == str(tmp_path / "rel" / "keys.env")
     assert recording["argv"] == ["synth", "1"]

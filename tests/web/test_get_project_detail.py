@@ -291,9 +291,22 @@ def test_names_outside_the_fixed_list_are_never_read(detail, project, monkeypatc
     (project / ".write-beats-0a1b.tmp").write_text("garbage")
     (project / "notes.txt").write_text("garbage")
     seen = []
-    target = sys.modules["scenevoice.web.read_regular_bytes"].os  # the one `os` every no-follow open goes through
-    real = target.open
-    monkeypatch.setattr(target, "open", lambda path, *a, **k: seen.append(os.path.basename(path)) or real(path, *a, **k))
+    if sys.platform == "win32":
+        win_open_mod = sys.modules["scenevoice.web._win_open"]
+        real_win_open = win_open_mod.win_open_readonly
+
+        def spy_win_open(path):
+            seen.append(os.path.basename(path))
+            return real_win_open(path)
+
+        monkeypatch.setattr(win_open_mod, "win_open_readonly", spy_win_open)
+        for mod_name in ("scenevoice.web.open_regular_file", "scenevoice.web.read_regular_bytes"):
+            if mod_name in sys.modules:
+                monkeypatch.setattr(sys.modules[mod_name], "win_open_readonly", spy_win_open)
+    else:
+        target = sys.modules["scenevoice.web.read_regular_bytes"].os  # the one `os` every no-follow open goes through
+        real = target.open
+        monkeypatch.setattr(target, "open", lambda path, *a, **k: seen.append(os.path.basename(path)) or real(path, *a, **k))
     detail()
     seen = [name for name in seen if not name.startswith("plan-")]  # the server's own temp file for the plan
     assert seen and set(seen) <= {"script.md", "synth_record.json", "line_timings.json", "beats.json", "001.wav", "002.wav"}

@@ -5,6 +5,7 @@ serialize_plan. Here: the command calls them and renders OK / FAIL on the right 
 """
 
 import os
+import sys
 
 import pytest
 from paths_helper import REPO_ROOT as ROOT
@@ -90,7 +91,8 @@ def test_plan_directory_renders_cannot_read(tmp_path, capsysbinary, monkeypatch)
     _assert_cannot_read(tmp_path, "not a regular file", capsysbinary, monkeypatch)
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="chmod 000 does not block root reads")
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX chmod 000 does not block reads on Windows")
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="chmod 000 does not block root reads")
 def test_plan_unreadable_file_renders_cannot_read(tmp_path, capsysbinary, monkeypatch):
     script = tmp_path / "locked.md"
     script.write_bytes(b"data")

@@ -88,6 +88,7 @@ def test_symlink_missing_and_directory_return_none(tmp_path):
     assert read_regular_bytes(tmp_path / "d", 10) is None
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="os.mkfifo is POSIX-only")
 def test_fifo_never_blocks_and_returns_none(tmp_path):
     os.mkfifo(tmp_path / "pipe")
     result: list[object] = []
@@ -123,15 +124,16 @@ def test_symlink_directory_fifo_and_missing_are_refused(tmp_path):
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     (elsewhere / "01.wav").write_bytes(b"x")
-    (tmp_path / "audio").symlink_to(elsewhere)
+    (tmp_path / "audio").symlink_to(elsewhere, target_is_directory=True)
     (tmp_path / "real.md").write_text("x")
     (tmp_path / "script.md").symlink_to(tmp_path / "real.md")
     (tmp_path / "adir").mkdir()
-    os.mkfifo(tmp_path / "pipe")
     assert regular_file(tmp_path, "audio", "01.wav") is None
     assert regular_file(tmp_path, "script.md") is None
     assert regular_file(tmp_path, "adir") is None
-    assert regular_file(tmp_path, "pipe") is None
+    if sys.platform != "win32":
+        os.mkfifo(tmp_path / "pipe")
+        assert regular_file(tmp_path, "pipe") is None
     assert regular_file(tmp_path, "absent") is None
 
 
@@ -220,9 +222,10 @@ def test_a_symlink_a_missing_file_and_a_directory_are_refused(tmp_path, closed):
     assert open_regular_file(tmp_path / "absent", 10, None) is None
     assert closed == []  # the symlink and the missing file never opened
     assert open_regular_file(tmp_path / "d", 10, None) is None
-    assert len(closed) == 1  # the directory opened, then was closed
+    assert len(closed) == (0 if sys.platform == "win32" else 1)  # POSIX opens then closes; Windows fails open on dir
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="os.mkfifo is POSIX-only")
 def test_a_fifo_never_blocks_and_is_refused_with_the_descriptor_closed(tmp_path, closed):
     os.mkfifo(tmp_path / "pipe")
     result: list[object] = []

@@ -4,7 +4,11 @@ from types import FrameType
 
 
 def _stop_signals() -> list[signal.Signals]:
-    return [signal.SIGINT, signal.SIGTERM, *([signal.SIGHUP] if hasattr(signal, "SIGHUP") else [])]
+    sigs: list[signal.Signals] = [signal.SIGINT, signal.SIGTERM]
+    for name in ("SIGHUP", "SIGBREAK"):
+        if hasattr(signal, name):
+            sigs.append(getattr(signal, name))
+    return sigs
 
 
 class StopSignals:

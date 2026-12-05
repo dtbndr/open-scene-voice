@@ -17,9 +17,10 @@ def test_posix_default_is_under_home_config() -> None:
 
 
 def test_absolute_xdg_config_home_is_honoured() -> None:
-    environ = {"XDG_CONFIG_HOME": "/xdg"}
+    xdg = os.path.abspath("/xdg")
+    environ = {"XDG_CONFIG_HOME": xdg}
     assert key_file_path(environ, os_name="posix", home=HOME) == (
-        Path("/xdg") / "scenevoice" / "keys.env"
+        Path(xdg) / "scenevoice" / "keys.env"
     )
 
 

@@ -1,7 +1,9 @@
 """`scenevoice tools` through `main`. PATH is always a tmp folder: no real tool is detected or run."""
 
 import json
+import os
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -79,7 +81,7 @@ def test_p1_whisper_is_available_only_after_a_run_that_wrote_readable_json(
     for name, value in fake_whisper_tools(tmp_path, written).items():
         monkeypatch.setenv(name, value)
     record = tmp_path / "record.json"
-    whisper = Path(tmp_path / "user-bin" / "whisper-cli")
+    whisper = Path(tmp_path / "user-bin" / ("whisper-cli.cmd" if sys.platform == "win32" else "whisper-cli"))
     whisper.write_text(
         whisper.read_text(encoding="utf-8")
         + f"\nimport json\nopen({str(record)!r}, 'w').write(json.dumps({{'cwd': os.getcwd(), 'mode': os.stat('.').st_mode}}))\n",
@@ -87,9 +89,10 @@ def test_p1_whisper_is_available_only_after_a_run_that_wrote_readable_json(
     )
     assert main(["tools", "check"]) == 0
     tool = whisper_report(capsys)
-    assert tool["available"] is available and tool["path"] == str(whisper)
+    assert tool["available"] is available and os.path.normcase(tool["path"]) == os.path.normcase(str(whisper))
     seen = json.loads(record.read_text())
-    assert stat.S_IMODE(seen["mode"]) == 0o700
+    if sys.platform != "win32":
+        assert stat.S_IMODE(seen["mode"]) == 0o700
     assert not Path(seen["cwd"]).exists()
 
 

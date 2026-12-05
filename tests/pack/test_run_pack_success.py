@@ -35,7 +35,7 @@ def test_two_scene_run_from_plan_path_writes_only_the_manifest(tmp_path, capsys)
     code, text = run_text(write_plan(tmp_path, TWO_TOO), out)
     assert code == 0
     assert (out / MANIFEST).read_bytes() == EXPECTED
-    assert text == MISSING_NOTE + f"scenevoice pack: OK 2 scenes written to {out}/{MANIFEST}\n"
+    assert text == MISSING_NOTE + f"scenevoice pack: OK 2 scenes written to {out / MANIFEST}\n"
     assert sorted(p.name for p in out.iterdir()) == ["audio", MANIFEST]
     assert sorted(p.name for p in (out / "audio").iterdir()) == ["001.wav", "002.wav"]
     assert capsys.readouterr().out == ""
@@ -88,7 +88,7 @@ def _invalid_wav(tmp_path, out):
     [
         (_bad_plan, None),
         (_missing_dir, "nope"),
-        (_missing_audio_dir, "/audio"),
+        (_missing_audio_dir, f"{os.sep}audio"),
         (_missing_wav, "audio/002.wav"),
         (_invalid_wav, "audio/001.wav"),
     ],

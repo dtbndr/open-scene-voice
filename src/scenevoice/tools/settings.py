@@ -42,7 +42,7 @@ def setting_problem(name: str, value: str) -> str | None:
     """Why `value` cannot be used for `name`, else None. The one check for both sources."""
     if not value.strip() or not value.isprintable():
         return f"{name} must be a non-blank line of text"
-    if os.path.isabs(value):
+    if Path(value).is_absolute():
         return None
     if name != QWEN_MODEL:
         return f"{name} must be an absolute path"

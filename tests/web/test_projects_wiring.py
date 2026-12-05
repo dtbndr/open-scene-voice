@@ -2,6 +2,7 @@ import io
 import json
 import os
 import socket
+import sys
 import threading
 import zipfile
 from contextlib import contextmanager
@@ -66,7 +67,7 @@ def test_a_workspace_symlinked_onto_the_key_file_folder_answers_a_400_bad_reques
     key_file = keys / "keys.env"
     key_file.write_text("x")
     workspace = tmp_path / "ws"
-    workspace.symlink_to(keys)
+    workspace.symlink_to(keys, target_is_directory=True)
     with running(stub_cli(stdout=STATUS_STDOUT), tmp_path, workspace, key_file) as server:
         for method, body in (("GET", None), ("POST", {"name": "x"})):
             answer = parse_response(server.send(method, "/api/projects", body))
@@ -169,7 +170,9 @@ def test_reveal_through_the_server_needs_the_cookie_posts_only_and_launches_the_
         launched.append(list(argv))
         return 0
 
-    with running(stub_cli(stdout=STATUS_STDOUT), tmp_path, workspace, launch=record, platform="darwin") as server:
+    platform = "win32" if sys.platform == "win32" else "darwin"
+    program = "explorer" if sys.platform == "win32" else "open"
+    with running(stub_cli(stdout=STATUS_STDOUT), tmp_path, workspace, launch=record, platform=platform) as server:
         server.send("POST", "/api/projects", {"name": "My Video"})
         assert parse_response(server.send("POST", "/api/projects/my-video/reveal", {}, cookie=False)).json()["error"]["kind"] == "stale_link"
         assert launched == []
@@ -178,6 +181,6 @@ def test_reveal_through_the_server_needs_the_cookie_posts_only_and_launches_the_
         assert launched == []
         response = parse_response(server.send("POST", "/api/projects/my-video/reveal", {}))
         assert (response.status, response.json()) == (200, {"ok": True})
-        assert launched == [["open", str((workspace / "my-video").resolve())]]
+        assert launched == [[program, str((workspace / "my-video").resolve())]]
         assert parse_response(server.send("POST", "/api/projects/nope/reveal", {})).status == 404
         assert len(launched) == 1

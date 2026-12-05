@@ -13,8 +13,8 @@ Job-runner keys (all optional, all happen before the `start` event so `start` me
 install a SIGINT handler; `"exit"` exits with `sigint_exit_code`, default 0), `sigint_marker` (a path appended to by the
 handler), `spawn_grandchild` (a path that receives the pid of a same-group, SIGINT-ignoring sleeper that inherits the pipes),
 `write_files` (path to text, written before `start`), `write_out_hex` (raw bytes written before `start` to the path that follows `--out` in argv, exclusively created like the CLI does), `stderr_delay` (seconds slept after each stderr line, flushed one by one),
-`flood_stdout` and `flood_stderr` (byte counts written concurrently by two threads). Every call also appends to `calls.jsonl` and writes `start` and `end`
-lines to `events.jsonl` (monotonic nanoseconds), so tests can order overlapping calls.
+`flood_stdout` and `flood_stderr` (byte counts written concurrently by two threads). Every call also writes a JSON file to `calls/` and writes `start` and `end`
+files to `events/` (monotonic nanoseconds), so tests can order overlapping calls.
 """
 
 import base64
@@ -34,12 +34,18 @@ if len(sys.argv) > 2:
 stdin_bytes = sys.stdin.buffer.read()
 
 
-def append(name, line):
-    descriptor = os.open(str(here.with_name(name)), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-    try:
-        os.write(descriptor, (json.dumps(line) + "\n").encode("utf-8"))
-    finally:
-        os.close(descriptor)
+_seq = 0
+
+
+def write_entry(folder_name, payload, stamp=None):
+    global _seq
+    folder = here.with_name(folder_name)
+    folder.mkdir(exist_ok=True)
+    _seq += 1
+    stamp = time.monotonic_ns() if stamp is None else stamp
+    tmp = folder / f".tmp-{os.getpid()}-{_seq}"
+    tmp.write_text(json.dumps(payload), encoding="utf-8")
+    os.replace(tmp, folder / f"{stamp:020d}-{os.getpid()}-{_seq}.json")
 
 
 def read_file(index):
@@ -58,13 +64,22 @@ recording = {
     "argv": sys.argv[1:],
     "stdin_b64": base64.b64encode(stdin_bytes).decode("ascii"),
     "pid": os.getpid(),
-    "pgid": os.getpgrp(),
+    "pgid": os.getpgrp() if hasattr(os, "getpgrp") else None,
     "cwd": os.getcwd(),
     "env": {name: os.environ.get(name) for name in spec.get("record_env", [])},
     "env_values": sorted(os.environ.values()),
 }
-here.with_name("recording.json").write_text(json.dumps(recording), encoding="utf-8")
-append("calls.jsonl", recording)
+rec_tmp = here.with_name(f".recording-{os.getpid()}.tmp")
+rec_tmp.write_text(json.dumps(recording), encoding="utf-8")
+for _ in range(50):
+    try:
+        os.replace(rec_tmp, here.with_name("recording.json"))
+        break
+    except PermissionError:
+        time.sleep(0.01)
+else:
+    rec_tmp.unlink(missing_ok=True)
+write_entry("calls", recording)
 if "sigint" in spec:
 
     def on_sigint(signum, frame):
@@ -75,6 +90,8 @@ if "sigint" in spec:
             os._exit(spec.get("sigint_exit_code", 0))
 
     signal.signal(signal.SIGINT, on_sigint)
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, on_sigint)
 if "spawn_grandchild" in spec:
     sleeper = (
         "import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); time.sleep(120)"
@@ -87,13 +104,15 @@ if "write_out_hex" in spec and "--out" in sys.argv:
     out_path = sys.argv[sys.argv.index("--out") + 1]
     with open(out_path, "xb") as out_file:
         out_file.write(bytes.fromhex(spec["write_out_hex"]))
-append("events.jsonl", {"event": "start", "argv": sys.argv[1:], "t": time.monotonic_ns()})
+start_stamp = time.monotonic_ns()
+write_entry("events", {"event": "start", "argv": sys.argv[1:], "t": start_stamp}, stamp=start_stamp)
 time.sleep(spec.get("sleep", 0))
 release = spec.get("wait_for_file")
 deadline = time.monotonic() + 20
 while release and not Path(release).exists() and time.monotonic() < deadline:
     time.sleep(0.01)
-append("events.jsonl", {"event": "end", "argv": sys.argv[1:], "t": time.monotonic_ns()})
+end_stamp = time.monotonic_ns()
+write_entry("events", {"event": "end", "argv": sys.argv[1:], "t": end_stamp}, stamp=end_stamp)
 if "stdout_hex" in spec:
     sys.stdout.buffer.write(bytes.fromhex(spec["stdout_hex"]))
 else:
@@ -102,8 +121,9 @@ sys.stdout.buffer.flush()
 if "stderr_hex" in spec:
     sys.stderr.buffer.write(bytes.fromhex(spec["stderr_hex"]))
 else:
+    escaped_path = json.dumps(sys.argv[-1])[1:-1]
     for line in spec.get("stderr_lines", []):
-        sys.stderr.buffer.write((line.replace("{path}", sys.argv[-1]) + "\n").encode("utf-8"))
+        sys.stderr.buffer.write((line.replace("{path}", escaped_path) + "\n").encode("utf-8"))
         if "stderr_delay" in spec:
             sys.stderr.buffer.flush()
             time.sleep(spec["stderr_delay"])

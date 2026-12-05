@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -56,5 +57,7 @@ def test_an_aligner_outside_the_allowed_set_is_a_bad_request():
 def test_the_align_job_run_carries_the_chosen_aligner_before_the_plan_and_folder():
     # rule: the named aligner (and only an allowed one) reaches argv
     request = JobRequest("align", aligner="local")
-    (argv,) = job_runs(request, Path("/tmp/p.json"), Path("/ws/v"), (), None)  # type: ignore[arg-type]
-    assert argv == ["align", "--progress", "json", "--aligner", "local", "/tmp/p.json", "/ws/v"]
+    plan = Path(os.path.abspath("/tmp/p.json"))
+    folder = Path(os.path.abspath("/ws/v"))
+    (argv,) = job_runs(request, plan, folder, (), None)  # type: ignore[arg-type]
+    assert argv == ["align", "--progress", "json", "--aligner", "local", str(plan), str(folder)]

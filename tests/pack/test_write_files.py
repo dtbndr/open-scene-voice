@@ -23,6 +23,7 @@ def test_success_writes_both_files_only(tmp_path):
     assert (tmp_path / "resolve_timeline.otio").read_bytes() == TIMELINE
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX umask/st_mode bits are not enforced on Windows")
 def test_modes_are_umask_derived(tmp_path):
     old = os.umask(0o027)
     try:
@@ -146,6 +147,7 @@ def test_manifest_success_writes_exact_bytes_and_nothing_else(tmp_path):
     assert (tmp_path / "scene_manifest.csv").read_bytes() == DATA
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX umask/st_mode bits are not enforced on Windows")
 def test_manifest_mode_is_umask_derived_not_0600(tmp_path):
     old = os.umask(0o027)
     try:
@@ -205,6 +207,7 @@ def test_temp_file_writes_bytes_to_temp_name_not_csv_or_otio(tmp_path):
     assert open(path, "rb").read() == b"abc\n"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX umask/st_mode bits are not enforced on Windows")
 def test_temp_file_mode_is_umask_derived_not_0600(tmp_path):
     old = os.umask(0o027)
     try:

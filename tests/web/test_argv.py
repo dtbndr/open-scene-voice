@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -20,49 +21,49 @@ from scenevoice.web.pack_output_names import pack_output_names
 from scenevoice.web.record_item import RecordItem
 from scenevoice.web.restart_names import RESTART_FIXED, restart_names
 
-PLAN = Path("/tmp/launch/plan-x.json")
-DIR = Path("/ws/my-video")
+PLAN = Path(os.path.abspath("/tmp/launch/plan-x.json"))
+DIR = Path(os.path.abspath("/ws/my-video"))
 
 
 def test_the_whole_argument_list_is_align_progress_json_then_the_plan_file_and_the_project_folder():
-    assert build_align_argv(PLAN, DIR) == ["align", "--progress", "json", "/tmp/launch/plan-x.json", "/ws/my-video"]
+    assert build_align_argv(PLAN, DIR) == ["align", "--progress", "json", str(PLAN), str(DIR)]
 
 
 def test_relative_paths_are_made_absolute_and_the_plan_is_the_counted_file_not_the_script():
     result = build_align_argv(Path("plan.json"), Path("here"))
-    assert result[3].startswith("/") and result[3].endswith("/plan.json") and result[4].startswith("/")
+    assert Path(result[3]).is_absolute() and Path(result[3]).name == "plan.json" and Path(result[4]).is_absolute()
 
 
-SCRIPT = Path("/tmp/launch/script-x.md")
-CANDIDATE = Path("/ws/my-video/.write-beats-ab12.tmp")
+SCRIPT = Path(os.path.abspath("/tmp/launch/script-x.md"))
+CANDIDATE = Path(os.path.abspath("/ws/my-video/.write-beats-ab12.tmp"))
 
 
 def test_the_whole_argument_list_is_beats_the_script_copy_out_the_candidate_model_in_the_equals_form_then_progress_json():
     assert build_beats_argv(SCRIPT, CANDIDATE, "openai/gpt-x") == [
-        "beats", "/tmp/launch/script-x.md", "--out", "/ws/my-video/.write-beats-ab12.tmp", "--model=openai/gpt-x", "--progress", "json",
+        "beats", str(SCRIPT), "--out", str(CANDIDATE), "--model=openai/gpt-x", "--progress", "json",
     ]
 
 
 def test_relative_paths_are_made_absolute_and_a_model_that_starts_with_a_dash_stays_a_value():
     result = build_beats_argv(Path("s.md"), Path("c.tmp"), "-x")
-    assert result[1].startswith("/") and result[3].startswith("/") and result[4] == "--model=-x"
+    assert Path(result[1]).is_absolute() and Path(result[3]).is_absolute() and result[4] == "--model=-x"
 
 
-PLAN_build_pack_argv = Path("/tmp/launch/plan-x.json")
-DIR_build_pack_argv = Path("/ws/my-video")
+PLAN_build_pack_argv = Path(os.path.abspath("/tmp/launch/plan-x.json"))
+DIR_build_pack_argv = Path(os.path.abspath("/ws/my-video"))
 
 
 def test_the_whole_argument_list_is_pack_for_resolve_with_json_progress_then_the_plan_file_and_the_folder():
-    assert build_pack_argv(PLAN_build_pack_argv, DIR_build_pack_argv) == ["pack", "--editor", "resolve", "--progress", "json", "/tmp/launch/plan-x.json", "/ws/my-video"]
+    assert build_pack_argv(PLAN_build_pack_argv, DIR_build_pack_argv) == ["pack", "--editor", "resolve", "--progress", "json", str(PLAN_build_pack_argv), str(DIR_build_pack_argv)]
 
 
 def test_relative_paths_are_made_absolute():
     result = build_pack_argv(Path("plan.json"), Path("here"))
-    assert result[5].startswith("/") and result[6].startswith("/")
+    assert Path(result[5]).is_absolute() and Path(result[6]).is_absolute()
 
 
-PLAN_build_synth_argv = Path("/tmp/launch/plan-x.json")
-DIR_build_synth_argv = Path("/ws/my-video")
+PLAN_build_synth_argv = Path(os.path.abspath("/tmp/launch/plan-x.json"))
+DIR_build_synth_argv = Path(os.path.abspath("/ws/my-video"))
 
 
 def argv(**changes):
@@ -72,7 +73,7 @@ def argv(**changes):
 
 def test_the_whole_argument_list_in_order_with_absolute_paths_and_the_equals_form():
     assert argv(language="en-GB", instruction="Calm", scene=3) == [
-        "synth", "/tmp/launch/plan-x.json", "--out", "/ws/my-video", "--voice=Leda", "--model=gem",
+        "synth", str(PLAN_build_synth_argv), "--out", str(DIR_build_synth_argv), "--voice=Leda", "--model=gem",
         "--language=en-GB", "--instruction=Calm", "--scene=3", "--progress", "json",
     ]
 
@@ -90,7 +91,7 @@ def test_a_value_that_starts_with_a_dash_or_holds_spaces_and_quotes_stays_one_va
 
 def test_a_relative_directory_is_made_absolute():
     relative = build_synth_argv(Path("plan.json"), Path("here"), voice="V", model="m", language=None, instruction=None, scene=None)
-    assert relative[1].startswith("/") and relative[3].startswith("/")
+    assert Path(relative[1]).is_absolute() and Path(relative[3]).is_absolute()
 
 
 def test_default_prefix_is_isolated_utf8_module_run():
@@ -103,9 +104,22 @@ def test_darwin_opens_the_directory_with_open_and_linux_with_xdg_open():
     assert reveal_argv("linux2", "/ws/my-video") == ["xdg-open", "/ws/my-video"]
 
 
-@pytest.mark.parametrize("platform", ["win32", "cygwin", "freebsd14", "", "Darwin"])
+def test_p1_win32_opens_absolute_windows_directory_with_explorer():
+    # P1: Windows Explorer reveal validates PureWindowsPath.is_absolute() and returns ["explorer", directory].
+    assert reveal_argv("win32", r"C:\Users\you\SceneVoice\my-video") == [
+        "explorer",
+        r"C:\Users\you\SceneVoice\my-video",
+    ]
+    for bad in (r"\foo", "ws\\my-video", "", "-a", "./x"):
+        with pytest.raises(ValueError):
+            reveal_argv("win32", bad)
+
+
+@pytest.mark.parametrize("platform", ["freebsd", "cygwin", "freebsd14", "", "Darwin"])
 def test_any_other_platform_has_no_argv(platform):
+    # P1: unsupported platforms return None before platform-specific path checks (POSIX or Windows path).
     assert reveal_argv(platform, "/ws/my-video") is None
+    assert reveal_argv(platform, r"C:\Users\you\SceneVoice\my-video") is None
 
 
 @pytest.mark.parametrize("directory", ["ws/my-video", "", "-a", "./x"])

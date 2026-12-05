@@ -29,4 +29,4 @@ def bystanders(directory: Path) -> dict[str, bytes]:
 
 def snapshot(directory: Path) -> dict[str, bytes]:
     """Every regular file under `directory` (relative name to bytes), for before and after comparisons."""
-    return {str(p.relative_to(directory)): p.read_bytes() for p in sorted(directory.rglob("*")) if p.is_file() and not p.is_symlink()}
+    return {p.relative_to(directory).as_posix(): p.read_bytes() for p in sorted(directory.rglob("*")) if p.is_file() and not p.is_symlink()}

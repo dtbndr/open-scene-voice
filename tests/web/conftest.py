@@ -70,17 +70,19 @@ class StubCli:
 
     def calls(self) -> list[dict[str, Any]]:
         """Every recorded call in order (recording() keeps only the last)."""
-        path = self.recording_path.parent / "calls.jsonl"
-        calls = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+        folder = self.recording_path.parent / "calls"
+        if not folder.exists():
+            return []
+        calls = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(folder.glob("*.json"))]
         for call in calls:
             call["stdin"] = base64.b64decode(call.pop("stdin_b64"))
         return calls
 
     def events(self) -> list[dict[str, Any]]:
-        path = self.recording_path.parent / "events.jsonl"
-        if not path.exists():
+        folder = self.recording_path.parent / "events"
+        if not folder.exists():
             return []
-        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(folder.glob("*.json"))]
 
 
 @pytest.fixture
@@ -132,6 +134,8 @@ def fake_listing(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, list[str]], 
 @pytest.fixture
 def killpgs(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
     """Record every `os.killpg` made through the runner's child handle; the real call still happens."""
+    if sys.platform == "win32":
+        pytest.skip("os.killpg is POSIX-only")
     module = sys.modules["scenevoice.web.running_child"]
     calls: list[tuple[int, int]] = []
     real = module.os.killpg

@@ -164,7 +164,9 @@ def test_plan_runs_once_and_the_child_gets_exactly_the_counted_bytes_in_a_privat
     assert wait_final(bed.runner).state == "done"
     assert len(real.calls) == 1
     seen = bed.stub.recording()["files"][0]
-    assert seen["mode"] == 0o600 and not os.path.exists(seen["path"])
+    if sys.platform != "win32":
+        assert seen["mode"] == 0o600
+    assert not os.path.exists(seen["path"])
     assert base64.b64decode(seen["bytes_b64"]) == PLAN_JSON.encode("utf-8")
     assert "é" in PLAN_JSON and "\U0001f600" in PLAN_JSON
 

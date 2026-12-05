@@ -66,6 +66,35 @@ def test_keyless_run_reads_no_env_or_key_file_and_hands_the_factory_only_the_mod
     assert set(rec.envs[0]) == {"XDG_CONFIG_HOME", "HOME"}
 
 
+def test_p1_keyless_factory_env_forwards_canonical_windows_runtime_vars_and_no_keys(tmp_path, ready):
+    # P1 + key-leak criterion: Windows runtime essentials are matched case-insensitively and
+    # normalized to canonical uppercase keys; provider keys in any case are never forwarded.
+    rec = Recorder()
+    win_env = {
+        "Path": r"C:\Windows\System32",
+        "SystemRoot": r"C:\Windows",
+        "windir": r"C:\Windows",
+        "ComSpec": r"C:\Windows\System32\cmd.exe",
+        "pathext": ".COM;.EXE;.BAT;.CMD",
+        "UserProfile": str(tmp_path),
+        "LocalAppData": str(tmp_path / "local"),
+        "AppData": str(tmp_path / "roaming"),
+        "temp": str(tmp_path / "temp"),
+        "tmp": str(tmp_path / "tmp"),
+        "openrouter_api_key": SENTINEL,
+    }
+    code, err = kokoro_run(tmp_path, rec, env=win_env)
+    assert code == 0, err
+    seen = rec.envs[0]
+    expected_keys = {
+        "PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT",
+        "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP",
+    }
+    assert set(seen) == expected_keys
+    assert seen["APPDATA"] == str(tmp_path / "roaming")
+    assert SENTINEL not in seen.values()
+
+
 def test_record_entry_has_null_language_instruction_and_alignment(tmp_path, ready):
     # P1: the Kokoro record entry shape; the audio is the provider's WAV, one file per scene.
     rec = Recorder(provider=lambda n: AUDIO)

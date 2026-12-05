@@ -24,7 +24,8 @@ def run(
     A run longer than `timeout` seconds raises subprocess.TimeoutExpired, so a hung
     CLI fails the test instead of stalling the suite.
     """
-    script = Path(os.path.dirname(sys.executable)) / "scenevoice"
+    name = "scenevoice.exe" if sys.platform == "win32" else "scenevoice"
+    script = Path(os.path.dirname(sys.executable)) / name
     return subprocess.run(
         [str(script), *argv],
         capture_output=True,

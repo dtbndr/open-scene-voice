@@ -23,8 +23,12 @@ def swap_beats(directory: Path, candidate: Path, revision: str, redo: bool, key_
     try:
         if redo:
             os.replace(candidate, target)
-        else:
+        elif os.link in os.supports_follow_symlinks:
             os.link(candidate, target, follow_symlinks=False)
+        else:
+            if os.path.islink(candidate):
+                raise OSError("refusing to link symlink candidate")
+            os.link(candidate, target)
     except FileExistsError:
         return BEATS_EXIST
     except OSError:

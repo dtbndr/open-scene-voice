@@ -158,7 +158,7 @@ def test_env_key_in_a_failure_before_key_lookup_is_redacted(tmp_path):
     missing = tmp_path / KEY
     code, err, keys = go(plan_path, missing, Fake([]), tmp_path)
     assert (code, keys) == (1, [])
-    assert err == f"{PREFIX}FAIL {tmp_path}/[redacted]: directory does not exist\n"
+    assert err == f"{PREFIX}FAIL {tmp_path / '[redacted]'}: directory does not exist\n"
 
 
 def test_key_not_in_stderr_on_success(tmp_path):

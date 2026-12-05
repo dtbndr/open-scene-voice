@@ -12,7 +12,7 @@ from .route_table import Handler
 from .with_root import with_root
 
 NO_PROJECT = "There is no project with that name."
-UNSUPPORTED = "Open folder works on macOS and Linux only. Open the project folder yourself."
+UNSUPPORTED = "Open folder works on macOS, Linux, and Windows only. Open the project folder yourself."
 REVEAL_FAILED = "The folder could not be opened just now. Try again."
 
 

@@ -162,7 +162,7 @@ def test_missing_whisper_never_falls_back_to_openrouter_paid_call_without_confir
     plan, out, wavs = pack_dir(tmp_path, BODIES)
     write_record(out, *[kokoro_entry(n, w) for n, w in enumerate(wavs, 1)])
     environ = fake_whisper_tools(tmp_path, b"{}")
-    (tmp_path / "user-bin" / "whisper-cli").unlink()
+    (tmp_path / "user-bin" / ("whisper-cli.cmd" if sys.platform == "win32" else "whisper-cli")).unlink()
     use_environment(monkeypatch, environ)
     monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
     code = main(["align", str(plan), str(out)], transcriber_factory=poisoned_transcriber)

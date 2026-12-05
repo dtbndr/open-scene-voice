@@ -1,0 +1,85 @@
+name: Windows CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Preserve LF line endings on checkout
+        run: git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv and Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dev and test dependencies
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+
+      - name: Run offline pytest suite
+        run: .venv\Scripts\pytest.exe
+
+      - name: Build wheel and install with uv tool
+        run: |
+          uv build --wheel
+          $wheel = (Get-Item dist/scenevoice-*.whl).FullName
+          uv tool install --python 3.12 $wheel
+          uv tool dir --bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: CLI smoke test
+        run: |
+          scenevoice --help
+          scenevoice plan sample/scripts/short.md
+
+      - name: Verify real Windows launcher interpreter resolution (WS62-03)
+        run: |
+          @'
+          import os
+          import shutil
+          import subprocess
+          import sys
+          import tempfile
+          from pathlib import Path
+
+          from scenevoice.tools.kokoro import shebang_interpreter
+
+          tool_bin = Path(subprocess.check_output(["uv", "tool", "dir", "--bin"], text=True).strip())
+          uv_exe = tool_bin / "scenevoice.exe"
+          assert uv_exe.is_file(), f"missing uv launcher: {uv_exe}"
+          interp_uv = shebang_interpreter(str(uv_exe), os.environ)
+          assert interp_uv is not None, f"uv launcher returned None: {uv_exe}"
+          assert Path(interp_uv).is_file(), f"uv resolved interpreter missing: {interp_uv}"
+          assert Path(interp_uv).parent != uv_exe.parent, (
+              f"expected uv trampoline resolution, got sibling fallback: {interp_uv} beside {uv_exe}"
+          )
+          print(f"uv launcher ok: {uv_exe} -> {interp_uv}")
+
+          wheels = sorted(Path("dist").glob("scenevoice-*.whl"))
+          assert len(wheels) == 1, f"expected 1 wheel, got {wheels}"
+          with tempfile.TemporaryDirectory() as tmp:
+              tmp_path = Path(tmp)
+              venv_dir = tmp_path / "venv"
+              subprocess.run([sys.executable, "-m", "venv", str(venv_dir)], check=True)
+              venv_py = venv_dir / "Scripts" / "python.exe"
+              subprocess.run([str(venv_py), "-m", "pip", "install", "--no-deps", str(wheels[0])], check=True)
+              pip_exe = venv_dir / "Scripts" / "scenevoice.exe"
+              assert pip_exe.is_file(), f"missing pip launcher: {pip_exe}"
+              isolated_dir = tmp_path / "isolated"
+              isolated_dir.mkdir()
+              copied_exe = isolated_dir / "scenevoice.exe"
+              shutil.copy2(pip_exe, copied_exe)
+              assert not (isolated_dir / "python.exe").exists()
+              interp_pip = shebang_interpreter(str(copied_exe), os.environ)
+              assert interp_pip is not None, f"pip launcher returned None: {copied_exe}"
+              assert Path(interp_pip).is_file(), f"pip resolved interpreter missing: {interp_pip}"
+              print(f"pip launcher ok: {copied_exe} -> {interp_pip}")
+          '@ | .venv\Scripts\python.exe -

@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import sys
 import threading
 import time
 from dataclasses import replace
@@ -106,7 +107,8 @@ def test_the_child_reads_the_unsaved_text_exactly_from_a_private_file_outside_th
     check.call(check(stub), {"text": text})
     entry = stub.recording()["files"][0]
     assert base64.b64decode(entry["bytes_b64"]) == text.encode("utf-8")
-    assert entry["mode"] == 0o600
+    if sys.platform != "win32":
+        assert entry["mode"] == 0o600
     assert Path(entry["path"]).parent == launch and workspace not in Path(entry["path"]).parents
     assert (workspace / "p" / "script.md").read_bytes() == SAVED.encode()  # the saved script is not touched
     assert sorted(os.listdir(workspace / "p")) == ["script.md"]
@@ -223,7 +225,11 @@ class Recorder:
         return self.result
 
 
-def ask(project, launch, project_id="my-video", platform="darwin", body=None):
+_REVEAL_PLATFORM = "win32" if sys.platform == "win32" else "darwin"
+_REVEAL_PROGRAM = "explorer" if sys.platform == "win32" else "open"
+
+
+def ask(project, launch, project_id="my-video", platform=_REVEAL_PLATFORM, body=None):
     handler = post_reveal(lambda: project.parent, project_id, launch, platform)
     return handler(replace(make_request("POST", f"/api/projects/{project_id}/reveal"), json_body={} if body is None else body))
 
@@ -233,7 +239,10 @@ def kind(response):
     return (response.status, error["kind"], error["message"])
 
 
-@pytest.mark.parametrize(("platform", "program"), [("darwin", "open"), ("linux", "xdg-open")])
+@pytest.mark.parametrize(
+    ("platform", "program"),
+    [("win32", "explorer")] if sys.platform == "win32" else [("darwin", "open"), ("linux", "xdg-open")],
+)
 def test_success_is_a_200_ok_and_the_launcher_got_the_validated_absolute_directory(project, platform, program):
     launch = Recorder()
     response = ask(project, launch, platform=platform)
@@ -253,9 +262,9 @@ def test_a_non_zero_exit_an_oserror_and_a_timeout_result_are_a_502_with_no_path_
 def test_an_unsupported_platform_is_a_501_with_a_plain_sentence_and_the_launcher_is_not_called(project):
     # P1: unsupported-platform reveal message uses OS-neutral "Open folder" wording, ends with ".", and leaks no path.
     launch = Recorder()
-    status, error_kind, message = kind(ask(project, launch, platform="win32"))
+    status, error_kind, message = kind(ask(project, launch, platform="freebsd"))
     assert (status, error_kind) == (501, "unsupported")
-    assert "Open folder" in message and message.endswith(".") and str(project) not in message
+    assert "Open folder" in message and "Windows" in message and message.endswith(".") and str(project) not in message
     assert launch.calls == []
 
 
@@ -269,13 +278,13 @@ def test_a_missing_project_or_invalid_id_is_a_404_and_nothing_is_launched(projec
 @pytest.mark.parametrize("body", [{}, {"anything": 1}, [1, 2], "text", None])
 def test_the_body_content_is_ignored(project, body):
     launch = Recorder()
-    handler = post_reveal(lambda: project.parent, "my-video", launch, "darwin")
+    handler = post_reveal(lambda: project.parent, "my-video", launch, _REVEAL_PLATFORM)
     assert handler(replace(make_request("POST", "/api/projects/my-video/reveal"), json_body=body)).status == 200
-    assert launch.calls == [["open", str(project)]]
+    assert launch.calls == [[_REVEAL_PROGRAM, str(project)]]
 
 
 def test_a_symlinked_project_is_a_404_and_nothing_is_launched(project):
-    (project.parent / "linked").symlink_to(project)
+    (project.parent / "linked").symlink_to(project, target_is_directory=True)
     launch = Recorder()
     assert kind(ask(project, launch, "linked"))[:2] == (404, "not_found")
     assert launch.calls == []

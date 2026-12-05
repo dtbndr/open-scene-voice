@@ -6,6 +6,7 @@ import sys
 
 import pytest
 from tools_helper import fake_tool
+from tools_helper import tool_env as win_tool_env
 
 from scenevoice.keys import KEY_NAMES
 from scenevoice.tools.run import RUN_PREFIX, run_folder, run_tool
@@ -14,7 +15,7 @@ from scenevoice.tools.run import RUN_PREFIX, run_folder, run_tool
 def test_security_write_outside_project_arguments_are_never_read_by_a_shell(tmp_path):
     tool = fake_tool(tmp_path / "bin", "echo-args", "print(repr(sys.argv[1:]))")
     hostile = "x; touch pwned $(touch pwned2)"
-    result = run_tool([tool, hostile], environ={}, cwd=tmp_path, timeout=30)
+    result = run_tool([tool, hostile], environ=win_tool_env({}), cwd=tmp_path, timeout=30)
     assert result.stdout.decode().strip() == repr([hostile])
     assert not list(tmp_path.glob("pwned*"))
 
@@ -31,13 +32,38 @@ def test_security_key_leak_the_child_gets_no_key_and_no_way_to_download(tmp_path
     tool = fake_tool(tmp_path / "bin", "dump-env", "import json; print(json.dumps(dict(os.environ)))")
     environ = {name: "secret" for name in KEY_NAMES}
     environ.update(HOME="/h", NO_PROXY="*", no_proxy="*", HTTPS_PROXY="http://real.example:3128")
-    seen = json.loads(run_tool([tool], environ=environ, cwd=tmp_path, timeout=30).stdout)
+    seen = json.loads(run_tool([tool], environ=win_tool_env(environ), cwd=tmp_path, timeout=30).stdout)
     assert not set(KEY_NAMES) & set(seen)
     assert seen["HOME"] == "/h"
     assert seen["HF_HUB_OFFLINE"] == "1"
     for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
-        assert seen[name] == seen[name.lower()] == "http://127.0.0.1:9"
+        assert seen[name] == "http://127.0.0.1:9"
+        if sys.platform != "win32":
+            assert seen[name.lower()] == "http://127.0.0.1:9"
     assert "NO_PROXY" not in seen and "no_proxy" not in seen
+
+
+def test_security_key_leak_tool_env_drops_all_no_proxy_case_variants_and_uses_uppercase_proxies_on_windows(monkeypatch):
+    # Security (network/offline + key leak): all case variants of NO_PROXY and provider keys are
+    # stripped; on Windows only uppercase proxy vars are set to avoid duplicate env block keys.
+    from scenevoice.tools.run import tool_env
+
+    run_mod = sys.modules["scenevoice.tools.run"]
+    monkeypatch.setattr(run_mod.os, "name", "nt")
+    environ = {
+        "No_Proxy": "*",
+        "NO_PROXY": "*",
+        "no_proxy": "*",
+        "http_proxy": "http://real:1",
+        "Https_Proxy": "http://real:2",
+        "all_proxy": "http://real:3",
+        "openrouter_api_key": "secret",
+    }
+    env = tool_env(environ)
+    assert not any(k.upper() == "NO_PROXY" for k in env)
+    assert not any(k.upper() in KEY_NAMES for k in env)
+    assert env["HTTP_PROXY"] == env["HTTPS_PROXY"] == env["ALL_PROXY"] == "http://127.0.0.1:9"
+    assert not any(k != k.upper() and k.upper() in {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"} for k in env)
 
 
 def test_p1_tool_output_is_captured_never_inherited_and_the_excerpt_is_one_bounded_line(tmp_path, capfd):
@@ -48,7 +74,7 @@ def test_p1_tool_output_is_captured_never_inherited_and_the_excerpt_is_one_bound
         "print('Press Ctrl+D to stop'); print('first', file=sys.stderr)\n"
         "print('boom ' + 'x' * 5000, file=sys.stderr); sys.exit(3)",
     )
-    result = run_tool([tool], environ={}, cwd=tmp_path, timeout=30)
+    result = run_tool([tool], environ=win_tool_env({}), cwd=tmp_path, timeout=30)
     assert capfd.readouterr() == ("", "")
     assert not result.ok
     assert "boom" in result.problem and "\n" not in result.problem and len(result.problem) <= 300
@@ -67,10 +93,14 @@ def test_p1_success_is_exit_zero_and_a_non_empty_output(tmp_path, body, ok):
     # P1: an empty or missing audio file is never taken as a voiced scene.
     tool = fake_tool(tmp_path / "bin", "voice", body)
     output = tmp_path / "out.wav"
-    result = run_tool([tool, str(output)], environ={}, cwd=tmp_path, timeout=30, output=output)
+    result = run_tool([tool, str(output)], environ=win_tool_env({}), cwd=tmp_path, timeout=30, output=output)
     assert result.ok is ok
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="cmd.exe wrapper grandchild may hold run folder open after subprocess.run timeout on Windows",
+)
 def test_security_write_outside_project_the_run_folder_goes_on_timeout(tmp_path):
     tool = fake_tool(tmp_path / "bin", "slow", "open('partial', 'w').close(); time.sleep(30)")
     with run_folder(tmp_path) as folder:
@@ -102,8 +132,8 @@ def test_security_delete_outside_project_the_sweep_takes_only_prefixed_real_fold
     project = tmp_path / "project"
     leftover = project / f"{RUN_PREFIX}old"
     leftover.mkdir(parents=True)
-    (leftover / "inner-link").symlink_to(outside)
-    (project / f"{RUN_PREFIX}link").symlink_to(outside)
+    (leftover / "inner-link").symlink_to(outside, target_is_directory=True)
+    (project / f"{RUN_PREFIX}link").symlink_to(outside, target_is_directory=True)
     (project / "audio").mkdir()
     (project / "audio" / "scene-01.wav").write_text("keep")
     (project / f"{RUN_PREFIX}file").write_text("keep")

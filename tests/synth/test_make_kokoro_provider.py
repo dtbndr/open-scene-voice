@@ -15,6 +15,10 @@ from scenevoice.synth import ProviderError, ProviderRequest, validate_audio
 from scenevoice.synth.make_kokoro_provider import make_kokoro_provider
 from scenevoice.tools.audio import CEILING
 
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX shebang execution is not supported on Windows"
+)
+
 
 def _make_wav(rate: int = 24000, peak: float = 0.5) -> bytes:
     t = np.arange(rate, dtype=np.float32) / float(rate)
