@@ -30,7 +30,6 @@ When it finishes, close the terminal (or PowerShell) and open it again.
 
 ## Step 2: Install SceneVoice (once)
 
-<!-- UNVERIFIED: the v0.5.1 release URL on this page does not exist until version 0.5.1 is published. -->
 Paste this line and press Enter:
 
 ```
