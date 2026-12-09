@@ -1,7 +1,7 @@
 // The Local tools model: loads tool readiness + settings, saves/removes settings, triggers re-checks, and polls while checking.
 import { api } from './api/client';
 import { ApiError, FIXED_MESSAGE, NetworkError } from './api/errors';
-import type { ToolEntry, ToolSetting, ToolsView } from './api/types';
+import type { ToolEntry, ToolPlatform, ToolSetting, ToolsView } from './api/types';
 
 export const TOOL_SETTINGS_FOR: Record<string, readonly string[]> = {
   'whisper-cli': ['SCENEVOICE_WHISPER_MODEL'],
@@ -25,6 +25,11 @@ export const TOOLS_WORDS = {
   } as Record<string, string>,
   fromEnv: 'From your terminal environment',
   fromFile: 'Saved in tools file',
+  setupGuide: 'Setup guide',
+  osLabel: 'Your computer',
+  modelLabel: 'Starter model',
+  copy: 'Copy',
+  copied: 'Copied.',
   labels: {
     'whisper-cli': 'Line timing (whisper-cli)',
     piper: 'Piper voices (piper)',
@@ -51,6 +56,8 @@ export function pathLabelFor(toolName: string): string {
 export class ToolsModel {
   tools = $state.raw<ToolEntry[]>([]);
   settings = $state.raw<ToolSetting[]>([]);
+  platform = $state<ToolPlatform | null>(null);
+  version = $state('');
   inputs = $state<Record<string, string>>({});
   loaded = $state(false);
   loadError = $state<string | null>(null);
@@ -114,6 +121,8 @@ export class ToolsModel {
     const prevSettings = new Map(this.settings.map((s) => [s.name, s.value ?? '']));
     this.tools = view.tools;
     this.settings = view.settings;
+    if (view.platform) this.platform = view.platform;
+    if (view.version) this.version = view.version;
     for (const setting of view.settings) {
       const current = this.inputs[setting.name];
       const prev = prevSettings.get(setting.name) ?? '';

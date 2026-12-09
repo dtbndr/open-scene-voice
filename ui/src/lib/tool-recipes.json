@@ -1,0 +1,375 @@
+{
+  "osOptions": [
+    { "key": "macos-arm64", "label": "macOS (Apple Silicon)" },
+    { "key": "macos-x64", "label": "macOS (Intel)" },
+    { "key": "linux", "label": "Linux" },
+    { "key": "windows", "label": "Windows" }
+  ],
+  "tools": {
+    "whisper-cli": {
+      "title": "Line timing (whisper-cli)",
+      "summary": "Finds line start times on your computer with no key and no network call. Used by default for local voices and optionally for hosted voices.",
+      "setting": "SCENEVOICE_WHISPER_MODEL",
+      "note": "Only English with base.en has been measured; non-English Whisper alignment is experimental.",
+      "byOs": {
+        "macos-arm64": {
+          "steps": [
+            {
+              "text": "Install whisper-cpp with Homebrew (requires Homebrew on your Mac):",
+              "command": "brew install whisper-cpp"
+            },
+            {
+              "text": "Download the base.en model (~142 MB):",
+              "command": "mkdir -p ~/.local/share/scenevoice/models && curl -fL -o ~/.local/share/scenevoice/models/ggml-base.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin"
+            }
+          ],
+          "webSaveHint": "Paste the full path to ggml-base.en.bin (run echo \"$HOME/.local/share/scenevoice/models/ggml-base.en.bin\" to print it) into SCENEVOICE_WHISPER_MODEL above and click Save.",
+          "cliCommands": [
+            "scenevoice tools set SCENEVOICE_WHISPER_MODEL \"$HOME/.local/share/scenevoice/models/ggml-base.en.bin\"",
+            "scenevoice tools check --tool whisper-cli"
+          ]
+        },
+        "macos-x64": {
+          "steps": [
+            {
+              "text": "Install whisper-cpp with Homebrew (requires Homebrew on your Mac):",
+              "command": "brew install whisper-cpp"
+            },
+            {
+              "text": "Download the base.en model (~142 MB):",
+              "command": "mkdir -p ~/.local/share/scenevoice/models && curl -fL -o ~/.local/share/scenevoice/models/ggml-base.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin"
+            }
+          ],
+          "webSaveHint": "Paste the full path to ggml-base.en.bin (run echo \"$HOME/.local/share/scenevoice/models/ggml-base.en.bin\" to print it) into SCENEVOICE_WHISPER_MODEL above and click Save.",
+          "cliCommands": [
+            "scenevoice tools set SCENEVOICE_WHISPER_MODEL \"$HOME/.local/share/scenevoice/models/ggml-base.en.bin\"",
+            "scenevoice tools check --tool whisper-cli"
+          ]
+        },
+        "linux": {
+          "steps": [
+            {
+              "text": "Install whisper-cli from your distro package manager, or build ggml-org/whisper.cpp (cmake -B build && cmake --build build --config Release) and place whisper-cli on your PATH."
+            },
+            {
+              "text": "Download the base.en model (~142 MB):",
+              "command": "mkdir -p ~/.local/share/scenevoice/models && curl -fL -o ~/.local/share/scenevoice/models/ggml-base.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin"
+            }
+          ],
+          "webSaveHint": "Paste the full path to ggml-base.en.bin (for example /home/<you>/.local/share/scenevoice/models/ggml-base.en.bin) into SCENEVOICE_WHISPER_MODEL above and click Save.",
+          "cliCommands": [
+            "scenevoice tools set SCENEVOICE_WHISPER_MODEL \"$HOME/.local/share/scenevoice/models/ggml-base.en.bin\"",
+            "scenevoice tools check --tool whisper-cli"
+          ]
+        },
+        "windows": {
+          "steps": [
+            {
+              "text": "Download whisper-bin-x64.zip from github.com/ggml-org/whisper.cpp/releases, unzip it (for example to C:\\whisper), add that folder to your user PATH, and install the Microsoft Visual C++ Redistributable if prompted. Open a new PowerShell window after editing PATH."
+            },
+            {
+              "text": "Download the base.en model (~142 MB) in PowerShell:",
+              "command": "New-Item -ItemType Directory -Force \"$HOME\\scenevoice-models\" | Out-Null; Invoke-WebRequest -Uri \"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin\" -OutFile \"$HOME\\scenevoice-models\\ggml-base.en.bin\""
+            }
+          ],
+          "webSaveHint": "Paste the full path to ggml-base.en.bin (for example C:\\Users\\<you>\\scenevoice-models\\ggml-base.en.bin) into SCENEVOICE_WHISPER_MODEL above and click Save.",
+          "cliCommands": [
+            "scenevoice tools set SCENEVOICE_WHISPER_MODEL \"$HOME\\scenevoice-models\\ggml-base.en.bin\"",
+            "scenevoice tools check --tool whisper-cli"
+          ]
+        }
+      }
+    },
+    "piper": {
+      "title": "Piper voices (piper)",
+      "summary": "Fast, lightweight CPU-only English voices (~63 MB per voice) with no key and no hosted call.",
+      "setting": "SCENEVOICE_PIPER_VOICES_DIR",
+      "note": "Keep the Piper voices folder path short: Piper can fail on very long paths.",
+      "byOs": {
+        "macos-arm64": {
+          "steps": [
+            {
+              "text": "Install piper onto your PATH using uv:",
+              "command": "uv tool install --python 3.12 piper-tts"
+            },
+            {
+              "text": "Download a starter English voice (en_US-lessac-medium, ~63 MB):",
+              "command": "mkdir -p ~/.local/share/scenevoice/piper-voices && uvx --python 3.12 --from piper-tts python -m piper.download_voices --download-dir ~/.local/share/scenevoice/piper-voices en_US-lessac-medium"
+            }
+          ],
+          "webSaveHint": "Paste the full path to your piper-voices folder (run echo \"$HOME/.local/share/scenevoice/piper-voices\" to print it) into SCENEVOICE_PIPER_VOICES_DIR above and click Save.",
+          "cliCommands": [
+            "scenevoice tools set SCENEVOICE_PIPER_VOICES_DIR \"$HOME/.local/share/scenevoice/piper-voices\"",
+            "scenevoice tools check --tool piper"
+          ]
+        },
+        "macos-x64": {
+          "steps": [
+            {
+              "text": "Install piper onto your PATH using uv:",
+              "command": "uv tool install --python 3.12 piper-tts"
+            },
+            {
+              "text": "Download a starter English voice (en_US-lessac-medium, ~63 MB):",
+              "command": "mkdir -p ~/.local/share/scenevoice/piper-voices && uvx --python 3.12 --from piper-tts python -m piper.download_voices --download-dir ~/.local/share/scenevoice/piper-voices en_US-lessac-medium"
+            }
+          ],
+          "webSaveHint": "Paste the full path to your piper-voices folder (run echo \"$HOME/.local/share/scenevoice/piper-voices\" to print it) into SCENEVOICE_PIPER_VOICES_DIR above and click Save.",
+          "cliCommands": [
+            "scenevoice tools set SCENEVOICE_PIPER_VOICES_DIR \"$HOME/.local/share/scenevoice/piper-voices\"",
+            "scenevoice tools check --tool piper"
+          ]
+        },
+        "linux": {
+          "steps": [
+            {
+              "text": "Install piper onto your PATH using uv:",
+              "command": "uv tool install --python 3.12 piper-tts"
+            },
+            {
+              "text": "Download a starter English voice (en_US-lessac-medium, ~63 MB):",
+              "command": "mkdir -p ~/.local/share/scenevoice/piper-voices && uvx --python 3.12 --from piper-tts python -m piper.download_voices --download-dir ~/.local/share/scenevoice/piper-voices en_US-lessac-medium"
+            }
+          ],
+          "webSaveHint": "Paste the full path to your piper-voices folder (for example /home/<you>/.local/share/scenevoice/piper-voices) into SCENEVOICE_PIPER_VOICES_DIR above and click Save.",
+          "cliCommands": [
+            "scenevoice tools set SCENEVOICE_PIPER_VOICES_DIR \"$HOME/.local/share/scenevoice/piper-voices\"",
+            "scenevoice tools check --tool piper"
+          ]
+        },
+        "windows": {
+          "steps": [
+            {
+              "text": "Install piper onto your PATH using uv in PowerShell:",
+              "command": "uv tool install --python 3.12 piper-tts"
+            },
+            {
+              "text": "Download a starter English voice (en_US-lessac-medium, ~63 MB):",
+              "command": "New-Item -ItemType Directory -Force \"$HOME\\piper-voices\" | Out-Null; uvx --python 3.12 --from piper-tts python -m piper.download_voices --download-dir \"$HOME\\piper-voices\" en_US-lessac-medium"
+            }
+          ],
+          "webSaveHint": "Paste the full path to your piper-voices folder (for example C:\\Users\\<you>\\piper-voices) into SCENEVOICE_PIPER_VOICES_DIR above and click Save.",
+          "cliCommands": [
+            "scenevoice tools set SCENEVOICE_PIPER_VOICES_DIR \"$HOME\\piper-voices\"",
+            "scenevoice tools check --tool piper"
+          ]
+        }
+      }
+    },
+    "local-http": {
+      "title": "Local HTTP voices (local-http)",
+      "summary": "Connects to your own OpenAI-compatible speech server on this computer (POST /v1/audio/speech returning WAV on 127.0.0.1).",
+      "setting": "SCENEVOICE_LOCAL_HTTP_URL",
+      "note": "SceneVoice sends no saved API keys and posts script text only to your loopback URL. You verify what your server runs and whether it incurs charges; tools check verifies HTTP reachability only.",
+      "footerNote": "If your server requires a specific model name or repo ID (for example mlx_audio.server), also set SCENEVOICE_LOCAL_HTTP_MODEL (default: tts-1).",
+      "byOs": {
+        "macos-arm64": {
+          "steps": [
+            {
+              "text": "Start your own local speech server on 127.0.0.1 (for example mlx_audio.server, Kokoro-FastAPI, or Speaches)."
+            }
+          ],
+          "webSaveHint": "Paste its http://127.0.0.1:<port> address into SCENEVOICE_LOCAL_HTTP_URL above (and a model name into SCENEVOICE_LOCAL_HTTP_MODEL if your server requires one), then click Save.",
+          "cliCommands": [
+            "scenevoice tools set SCENEVOICE_LOCAL_HTTP_URL http://127.0.0.1:8000",
+            "scenevoice tools check --tool local-http"
+          ]
+        },
+        "macos-x64": {
+          "steps": [
+            {
+              "text": "Start your own local speech server on 127.0.0.1 (for example Kokoro-FastAPI or Speaches)."
+            }
+          ],
+          "webSaveHint": "Paste its http://127.0.0.1:<port> address into SCENEVOICE_LOCAL_HTTP_URL above (and a model name into SCENEVOICE_LOCAL_HTTP_MODEL if your server requires one), then click Save.",
+          "cliCommands": [
+            "scenevoice tools set SCENEVOICE_LOCAL_HTTP_URL http://127.0.0.1:8000",
+            "scenevoice tools check --tool local-http"
+          ]
+        },
+        "linux": {
+          "steps": [
+            {
+              "text": "Start your own local speech server on 127.0.0.1 (for example Kokoro-FastAPI or Speaches)."
+            }
+          ],
+          "webSaveHint": "Paste its http://127.0.0.1:<port> address into SCENEVOICE_LOCAL_HTTP_URL above (and a model name into SCENEVOICE_LOCAL_HTTP_MODEL if your server requires one), then click Save.",
+          "cliCommands": [
+            "scenevoice tools set SCENEVOICE_LOCAL_HTTP_URL http://127.0.0.1:8000",
+            "scenevoice tools check --tool local-http"
+          ]
+        },
+        "windows": {
+          "steps": [
+            {
+              "text": "Start your own local speech server on 127.0.0.1 (for example Kokoro-FastAPI or Speaches)."
+            }
+          ],
+          "webSaveHint": "Paste its http://127.0.0.1:<port> address into SCENEVOICE_LOCAL_HTTP_URL above (and a model name into SCENEVOICE_LOCAL_HTTP_MODEL if your server requires one), then click Save.",
+          "cliCommands": [
+            "scenevoice tools set SCENEVOICE_LOCAL_HTTP_URL http://127.0.0.1:8000",
+            "scenevoice tools check --tool local-http"
+          ]
+        }
+      }
+    },
+    "scenevoice-hf-tts": {
+      "title": "Hugging Face TTS (scenevoice-hf-tts)",
+      "summary": "Runs cached Hugging Face TTS models strictly offline on demand via the zero-dependency scenevoice-hf-tts companion wrapper.",
+      "setting": "SCENEVOICE_HF_TTS_MODEL",
+      "footerNote": "Already have a Python 3.10+ ML environment (mlx-audio, qwen-tts, kokoro, or transformers) or another Hugging Face TTS model? Install scenevoice_hf_tts-{version}-py3-none-any.whl into that environment, make sure scenevoice-hf-tts is on your PATH, cache your model, and set SCENEVOICE_HF_TTS_MODEL to its repo ID, Hugging Face URL, or local folder.",
+      "variants": [
+        {
+          "id": "kokoro",
+          "label": "Kokoro-82M (fast starter)",
+          "summary": "Recommended starter: fast, lightweight, English and multilingual voices.",
+          "byOs": {
+            "macos-arm64": {
+              "steps": [
+                {
+                  "text": "Install scenevoice-hf-tts with the Apple Silicon MLX runtime onto your PATH (this one install covers both Kokoro-82M and Qwen3-TTS on Apple Silicon):",
+                  "command": "uv tool install --python 3.12 --with mlx-audio --with \"misaki[en]\" --with \"en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl\" https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_hf_tts-{version}-py3-none-any.whl"
+                },
+                {
+                  "text": "Download the Kokoro-82M MLX snapshot into your local Hugging Face cache:",
+                  "command": "uvx --from huggingface_hub hf download mlx-community/Kokoro-82M-bf16"
+                }
+              ],
+              "webSaveHint": "Paste mlx-community/Kokoro-82M-bf16 into SCENEVOICE_HF_TTS_MODEL above and click Save.",
+              "cliCommands": [
+                "scenevoice tools set SCENEVOICE_HF_TTS_MODEL mlx-community/Kokoro-82M-bf16",
+                "scenevoice tools check --tool scenevoice-hf-tts"
+              ]
+            },
+            "macos-x64": {
+              "steps": [
+                {
+                  "text": "Install scenevoice-hf-tts with the PyTorch Kokoro runtime onto your PATH (install espeak-ng via Homebrew if Kokoro asks for it):",
+                  "command": "uv tool install --python 3.12 --with kokoro --with \"en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl\" https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_hf_tts-{version}-py3-none-any.whl"
+                },
+                {
+                  "text": "Download the Kokoro-82M snapshot into your local Hugging Face cache:",
+                  "command": "uvx --from huggingface_hub hf download hexgrad/Kokoro-82M"
+                }
+              ],
+              "webSaveHint": "Paste hexgrad/Kokoro-82M into SCENEVOICE_HF_TTS_MODEL above and click Save.",
+              "cliCommands": [
+                "scenevoice tools set SCENEVOICE_HF_TTS_MODEL hexgrad/Kokoro-82M",
+                "scenevoice tools check --tool scenevoice-hf-tts"
+              ]
+            },
+            "linux": {
+              "steps": [
+                {
+                  "text": "Install scenevoice-hf-tts with the PyTorch Kokoro runtime onto your PATH (install espeak-ng from your distro package manager if Kokoro asks for it):",
+                  "command": "uv tool install --python 3.12 --with kokoro --with \"en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl\" https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_hf_tts-{version}-py3-none-any.whl"
+                },
+                {
+                  "text": "Download the Kokoro-82M snapshot into your local Hugging Face cache:",
+                  "command": "uvx --from huggingface_hub hf download hexgrad/Kokoro-82M"
+                }
+              ],
+              "webSaveHint": "Paste hexgrad/Kokoro-82M into SCENEVOICE_HF_TTS_MODEL above and click Save.",
+              "cliCommands": [
+                "scenevoice tools set SCENEVOICE_HF_TTS_MODEL hexgrad/Kokoro-82M",
+                "scenevoice tools check --tool scenevoice-hf-tts"
+              ]
+            },
+            "windows": {
+              "steps": [
+                {
+                  "text": "Install scenevoice-hf-tts with the PyTorch Kokoro runtime onto your PATH in PowerShell:",
+                  "command": "uv tool install --python 3.12 --with kokoro --with \"en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl\" https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_hf_tts-{version}-py3-none-any.whl"
+                },
+                {
+                  "text": "Download the Kokoro-82M snapshot into your local Hugging Face cache:",
+                  "command": "uvx --from huggingface_hub hf download hexgrad/Kokoro-82M"
+                }
+              ],
+              "webSaveHint": "Paste hexgrad/Kokoro-82M into SCENEVOICE_HF_TTS_MODEL above and click Save.",
+              "cliCommands": [
+                "scenevoice tools set SCENEVOICE_HF_TTS_MODEL hexgrad/Kokoro-82M",
+                "scenevoice tools check --tool scenevoice-hf-tts"
+              ]
+            }
+          }
+        },
+        {
+          "id": "qwen3-tts",
+          "label": "Qwen3-TTS CustomVoice 1.7B",
+          "summary": "Expressive 9-speaker model with optional style instructions (~3.5 GB download).",
+          "byOs": {
+            "macos-arm64": {
+              "steps": [
+                {
+                  "text": "If you already installed the Kokoro-82M MLX runtime above, skip straight to step 2. Otherwise install scenevoice-hf-tts with mlx-audio onto your PATH:",
+                  "command": "uv tool install --python 3.12 --with mlx-audio https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_hf_tts-{version}-py3-none-any.whl"
+                },
+                {
+                  "text": "Download Qwen3-TTS CustomVoice 1.7B (~3.5 GB; ~16 GB RAM recommended for long scenes):",
+                  "command": "uvx --from huggingface_hub hf download mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16"
+                }
+              ],
+              "webSaveHint": "Paste mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16 into SCENEVOICE_HF_TTS_MODEL above and click Save.",
+              "cliCommands": [
+                "scenevoice tools set SCENEVOICE_HF_TTS_MODEL mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16",
+                "scenevoice tools check --tool scenevoice-hf-tts"
+              ]
+            },
+            "macos-x64": {
+              "steps": [
+                {
+                  "text": "Install scenevoice-hf-tts with the qwen-tts runtime onto your PATH (--force replaces an earlier scenevoice-hf-tts runtime):",
+                  "command": "uv tool install --force --python 3.12 --with qwen-tts https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_hf_tts-{version}-py3-none-any.whl"
+                },
+                {
+                  "text": "Download Qwen3-TTS CustomVoice 1.7B (heavy on CPU; a GPU is strongly recommended):",
+                  "command": "uvx --from huggingface_hub hf download Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+                }
+              ],
+              "webSaveHint": "Paste Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice into SCENEVOICE_HF_TTS_MODEL above and click Save.",
+              "cliCommands": [
+                "scenevoice tools set SCENEVOICE_HF_TTS_MODEL Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+                "scenevoice tools check --tool scenevoice-hf-tts"
+              ]
+            },
+            "linux": {
+              "steps": [
+                {
+                  "text": "Install scenevoice-hf-tts with the qwen-tts runtime onto your PATH (--force replaces an earlier scenevoice-hf-tts runtime):",
+                  "command": "uv tool install --force --python 3.12 --with qwen-tts https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_hf_tts-{version}-py3-none-any.whl"
+                },
+                {
+                  "text": "Download Qwen3-TTS CustomVoice 1.7B (heavy on CPU; a GPU is strongly recommended):",
+                  "command": "uvx --from huggingface_hub hf download Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+                }
+              ],
+              "webSaveHint": "Paste Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice into SCENEVOICE_HF_TTS_MODEL above and click Save.",
+              "cliCommands": [
+                "scenevoice tools set SCENEVOICE_HF_TTS_MODEL Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+                "scenevoice tools check --tool scenevoice-hf-tts"
+              ]
+            },
+            "windows": {
+              "steps": [
+                {
+                  "text": "Install scenevoice-hf-tts with the qwen-tts runtime onto your PATH in PowerShell (--force replaces an earlier scenevoice-hf-tts runtime):",
+                  "command": "uv tool install --force --python 3.12 --with qwen-tts https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_hf_tts-{version}-py3-none-any.whl"
+                },
+                {
+                  "text": "Download Qwen3-TTS CustomVoice 1.7B (heavy on CPU; a GPU is strongly recommended):",
+                  "command": "uvx --from huggingface_hub hf download Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+                }
+              ],
+              "webSaveHint": "Paste Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice into SCENEVOICE_HF_TTS_MODEL above and click Save.",
+              "cliCommands": [
+                "scenevoice tools set SCENEVOICE_HF_TTS_MODEL Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+                "scenevoice tools check --tool scenevoice-hf-tts"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

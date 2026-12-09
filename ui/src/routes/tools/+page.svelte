@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
   import PageHeader from '$lib/components/PageHeader.svelte';
+  import ToolSetupGuide from '$lib/components/ToolSetupGuide.svelte';
   import { FOCUS_RING, PANEL } from '$lib/shell/surfaces';
   import { TOOLS_WORDS, ToolsModel, pathLabelFor } from '$lib/tools.svelte';
 
@@ -106,6 +107,8 @@
             {/if}
           </div>
         {/each}
+
+        <ToolSetupGuide toolName={tool.name} platform={model.platform} version={model.version} />
       </section>
     {/each}
   </div>

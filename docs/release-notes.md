@@ -2,6 +2,12 @@
 
 Changes that users of the `scenevoice` command will notice. Backward compatibility is not kept between releases; anything that changes how you run a command is listed here.
 
+## 0.5.1 (2026-12-09)
+
+### New
+
+- Added an OS-aware **Setup guide** disclosure inside each card on the web **Local tools** screen (detecting macOS Apple Silicon, macOS Intel, Linux, and Windows, with copyable `uv` / `uvx` starter recipes for `whisper-cli`, `piper`, `local-http`, and `scenevoice-hf-tts` with Kokoro-82M and Qwen3-TTS CustomVoice) and the matching [local tools setup guide](local-tools.md) for CLI users. SceneVoice remains strictly BYOLI and installs or downloads nothing itself.
+
 ## 0.5.0 (2026-12-08)
 
 ### New

@@ -11,11 +11,12 @@ uv pip install -r requirements.txt  # once; the .venv is a uv venv with no pip (
 
 In a non-interactive shell (no mise activation) run Python as `.venv/bin/python ...`.
 
-Lint and typecheck (both must stay clean; mypy covers `src/` and `packages/`):
+Lint and typecheck (both must stay clean; mypy covers `src/` and `packages/scenevoice-hf-tts/src`):
 
 ```bash
 .venv/bin/ruff check src tests packages
 .venv/bin/mypy
+.venv/bin/mypy --python-version 3.10 packages/scenevoice-hf-tts/src
 ```
 
 ## Operating rules
@@ -33,7 +34,6 @@ Lint and typecheck (both must stay clean; mypy covers `src/` and `packages/`):
 ## Contract lifecycle
 
 - Maintainers review the product boundary and the user experience, not CLI contracts; tests are the authority for CLI behaviour.
-- Each `docs/specs/` file is non-authoritative. Delete a spec when a change next touches the behaviour it describes; the reviewer checks every rule is pinned by a test or dropped on purpose.
 - Contract changes ship in the same change and commit as the code, not in docs-only changes.
 - Provider facts (response and error bodies) become recorded fixtures with an observed date. Rationale lives in test names, docstrings and comments.
 - Maintainer sign-off is needed only for `SPEC.md`, the user-facing flow and screens, quota and cost behaviour, and security posture.

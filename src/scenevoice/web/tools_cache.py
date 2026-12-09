@@ -1,7 +1,11 @@
 """Background cached tool checks for the local web server (WS60 slice G)."""
 
+import importlib.metadata
 import json
+import platform
+import sys
 import threading
+import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,6 +56,46 @@ SETTING_TOOLS: dict[str, str] = {
 
 _CHECK_TIMED_OUT = "`{name}` check timed out"
 _CHECK_FAILED = "SceneVoice could not check this tool."
+_FALLBACK_VERSION = "0.5.1"
+
+
+def detect_platform(
+    platform_system: str | None = None,
+    platform_machine: str | None = None,
+) -> dict[str, str]:
+    """Return normalized OS and CPU architecture for the local machine (`os`, `arch`)."""
+    system = (sys.platform if platform_system is None else platform_system).lower()
+    machine = (platform.machine() if platform_machine is None else platform_machine).lower()
+    if system.startswith("darwin"):
+        os_name = "macos"
+    elif system.startswith("win"):
+        os_name = "windows"
+    else:
+        os_name = "linux"
+    if machine in ("arm64", "aarch64"):
+        arch_name = "arm64"
+    elif machine in ("x86_64", "amd64"):
+        arch_name = "x64"
+    else:
+        arch_name = "other"
+    return {"os": os_name, "arch": arch_name}
+
+
+def app_version() -> str:
+    """Return the installed SceneVoice version string (or pyproject.toml fallback)."""
+    try:
+        return importlib.metadata.version("scenevoice")
+    except importlib.metadata.PackageNotFoundError:
+        pyproject = Path(__file__).resolve().parents[3] / "pyproject.toml"
+        if pyproject.is_file():
+            try:
+                data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+                ver = data.get("project", {}).get("version")
+                if isinstance(ver, str) and ver.strip():
+                    return ver.strip()
+            except (OSError, tomllib.TOMLDecodeError):
+                pass
+        return _FALLBACK_VERSION
 
 
 @dataclass(frozen=True)
@@ -280,6 +324,8 @@ class ToolsCache:
                 "path": self._path,
                 "tools": tools,
                 "settings": [dict(item) for item in self._settings],
+                "platform": detect_platform(),
+                "version": app_version(),
             }
 
     def shutdown(self) -> None:

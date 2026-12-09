@@ -36,10 +36,16 @@ export interface ToolSetting {
   source: 'environment' | 'tools file' | null;
   problem: string | null;
 }
+export interface ToolPlatform {
+  os: 'macos' | 'linux' | 'windows';
+  arch: 'arm64' | 'x64' | 'other';
+}
 export interface ToolsView {
   path: string;
   tools: ToolEntry[];
   settings: ToolSetting[];
+  platform?: ToolPlatform;
+  version?: string;
 }
 
 export interface ProjectEntry {

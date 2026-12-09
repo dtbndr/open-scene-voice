@@ -226,3 +226,19 @@ def test_p1_tools_cache_and_routes_cover_local_http_settings(tmp_path):
     routes = register_tools_routes(cwd=tmp_path, environ=env, cache=cache)
     assert "/api/tools/SCENEVOICE_LOCAL_HTTP_URL" in routes
     assert "/api/tools/SCENEVOICE_LOCAL_HTTP_MODEL" in routes
+
+
+def test_p1_tools_cache_view_includes_detected_platform_and_version(tmp_path):
+    # P1: ToolsCache.view() exposes normalized platform (os/arch) and non-empty app version for OS-aware setup guides.
+    from scenevoice.web.tools_cache import ToolsCache, detect_platform
+
+    assert detect_platform("darwin", "arm64") == {"os": "macos", "arch": "arm64"}
+    assert detect_platform("darwin", "x86_64") == {"os": "macos", "arch": "x64"}
+    assert detect_platform("linux", "x86_64") == {"os": "linux", "arch": "x64"}
+    assert detect_platform("win32", "AMD64") == {"os": "windows", "arch": "x64"}
+
+    cache = ToolsCache(cwd=tmp_path, env={"SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env")})
+    view = cache.view()
+    assert view["platform"]["os"] in ("macos", "linux", "windows")
+    assert view["platform"]["arch"] in ("arm64", "x64", "other")
+    assert isinstance(view["version"], str) and view["version"].strip() != ""
