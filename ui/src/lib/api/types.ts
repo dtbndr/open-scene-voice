@@ -154,7 +154,7 @@ export interface AudioView {
 }
 
 /** GET /api/catalog: `voices` is null when the voice is a pasted ID (ElevenLabs). `installed` is null for a hosted
- * provider; for a local one (Kokoro) it maps each model to whether the extra and that model's verified files are on
+ * provider; for a local one (e.g. Piper or HF TTS) it maps each model to whether its command and files are ready on
  * this computer. `id` is the provider's registry key. */
 export interface CatalogProvider {
   id: string;

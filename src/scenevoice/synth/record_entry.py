@@ -14,3 +14,4 @@ class RecordEntry:
     language: str | None
     instruction: str | None
     alignment: Alignment | None
+    model_ref: str | None = None

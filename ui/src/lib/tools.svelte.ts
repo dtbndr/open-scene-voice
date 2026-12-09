@@ -3,10 +3,11 @@ import { api } from './api/client';
 import { ApiError, FIXED_MESSAGE, NetworkError } from './api/errors';
 import type { ToolEntry, ToolSetting, ToolsView } from './api/types';
 
-export const TOOL_SETTING_FOR: Record<string, string> = {
-  'whisper-cli': 'SCENEVOICE_WHISPER_MODEL',
-  piper: 'SCENEVOICE_PIPER_VOICES_DIR',
-  'mlx_audio.tts.generate': 'SCENEVOICE_QWEN_MODEL'
+export const TOOL_SETTINGS_FOR: Record<string, readonly string[]> = {
+  'whisper-cli': ['SCENEVOICE_WHISPER_MODEL'],
+  piper: ['SCENEVOICE_PIPER_VOICES_DIR'],
+  'local-http': ['SCENEVOICE_LOCAL_HTTP_URL', 'SCENEVOICE_LOCAL_HTTP_MODEL'],
+  'scenevoice-hf-tts': ['SCENEVOICE_HF_TTS_MODEL']
 };
 
 export const TOOLS_WORDS = {
@@ -19,23 +20,32 @@ export const TOOLS_WORDS = {
   save: 'Save',
   remove: 'Remove',
   pathLabel: 'Command:',
+  pathLabels: {
+    'local-http': 'Server:'
+  } as Record<string, string>,
   fromEnv: 'From your terminal environment',
   fromFile: 'Saved in tools file',
   labels: {
     'whisper-cli': 'Line timing (whisper-cli)',
     piper: 'Piper voices (piper)',
-    kokoro: 'Kokoro voices (kokoro)',
-    'mlx_audio.tts.generate': 'Qwen voices (mlx_audio.tts.generate)'
+    'local-http': 'Local HTTP voices (local-http)',
+    'scenevoice-hf-tts': 'Hugging Face TTS (scenevoice-hf-tts)'
   } as Record<string, string>,
   settingLabels: {
     SCENEVOICE_WHISPER_MODEL: 'Whisper model file (SCENEVOICE_WHISPER_MODEL)',
     SCENEVOICE_PIPER_VOICES_DIR: 'Piper voices folder (SCENEVOICE_PIPER_VOICES_DIR)',
-    SCENEVOICE_QWEN_MODEL: 'Qwen model folder or repo ID (SCENEVOICE_QWEN_MODEL)'
+    SCENEVOICE_LOCAL_HTTP_URL: 'Server URL (SCENEVOICE_LOCAL_HTTP_URL)',
+    SCENEVOICE_LOCAL_HTTP_MODEL: 'Model name, optional (SCENEVOICE_LOCAL_HTTP_MODEL)',
+    SCENEVOICE_HF_TTS_MODEL: 'Hugging Face model (SCENEVOICE_HF_TTS_MODEL)'
   } as Record<string, string>
 } as const;
 
 function shownMessage(error: unknown): string {
   return error instanceof ApiError || error instanceof NetworkError ? error.message : FIXED_MESSAGE;
+}
+
+export function pathLabelFor(toolName: string): string {
+  return TOOLS_WORDS.pathLabels[toolName] ?? TOOLS_WORDS.pathLabel;
 }
 
 export class ToolsModel {
@@ -53,9 +63,11 @@ export class ToolsModel {
     return this.tools.some((tool) => tool.state === 'checking');
   }
 
-  settingFor(toolName: string): ToolSetting | undefined {
-    const settingName = TOOL_SETTING_FOR[toolName];
-    return settingName ? this.settings.find((entry) => entry.name === settingName) : undefined;
+  settingsFor(toolName: string): ToolSetting[] {
+    const names = TOOL_SETTINGS_FOR[toolName] ?? [];
+    return names
+      .map((name) => this.settings.find((entry) => entry.name === name))
+      .filter((entry): entry is ToolSetting => entry !== undefined);
   }
 
   async load(): Promise<void> {
@@ -98,14 +110,14 @@ export class ToolsModel {
     }
   }
 
-  #adopt(view: ToolsView, preserveInputs = true): void {
+  #adopt(view: ToolsView, resetName?: string): void {
     const prevSettings = new Map(this.settings.map((s) => [s.name, s.value ?? '']));
     this.tools = view.tools;
     this.settings = view.settings;
     for (const setting of view.settings) {
       const current = this.inputs[setting.name];
       const prev = prevSettings.get(setting.name) ?? '';
-      if (!preserveInputs || current === undefined || current === prev) {
+      if (setting.name === resetName || current === undefined || current === prev) {
         this.inputs[setting.name] = setting.value ?? '';
       }
     }
@@ -131,7 +143,7 @@ export class ToolsModel {
     this.error = null;
     this.busy = true;
     try {
-      this.#adopt(await api.saveTool(settingName, value), false);
+      this.#adopt(await api.saveTool(settingName, value), settingName);
     } catch (error) {
       this.error = { name: settingName, message: shownMessage(error) };
     } finally {
@@ -143,7 +155,7 @@ export class ToolsModel {
     this.error = null;
     this.busy = true;
     try {
-      this.#adopt(await api.removeTool(settingName), false);
+      this.#adopt(await api.removeTool(settingName), settingName);
     } catch (error) {
       this.error = { name: settingName, message: shownMessage(error) };
     } finally {

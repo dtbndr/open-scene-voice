@@ -5,7 +5,7 @@
   // Screen 5: provider, voice, language, delivery style, the cost line and "Next: Generate". All strings are in
   // VOICE_WORDS (proposed wording). With `locked` (voice the rest) the settings are shown read-only from the record.
   import type { AudioSettings, Catalog } from '$lib/api/types';
-  import { MODEL_LABELS, VOICE_WORDS, costLine, isChecking, isLocal, localNotReady, localNotReadyText, providerOf, radioModels, type VoiceMode } from '$lib/voice/flow';
+  import { MODEL_LABELS, VOICE_WORDS, costLine, freeFormVoiceField, isChecking, isLocal, localNotReady, localNotReadyText, providerOf, radioModels, type VoiceMode } from '$lib/voice/flow';
   import type { VoiceModel } from '$lib/voice/voice.svelte';
   import { FOCUS_RING, PANEL } from '$lib/shell/surfaces';
 
@@ -45,7 +45,6 @@
   const spec = $derived(providerOf(catalog, model.modelId));
   const activeModel = $derived(locked?.model || model.modelId);
   const activeSpec = $derived(providerOf(catalog, activeModel));
-  const pasted = $derived(spec !== null && spec.voices === null);
   const lockedModel = $derived(locked?.model ? (MODEL_LABELS[locked.model] ?? locked.model) : '');
 </script>
 
@@ -104,10 +103,22 @@
 
     <div class={PANEL}>
       <div class="grid grid-cols-[8rem_minmax(0,28rem)] items-center gap-x-3 gap-y-2">
-        {#if pasted}
-          <label for="voice-id">{VOICE_WORDS.voiceId}</label>
-          <input id="voice-id" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="1000" bind:value={model.pastedVoiceId} />
-          <p class="col-start-2 m-0 text-sm opacity-70">{VOICE_WORDS.voiceIdHint}</p>
+        {#if spec && spec.voices === null}
+          {@const field = freeFormVoiceField(spec.id)}
+          <label for="voice-id">{field.label}</label>
+          <input
+            id="voice-id"
+            class="input"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            maxlength="1000"
+            value={model.freeFormVoice(spec.id)}
+            oninput={(e) => model.setFreeFormVoice(spec.id, e.currentTarget.value)}
+          />
+          {#if field.hint}
+            <p class="col-start-2 m-0 text-sm opacity-70">{field.hint}</p>
+          {/if}
         {:else}
           <label for="voice-name">{VOICE_WORDS.voice}</label>
           <select id="voice-name" class="select" bind:value={model.geminiVoice}>
@@ -115,22 +126,22 @@
               <option value={name}>{name}</option>
             {/each}
           </select>
-          {#if spec?.accepts_language}
-            <label for="voice-language">{VOICE_WORDS.language}</label>
-            <input id="voice-language" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="1000" bind:value={model.language} />
-          {/if}
-          {#if spec?.accepts_instruction}
-            <label for="voice-style">{VOICE_WORDS.style}</label>
-            <input
-              id="voice-style"
-              class="input"
-              type="text"
-              autocomplete="off"
-              maxlength="1000"
-              placeholder={VOICE_WORDS.stylePlaceholder}
-              bind:value={model.style}
-            />
-          {/if}
+        {/if}
+        {#if spec?.accepts_language}
+          <label for="voice-language">{VOICE_WORDS.language}</label>
+          <input id="voice-language" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="1000" bind:value={model.language} />
+        {/if}
+        {#if spec?.accepts_instruction}
+          <label for="voice-style">{VOICE_WORDS.style}</label>
+          <input
+            id="voice-style"
+            class="input"
+            type="text"
+            autocomplete="off"
+            maxlength="1000"
+            placeholder={VOICE_WORDS.stylePlaceholder}
+            bind:value={model.style}
+          />
         {/if}
       </div>
     </div>
@@ -147,7 +158,7 @@
   {#if unavailable}
     <p class="text-error-950-50" role="status">{VOICE_WORDS.unavailable}</p>
   {:else if cost}
-    <p>{costLine(cost.scenes, cost.characters, isLocal(providerOf(catalog, locked?.model || model.modelId)))}</p>
+    <p>{costLine(cost.scenes, cost.characters, isLocal(activeSpec), activeModel)}</p>
   {/if}
   {#if busy}
     <p role="status">{VOICE_WORDS.busy}</p>

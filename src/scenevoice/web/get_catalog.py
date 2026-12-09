@@ -26,6 +26,17 @@ def _checking(spec: ProviderSpec, tools_cache: ToolsCache | None) -> bool:
     return tools_cache.tool_state(PROVIDER_TOOLS[spec.id]) == "checking"
 
 
+def _voices(spec: ProviderSpec, environ: Mapping[str, str], tools_cache: ToolsCache | None) -> list[str] | None:
+    static = spec.voices_for(environ)
+    if static is not None:
+        return list(static)
+    if tools_cache is not None and spec.id in PROVIDER_TOOLS:
+        discovered = tools_cache.tool_speakers(PROVIDER_TOOLS[spec.id])
+        if discovered:
+            return list(discovered)
+    return None
+
+
 def get_catalog(
     environ: Mapping[str, str] | None = None,
     *,
@@ -40,7 +51,7 @@ def get_catalog(
                 "id": spec.id,
                 "models": list(spec.models),
                 "env_names": list(spec.env_names),
-                "voices": None if (voices := spec.voices_for(env)) is None else list(voices),
+                "voices": _voices(spec, env, tools_cache),
                 "accepts_language": spec.accepts_language,
                 "accepts_instruction": spec.accepts_instruction,
                 "installed": _installed(spec, env, tools_cache),

@@ -9,9 +9,9 @@ export class VoiceModel {
   /** "Start again" was pressed on a fully voiced project. */
   again = $state(false);
   modelId = $state('');
-  /** A Gemini voice name, or a pasted ElevenLabs ID: one field each, so switching provider keeps what was typed. */
+  /** A dropdown voice name, plus per-provider free-form voices (e.g. ElevenLabs ID, Local HTTP voice) so switching keeps what was typed. */
   geminiVoice = $state('Leda');
-  pastedVoiceId = $state('');
+  freeFormVoices = $state<Record<string, string>>({});
   language = $state('');
   style = $state('');
   /** The server's or the page's words for a refused or failed step. */
@@ -30,13 +30,13 @@ export class VoiceModel {
     this.modelId = firstModel;
     this.language = catalog.default_language;
     this.style = '';
-    this.pastedVoiceId = '';
+    this.freeFormVoices = {};
     const names = providerOf(catalog, firstModel)?.voices ?? Object.values(catalog.providers).flatMap((spec) => spec.voices ?? []);
     this.geminiVoice = defaultVoice(names);
   }
 
   /** Pick a model. Only a change of PROVIDER touches the voice, and only when the current name is not in the new list
-   * (a model change inside one provider keeps the chosen voice; Kokoro starts on af_heart, Gemini on Leda). */
+   * (a model change inside one provider keeps the chosen voice; HF TTS Kokoro voices start on af_heart, Gemini on Leda). */
   chooseModel(catalog: Catalog, modelId: string): void {
     const before = providerOf(catalog, this.modelId);
     const after = providerOf(catalog, modelId);
@@ -44,10 +44,27 @@ export class VoiceModel {
     if (after !== before && after?.voices && !after.voices.includes(this.geminiVoice)) this.geminiVoice = defaultVoice(after.voices);
   }
 
+  /** Sync dropdown voice when catalog polling discovers speakers, without clobbering a valid user choice. */
+  syncCatalog(catalog: Catalog): void {
+    const spec = providerOf(catalog, this.modelId);
+    if (spec?.voices && spec.voices.length > 0 && !spec.voices.includes(this.geminiVoice)) {
+      this.geminiVoice = defaultVoice(spec.voices);
+    }
+  }
+
+  /** Per-provider free-form voice value for providers whose catalog `voices` is null. */
+  freeFormVoice(specId: string): string {
+    return this.freeFormVoices[specId] ?? '';
+  }
+
+  setFreeFormVoice(specId: string, value: string): void {
+    this.freeFormVoices[specId] = value;
+  }
+
   /** The voice that would be sent for the chosen model; empty means none chosen yet. */
   voiceFor(catalog: Catalog): string {
     const spec = providerOf(catalog, this.modelId);
-    return (spec?.voices === null ? this.pastedVoiceId : this.geminiVoice).trim();
+    return (spec !== null && spec.voices === null ? this.freeFormVoice(spec.id) : this.geminiVoice).trim();
   }
 
   send(action: VoiceAction): void {

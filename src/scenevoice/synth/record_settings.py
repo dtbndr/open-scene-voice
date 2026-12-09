@@ -9,3 +9,4 @@ class RecordSettings:
     model: str
     language: str | None
     instruction: str | None
+    model_ref: str | None = None

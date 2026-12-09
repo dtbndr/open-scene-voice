@@ -1,9 +1,17 @@
 import os
+from collections.abc import Sequence
 from pathlib import Path
 
 
 def build_synth_argv(
-    plan_file: Path, directory: Path, *, voice: str, model: str, language: str | None, instruction: str | None, scene: int | None
+    plan_file: Path,
+    directory: Path,
+    *,
+    voice: str,
+    model: str,
+    language: str | None,
+    instruction: str | None,
+    scene: int | Sequence[int] | None,
 ) -> list[str]:
     """The arguments (after the interpreter prefix) of `synth`: absolute paths, every setting in the `--name=value` form.
 
@@ -16,5 +24,9 @@ def build_synth_argv(
     if instruction is not None:
         argv.append(f"--instruction={instruction}")
     if scene is not None:
-        argv.append(f"--scene={scene}")
+        if isinstance(scene, int):
+            argv.append(f"--scene={scene}")
+        else:
+            for ordinal in scene:
+                argv.append(f"--scene={ordinal}")
     return [*argv, "--progress", "json"]

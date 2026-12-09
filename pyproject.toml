@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scenevoice"
-version = "0.4.0"
+version = "0.5.0"
 requires-python = ">=3.12"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
@@ -25,10 +25,23 @@ ignore = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"
-files = ["src"]
+files = ["src", "packages/scenevoice-hf-tts/src"]
 
 [[tool.mypy.overrides]]
 module = ["scipy", "scipy.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = [
+  "mlx_audio",
+  "mlx_audio.*",
+  "qwen_tts",
+  "qwen_tts.*",
+  "transformers",
+  "transformers.*",
+  "torch",
+  "torch.*",
+]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

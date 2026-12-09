@@ -52,7 +52,7 @@ def begin_job(context: JobContext, directory: Path, root: Path, project_id: str,
             return error_envelope("cli_failed", CHECK_FAILED)
         if isinstance(plan, PlanProblem):
             return error_envelope("not_allowed", FIX_FIRST)
-        facts = read_project_facts(directory, context.key_file, "ok", plan.scenes, plan.revision)
+        facts = read_project_facts(directory, context.key_file, "ok", plan.scenes, plan.revision, context.environ)
         refusal = job_refusal(request, plan, script.data, facts)
         if refusal is not None:
             return refusal

@@ -31,6 +31,7 @@ def tool_env(environ: Mapping[str, str]) -> dict[str, str]:
 
     env = child_env(environ)
     env["HF_HUB_OFFLINE"] = "1"
+    env["TRANSFORMERS_OFFLINE"] = "1"
     for key in [k for k in env if k.upper() == "NO_PROXY"]:
         env.pop(key, None)
     proxy_names = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")

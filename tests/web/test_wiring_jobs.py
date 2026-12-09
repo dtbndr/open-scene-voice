@@ -210,8 +210,15 @@ def make_project(server, tmp_path):
     return tmp_path / "ws" / "my-video"
 
 
-def test_voice_the_rest_over_http_runs_one_stub_call_per_missing_scene_with_the_records_settings(stub_cli, tmp_path, loopback_only):
-    stub = stub_cli(stdout=plan_stdout(BODIES3))
+def test_voice_the_rest_over_http_runs_one_stub_call_with_repeatable_scenes_and_records_settings(stub_cli, tmp_path, loopback_only):
+    # P1: POST /api/projects/{id}/jobs (rest) spawns one synth subprocess with --scene=N per unvoiced scene and tracks progress.
+    stub = stub_cli(
+        stdout=plan_stdout(BODIES3),
+        stderr_lines=[
+            line(event="scene", message="done", state="done", scene=2, total=3),
+            line(event="scene", message="done", state="done", scene=3, total=3),
+        ],
+    )
     with running_start_server(stub, tmp_path) as server:
         project = make_project(server, tmp_path)
         put_wavs(project, {1: WAVS[1]})
@@ -219,12 +226,13 @@ def test_voice_the_rest_over_http_runs_one_stub_call_per_missing_scene_with_the_
         body = synth_rest(BODIES3[1:], confirm=confirm_for(SCRIPT3, BODIES3[1:]))
         started = parse_response(server.send("POST", "/api/projects/my-video/jobs", body))
         assert started.status == 202 and started.json()["job"]["mode"] == "rest"
-        assert wait_final(server.runner).state == "done"
-        calls = [call["argv"] for call in stub.calls()][-2:]
-        assert calls == [
-            build_synth_argv(Path(calls[0][1]), project, voice="Leda", model=MODEL, language="en-GB", instruction=None, scene=n)
-            for n in (2, 3)
-        ]
+        final = wait_final(server.runner)
+        assert final.state == "done" and final.scenes_done == 2
+        synth_calls = [call["argv"] for call in stub.calls() if call["argv"][0] == "synth"]
+        assert len(synth_calls) == 1
+        assert synth_calls[0] == build_synth_argv(
+            Path(synth_calls[0][1]), project, voice="Leda", model=MODEL, language="en-GB", instruction=None, scene=[2, 3]
+        )
 
 
 def test_start_again_over_http_sets_the_old_generation_aside_runs_a_full_synth_and_discards_it_on_success(stub_cli, tmp_path, loopback_only):

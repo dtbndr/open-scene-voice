@@ -1,4 +1,4 @@
-// Kokoro in the web client (WS52 slice G). Each row pins a P1 UX rule or the P0 key rule named in its title.
+// Local voice providers in the web client (Piper + hf-tts + local fallback). Each row pins a P1 UX rule or the P0 key rule named in its title.
 import { describe, expect, it, vi } from 'vitest';
 import { api } from '../src/lib/api/client';
 import { emptyView } from '../src/lib/jobs/reduce';
@@ -6,13 +6,14 @@ import { jobs } from '../src/lib/app.svelte';
 import type { Catalog, ProjectDetail } from '../src/lib/api/types';
 import { missingKeys } from '../src/lib/keys.svelte';
 import { needsOpenRouterKey, updatePlan } from '../src/lib/pack/rules';
-import { providerName } from '../src/lib/voice/failure';
+import { TOOLS_WORDS } from '../src/lib/tools.svelte';
+import { providerName, voiceFailureView } from '../src/lib/voice/failure';
 import { VoiceController } from '../src/lib/voice/controller.svelte';
 import { MODEL_LABELS, SHORT_LABELS, costLine, defaultVoice, isChecking, localNotReady, localNotReadyText, neededKeys, providerOf, textFields } from '../src/lib/voice/flow';
 import { VoiceModel } from '../src/lib/voice/voice.svelte';
 
 const GEMINI_VOICES = ['Kore', 'Leda'];
-const KOKORO_VOICES = ['af_heart', 'am_adam'];
+const PIPER_VOICES = ['en_US-ryan-high', 'en_US-lessac-medium'];
 const catalog: Catalog = {
   default_language: 'en-GB',
   providers: {
@@ -26,62 +27,78 @@ const catalog: Catalog = {
       installed: null
     },
     elevenlabs: { id: 'elevenlabs', models: ['eleven_v4'], env_names: ['ELEVENLABS_API_KEY'], voices: null, accepts_language: false, accepts_instruction: false, installed: null },
-    kokoro: { id: 'kokoro', models: ['kokoro'], env_names: [], voices: KOKORO_VOICES, accepts_language: false, accepts_instruction: false, installed: { kokoro: false } }
+    piper: { id: 'piper', models: ['piper'], env_names: [], voices: PIPER_VOICES, accepts_language: false, accepts_instruction: false, installed: { piper: false } },
+    hf_tts: { id: 'hf_tts', models: ['hf-tts'], env_names: [], voices: ['am_adam', 'af_heart'], accepts_language: false, accepts_instruction: true, installed: { 'hf-tts': false } }
   }
 };
-catalog.providers.piper = { id: 'piper', models: ['piper'], env_names: [], voices: ['en_US-ryan-high', 'en_US-lessac-medium'], accepts_language: false, accepts_instruction: false, installed: { piper: false } };
-const kokoro = catalog.providers.kokoro;
+const piper = catalog.providers.piper;
+const hfTts = catalog.providers.hf_tts;
 
-describe('Kokoro Generate', () => {
-  it('P1 sends no language or style for Kokoro or ElevenLabs, and both for Gemini', () => {
-    expect(textFields(kokoro, ' en-GB ', ' calm ')).toEqual({ language: undefined, instruction: undefined });
+describe('Local voice Generate', () => {
+  it('P1 sends no language or style for Piper or ElevenLabs, and both for Gemini', () => {
+    expect(textFields(piper, ' en-GB ', ' calm ')).toEqual({ language: undefined, instruction: undefined });
     expect(textFields(catalog.providers.elevenlabs, 'en-GB', 'calm')).toEqual({ language: undefined, instruction: undefined });
     expect(textFields(catalog.providers.vertex, ' en-GB ', ' calm ')).toEqual({ language: 'en-GB', instruction: 'calm' });
   });
 
-  it('P0 key rule: a Kokoro Generate needs no key, so no missing-key popup opens', () => {
-    expect(neededKeys(kokoro)).toEqual([]);
-    expect(missingKeys(neededKeys(kokoro), { keys: {} } as never)).toEqual([]);
+  it('P0 key rule: a keyless local Generate needs no key, so no missing-key popup opens', () => {
+    expect(neededKeys(piper)).toEqual([]);
+    expect(missingKeys(neededKeys(piper), { keys: {} } as never)).toEqual([]);
   });
 
-  it('P1 a failure on Kokoro is not named Google Cloud', () => {
-    expect(providerName(kokoro)).toBe('kokoro');
+  it('P1 a failure names Piper for Piper, Hugging Face TTS for hf_tts, and Local voice for any unknown local spec, never Google Cloud', () => {
+    expect(providerName(piper)).toBe('piper');
+    expect(providerName(hfTts)).toBe('hf_tts');
     expect(providerName(catalog.providers.vertex)).toBe('google');
     expect(providerName(catalog.providers.elevenlabs)).toBe('elevenlabs');
+
+    const unknownLocal: Catalog['providers'][string] = {
+      id: 'future_local',
+      models: ['future-local'],
+      env_names: [],
+      voices: null,
+      accepts_language: false,
+      accepts_instruction: false,
+      installed: { 'future-local': true }
+    };
+    const fallback = providerName(unknownLocal);
+    expect(fallback).toBe('local');
+    const view = voiceFailureView({ kind: 'provider_down', status: null, message: '' }, fallback);
+    expect(view.text).toContain('Local voice did not answer.');
   });
 
-  it('P1 a failure names Piper for the Piper entry and Kokoro for Kokoro, never Google Cloud', () => {
-    expect(providerName(catalog.providers.piper)).toBe('piper');
-    expect(providerName(kokoro)).toBe('kokoro');
-  });
-
-  it('P1 the not-ready sentence and labels match each local model', () => {
-    expect(localNotReadyText('kokoro')).toBe(
-      'Kokoro is not ready on this computer yet. Open Local tools to see what is missing.'
-    );
+  it('P1 the not-ready sentence and labels match Piper and omit retired standalone kokoro', () => {
     expect(localNotReadyText('piper')).toBe(
       'Piper is not ready on this computer yet. Open Local tools to see what is missing or set its voices folder.'
     );
-    expect(MODEL_LABELS.kokoro).toBe('Kokoro (on this computer)');
     expect(MODEL_LABELS.piper).toBe('Piper (on this computer)');
-    expect(SHORT_LABELS.kokoro).toBe('Kokoro');
     expect(SHORT_LABELS.piper).toBe('Piper');
+    expect(MODEL_LABELS.kokoro).toBeUndefined();
+    expect(SHORT_LABELS.kokoro).toBeUndefined();
+    expect(TOOLS_WORDS.labels.kokoro).toBeUndefined();
   });
 
   it('P1 Voice the rest reads the locked model: an unready locked model is not ready though the chosen radio is ready', () => {
     const ctrl = new VoiceController(() => 'p');
-    ctrl.catalog = { ...catalog, providers: { ...catalog.providers, kokoro: { ...kokoro, installed: { kokoro: true } }, piper: { ...catalog.providers.piper, installed: { piper: false } } } };
+    ctrl.catalog = {
+      ...catalog,
+      providers: {
+        ...catalog.providers,
+        hf_tts: { ...hfTts, installed: { 'hf-tts': true } },
+        piper: { ...piper, installed: { piper: false } }
+      }
+    };
     ctrl.detail = { audio: { settings: { model: 'piper' }, scenes: [] } } as never;
     ctrl.voice.mode = 'rest';
-    ctrl.voice.modelId = 'kokoro';
+    ctrl.voice.modelId = 'hf-tts';
     expect(ctrl.notReady).toBe(true);
   });
 
-  it('P1 an unready Kokoro needs the not-ready text; checking, ready, and hosted providers do not', () => {
-    expect(localNotReady(kokoro, 'kokoro')).toBe(true);
-    expect(localNotReady({ ...kokoro, checking: true }, 'kokoro')).toBe(false);
-    expect(isChecking({ ...kokoro, checking: true })).toBe(true);
-    expect(localNotReady({ ...kokoro, installed: { kokoro: true } }, 'kokoro')).toBe(false);
+  it('P1 an unready local provider needs the not-ready text; checking, ready, and hosted providers do not', () => {
+    expect(localNotReady(piper, 'piper')).toBe(true);
+    expect(localNotReady({ ...piper, checking: true }, 'piper')).toBe(false);
+    expect(isChecking({ ...piper, checking: true })).toBe(true);
+    expect(localNotReady({ ...piper, installed: { piper: true } }, 'piper')).toBe(false);
     expect(localNotReady(catalog.providers.vertex, 'gemini-3.8-flash-tts')).toBe(false);
   });
 
@@ -94,7 +111,7 @@ describe('Kokoro Generate', () => {
 describe('a lost start answer', () => {
   it.each([
     ['paid', 'gemini-3.8-flash-tts'],
-    ['local (another tab may own the adopted run)', 'kokoro']
+    ['local (another tab may own the adopted run)', 'piper']
   ])('P1 quota: Start again from a local record with a %s pick keeps the paid cancel note', async (_kind, pick) => {
     const live = { state: 'running', job: { kind: 'synth', mode: 'restart', project: 'p', run: 'r1' } } as never;
     const start = vi.spyOn(api, 'startJob').mockRejectedValue(new TypeError('lost'));
@@ -104,7 +121,7 @@ describe('a lost start answer', () => {
     });
     const ctrl = new VoiceController(() => 'p');
     ctrl.catalog = catalog;
-    ctrl.detail = { audio: { settings: { model: 'kokoro' }, scenes: [] }, script: { scenes: [] } } as never;
+    ctrl.detail = { audio: { settings: { model: 'piper' }, scenes: [] }, script: { scenes: [] } } as never;
     ctrl.voice.mode = 'restart';
     ctrl.voice.modelId = pick;
     ctrl.voice.phase = { phase: 'confirming' };
@@ -128,10 +145,10 @@ describe('the voice follows the provider', () => {
     return voice;
   };
 
-  it('P1 Gemini starts on Leda, Kokoro on af_heart, and back to Gemini restores Leda', () => {
+  it('P1 Gemini starts on Leda, hf-tts Kokoro voices on af_heart, and back to Gemini restores Leda', () => {
     const voice = model();
     expect(voice.voiceFor(catalog)).toBe('Leda');
-    voice.chooseModel(catalog, 'kokoro');
+    voice.chooseModel(catalog, 'hf-tts');
     expect(voice.voiceFor(catalog)).toBe('af_heart');
     voice.chooseModel(catalog, 'gemini-3.8-flash-tts');
     expect(voice.voiceFor(catalog)).toBe('Leda');
@@ -142,7 +159,7 @@ describe('the voice follows the provider', () => {
     expect(defaultVoice(['en_GB-cori-high', 'en_US-amy-medium'])).toBe('en_GB-cori-high');
     expect(defaultVoice([])).toBe('');
     expect(defaultVoice(GEMINI_VOICES)).toBe('Leda');
-    expect(defaultVoice(KOKORO_VOICES)).toBe('af_heart');
+    expect(defaultVoice(['am_adam', 'af_heart'])).toBe('af_heart');
 
     const emptyPiperCatalog: Catalog = {
       ...catalog,
@@ -169,8 +186,8 @@ describe('the voice follows the provider', () => {
   });
 });
 
-describe('Kokoro pack', () => {
-  it('P0 paid call without confirm: a Kokoro pack has listen_scenes 0, so the plan is free and no OpenRouter key is asked for', () => {
+describe('Local pack', () => {
+  it('P0 paid call without confirm: a local pack has listen_scenes 0, so the plan is free and no OpenRouter key is asked for', () => {
     const detail = { can: { align: true }, line_markers: { state: 'none', stale_scenes: [], listen_scenes: 0 } } as unknown as ProjectDetail;
     expect(updatePlan(detail)).toBe('free');
     expect(needsOpenRouterKey(detail)).toBe(false);

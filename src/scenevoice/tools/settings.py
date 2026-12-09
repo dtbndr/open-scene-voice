@@ -3,6 +3,7 @@
 import os
 import re
 import tempfile
+import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,9 +15,19 @@ from scenevoice.keys.quote_key_value import quote_key_value
 from scenevoice.validation import Violation
 from scenevoice.validation.regular_file_problem import regular_file_problem
 
-QWEN_MODEL = "SCENEVOICE_QWEN_MODEL"
-SETTING_NAMES = ("SCENEVOICE_WHISPER_MODEL", "SCENEVOICE_PIPER_VOICES_DIR", QWEN_MODEL)
+LOCAL_HTTP_URL = "SCENEVOICE_LOCAL_HTTP_URL"
+LOCAL_HTTP_MODEL = "SCENEVOICE_LOCAL_HTTP_MODEL"
+HF_TTS_MODEL = "SCENEVOICE_HF_TTS_MODEL"
+SETTING_NAMES = (
+    "SCENEVOICE_WHISPER_MODEL",
+    "SCENEVOICE_PIPER_VOICES_DIR",
+    LOCAL_HTTP_URL,
+    LOCAL_HTTP_MODEL,
+    HF_TTS_MODEL,
+)
 _REPO_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*")
+_ALLOWED_HF_HOSTS = frozenset({"huggingface.co", "hf.co"})
+_WIN_DRIVE_LETTER = re.compile(r"[A-Za-z]:")
 _RULE = "tools-file"
 
 
@@ -38,17 +49,54 @@ def tools_file_path(environ: Mapping[str, str], *, home: Path | None = None) -> 
     return key_file_path(without_override, home=home).with_name("tools.env")
 
 
+def _hf_tts_model_problem(value: str) -> str | None:
+    """Validate `SCENEVOICE_HF_TTS_MODEL`: local absolute dir, HF https URL, or <org>/<repo>."""
+    if value.startswith(("\\\\", "//")):
+        return f"{HF_TTS_MODEL} must not be a UNC or device path"
+    path = Path(value)
+    if path.drive and not _WIN_DRIVE_LETTER.fullmatch(path.drive):
+        return f"{HF_TTS_MODEL} must not be a UNC or device path"
+    if path.is_absolute():
+        if ".." in path.parts:
+            return f"{HF_TTS_MODEL} path must not contain '..'"
+        return None
+    if "://" in value:
+        if "\\" in value or "?" in value or "#" in value:
+            return f"{HF_TTS_MODEL} URL must not contain backslashes, query strings, or fragments"
+        parsed = urllib.parse.urlsplit(value)
+        if parsed.scheme != "https":
+            return f"{HF_TTS_MODEL} URL must use https://"
+        if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+            return f"{HF_TTS_MODEL} URL must not include userinfo"
+        if parsed.netloc.lower() not in _ALLOWED_HF_HOSTS:
+            return f"{HF_TTS_MODEL} URL host must be huggingface.co or hf.co"
+        url_path = parsed.path[:-1] if parsed.path.endswith("/") else parsed.path
+        if not url_path.startswith("/"):
+            return f"{HF_TTS_MODEL} URL must include <org>/<repo>"
+        repo_id = url_path[1:]
+        if ".." in repo_id or not _REPO_ID.fullmatch(repo_id):
+            return f"{HF_TTS_MODEL} URL must include a valid <org>/<repo>"
+        return None
+    if "\\" in value or ".." in value or not _REPO_ID.fullmatch(value):
+        return f"{HF_TTS_MODEL} must be an absolute path, https://huggingface.co/org/name, or org/name"
+    return None
+
+
 def setting_problem(name: str, value: str) -> str | None:
     """Why `value` cannot be used for `name`, else None. The one check for both sources."""
     if not value.strip() or not value.isprintable():
         return f"{name} must be a non-blank line of text"
+    if name == LOCAL_HTTP_URL:
+        from scenevoice.tools.local_http import local_http_url_problem
+
+        return local_http_url_problem(value)
+    if name == LOCAL_HTTP_MODEL:
+        return None
+    if name == HF_TTS_MODEL:
+        return _hf_tts_model_problem(value)
     if Path(value).is_absolute():
         return None
-    if name != QWEN_MODEL:
-        return f"{name} must be an absolute path"
-    if ".." in value or not _REPO_ID.fullmatch(value):
-        return f"{name} must be an absolute path or a model repository id like org/name"
-    return None
+    return f"{name} must be an absolute path"
 
 
 def read_tools_file(path: Path) -> dict[str, str] | Violation:

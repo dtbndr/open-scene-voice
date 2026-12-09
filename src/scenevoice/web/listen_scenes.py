@@ -7,7 +7,7 @@ from .record_read import RecordRead
 def listen_scenes(scenes: tuple[PlannedScene, ...], record: RecordRead, hashes: Mapping[int, str]) -> int:
     """The estimated number of scenes `align` would send to transcription: a mirror of align check 5a.
 
-    Every voice counts the same: a scene of a local provider (Kokoro, Piper, Qwen) is transcribed when the caller names
+    Every voice counts the same: a scene of a local provider (Piper, Hugging Face TTS, Local HTTP) is transcribed when the caller names
     `--aligner openrouter`, so it is listened like any other scene unless its alignment is usable (paid call without
     confirm: the count is never below what an explicit hosted run sends). With no aligner named the CLI keeps local
     voices local, so the `aligner=None` echo over-estimates on purpose; the web always names the aligner.

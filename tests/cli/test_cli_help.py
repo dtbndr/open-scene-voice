@@ -19,7 +19,7 @@ HELP = {
             "TTS model (required, no default)", "exact match", "30 prebuilt", "no default",
             "--instruction=TEXT", "regenerates only scene N", "ElevenLabs voice ID",
             "language code, Gemini models only", "default for a Gemini model: en-GB",
-            "delivery style instruction, Gemini models only",
+            "delivery style instruction for Gemini, hf-tts and local-http models only",
             "the WAV files are written to DIR/audio", "checked against DIR/synth_record.json",
             "one provider call", "replaces DIR/audio/NNN.wav", "must already exist",
             "pass the original --voice", "again",

@@ -1,5 +1,5 @@
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,3 +22,4 @@ class JobContext:
     runner: JobRunner
     events: JobEvents
     ops: FileOps = REAL_OPS
+    environ: Mapping[str, str] | None = None

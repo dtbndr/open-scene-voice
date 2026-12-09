@@ -4,14 +4,21 @@
 import { FIXED_MESSAGE } from '../api/errors';
 import type { Catalog, ProjectDetail } from '../api/types';
 import { isLocal, type VoiceFailure, type VoiceMode } from './flow';
-export type ProviderName = 'google' | 'elevenlabs' | 'kokoro' | 'piper' | 'qwen';
+export type ProviderName = 'google' | 'elevenlabs' | 'piper' | 'local_http' | 'hf_tts' | 'local';
 export type FailureButton = 'checkDetails' | 'tryAgain' | 'back';
 export interface VoiceFailureView {
   heading?: string;
   text: string;
   buttons: FailureButton[];
 }
-const NAMES: Record<ProviderName, string> = { google: 'Google Cloud', elevenlabs: 'ElevenLabs', kokoro: 'Kokoro', piper: 'Piper', qwen: 'Qwen' }; // kokoro and piper PROPOSED
+const NAMES: Record<ProviderName, string> = {
+  google: 'Google Cloud',
+  elevenlabs: 'ElevenLabs',
+  piper: 'Piper',
+  local_http: 'Local HTTP server',
+  hf_tts: 'Hugging Face TTS',
+  local: 'Local voice'
+}; // piper PROPOSED
 export const FAILURE_WORDS = {
   googleBadKey:
     'Google Cloud did not accept your details. Check that you pasted all of the key, that the project ID and region are right, and that the account is active.',
@@ -22,9 +29,14 @@ export const FAILURE_WORDS = {
   tryAgain: 'Try again',
   back: 'Back'
 } as const;
-/** Which provider a catalog entry is: a local spec is Piper when its id says so, else Kokoro, the ElevenLabs key means ElevenLabs, anything else is Google Cloud. */
+/** Which provider a catalog entry is: a local spec matches its id (piper, local_http, hf_tts, else local), the ElevenLabs key means ElevenLabs, anything else is Google Cloud. */
 export function providerName(spec: Catalog['providers'][string] | null): ProviderName {
-  if (isLocal(spec)) return spec?.id === 'piper' ? 'piper' : spec?.id === 'qwen' ? 'qwen' : 'kokoro';
+  if (isLocal(spec)) {
+    if (spec?.id === 'piper') return 'piper';
+    if (spec?.id === 'local_http') return 'local_http';
+    if (spec?.id === 'hf_tts') return 'hf_tts';
+    return 'local';
+  }
   return spec?.env_names.includes('ELEVENLABS_API_KEY') ? 'elevenlabs' : 'google';
 }
 export function voiceFailureView(failure: VoiceFailure, provider: ProviderName): VoiceFailureView {

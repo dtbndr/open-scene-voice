@@ -31,6 +31,8 @@ from scenevoice.synth.load_plan import load_plan
 from scenevoice.synth.load_record import load_record
 from scenevoice.synth.load_scene_wavs import load_scene_wavs
 from scenevoice.synth.make_elevenlabs_provider import make_elevenlabs_provider
+from scenevoice.synth.make_hf_tts_provider import make_hf_tts_provider
+from scenevoice.synth.make_local_http_provider import make_local_http_provider
 from scenevoice.synth.make_provider import make_provider
 from scenevoice.synth.make_record_hook import make_record_hook
 from scenevoice.synth.make_vertex_provider import make_vertex_provider
@@ -53,6 +55,8 @@ from scenevoice.synth.provider import (
 )
 from scenevoice.synth.provider_registry import (
     ELEVENLABS,
+    HF_TTS,
+    LOCAL_HTTP,
     PROVIDERS,
     VERTEX,
     BodyCheck,
@@ -86,6 +90,8 @@ __all__ = [
     "clamp_alignment",
     "elevenlabs_post",
     "make_elevenlabs_provider",
+    "make_hf_tts_provider",
+    "make_local_http_provider",
     "pcm_to_wav",
     "make_provider",
     "make_record_hook",
@@ -94,6 +100,8 @@ __all__ = [
     "AUDIO_DIR",
     "DEFAULT_LANGUAGE",
     "ELEVENLABS",
+    "HF_TTS",
+    "LOCAL_HTTP",
     "ELEVENLABS_ENV_NAMES",
     "ENV_NAMES",
     "MAX_SCENES",

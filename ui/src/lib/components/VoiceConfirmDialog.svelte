@@ -4,7 +4,7 @@
   // All strings are in CONFIRM_WORDS (proposed wording).
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import type { Snapshot } from '$lib/api/confirm';
-  import { CONFIRM_WORDS, confirmSummary, voiceButton } from '$lib/voice/flow';
+  import { CONFIRM_WORDS, confirmNote, confirmSummary, voiceButton } from '$lib/voice/flow';
   import { DIALOG_ACTIONS, DIALOG_BACKDROP, DIALOG_PANEL, DIALOG_POSITIONER, DIALOG_TITLE, FOCUS_RING } from '$lib/shell/surfaces';
 
   let { open, snapshot, local = false, onconfirm, ondismiss }: { open: boolean; snapshot: Snapshot | null; local?: boolean; onconfirm: () => void; ondismiss: () => void } = $props();
@@ -24,7 +24,7 @@
           {#if snapshot}
             <span class="block">{confirmSummary(scenes, snapshot.characters ?? 0, snapshot.model)}</span>
           {/if}
-          <span class="block">{local ? CONFIRM_WORDS.free : CONFIRM_WORDS.quota}</span>
+          <span class="block">{confirmNote(local, snapshot?.model)}</span>
         </Dialog.Description>
         <div class={DIALOG_ACTIONS}>
           <button type="button" class="btn preset-tonal {FOCUS_RING}" bind:this={back} onclick={ondismiss}>{CONFIRM_WORDS.back}</button>

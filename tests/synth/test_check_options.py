@@ -83,7 +83,7 @@ def test_instruction_accepted_and_blank_or_unencodable_rejected():
         assert isinstance(check_instruction(text), Violation)
 
 
-MODEL_MESSAGE = "model must be one of gemini-3.8-flash-tts, gemini-3.8-flash-lite-tts, eleven_flash_v2_5, eleven_v4, kokoro, piper, qwen3-tts-customvoice"
+MODEL_MESSAGE = "model must be one of gemini-3.8-flash-tts, gemini-3.8-flash-lite-tts, eleven_flash_v2_5, eleven_v4, piper, hf-tts, local-http"
 
 
 @pytest.mark.parametrize("scene,count", [(1, 5), (5, 5)])
@@ -104,7 +104,7 @@ def test_model_accepted(model):
     assert check_model(model) is None
 
 
-@pytest.mark.parametrize("model", ["", "GEMINI-3.8-FLASH-TTS", "gemini-3.1-flash-tts-preview"])
+@pytest.mark.parametrize("model", ["", "GEMINI-3.8-FLASH-TTS", "gemini-3.1-flash-tts-preview", "kokoro"])
 def test_model_rejected(model):
     violation = check_model(model)
     assert isinstance(violation, Violation)

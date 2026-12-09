@@ -139,6 +139,7 @@ export class VoiceController {
       const listed = await api.catalog();
       if (this.#stale(visit, mine)) return;
       this.catalog = listed;
+      this.voice.syncCatalog(listed);
       if (Object.values(listed.providers).some((spec) => spec.checking === true)) {
         this.#schedulePoll(mine, visit);
       }

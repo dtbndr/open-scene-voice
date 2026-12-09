@@ -18,6 +18,10 @@ KINDS = {"synth": ("all", "rest", "restart"), "synth-scene": (None,), "align": (
 
 def _differs(facts: ProjectFacts, requested: Mapping[str, str | None]) -> bool:
     recorded = common_settings(facts.record.items) or {}
+    if recorded.get("model") == "hf-tts" and (
+        facts.hf_tts_model is None or facts.hf_tts_model != recorded.get("model_ref")
+    ):
+        return True
     return any(recorded.get(name) != value for name, value in requested.items())
 
 

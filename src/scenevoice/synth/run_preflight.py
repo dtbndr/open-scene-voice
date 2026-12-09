@@ -1,4 +1,4 @@
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from scenevoice.keys.missing_key_message import missing_key_message
@@ -34,13 +34,33 @@ def _text(violation: Violation) -> str:
     return violation.message + suffix
 
 
+def _normalize_scenes(scene: int | Sequence[int] | None) -> tuple[int, ...] | None | str:
+    if scene is None:
+        return None
+    if isinstance(scene, bool):
+        return "--scene must be a positive integer"
+    if isinstance(scene, int):
+        return (scene,)
+    if isinstance(scene, (str, bytes)):
+        return "--scene must be a positive integer"
+    items = list(scene)
+    if not items:
+        return "--scene must specify at least one scene"
+    for item in items:
+        if isinstance(item, bool) or not isinstance(item, int):
+            return "--scene must be a positive integer"
+    if len(set(items)) != len(items):
+        return "--scene ordinals must not be duplicated"
+    return tuple(sorted(items))
+
+
 def run_preflight(
     plan_path: str | Path | None,
     stdin,
     process_env: Mapping[str, str],
     dotenv_path: str | Path,
     out_dir: str | Path,
-    scene: int | None = None,
+    scene: int | Sequence[int] | None = None,
     *,
     spec: ProviderSpec = VERTEX,
     body_check: BodyCheck | None = None,
@@ -71,10 +91,14 @@ def run_preflight(
     limit = check_limits(scenes, body_check=body_check)
     if limit is not None:
         return _text(limit)
-    if scene is not None:
-        out_of_range = check_scene(scene, len(scenes))
-        if out_of_range is not None:
-            return _text(out_of_range)
+    requested = _normalize_scenes(scene)
+    if isinstance(requested, str):
+        return requested
+    if requested is not None:
+        for ordinal in requested:
+            out_of_range = check_scene(ordinal, len(scenes))
+            if out_of_range is not None:
+                return _text(out_of_range)
     env: dict[str, str] | list[str] | Violation = {}
     if spec.env_names:  # a keyless provider never opens the key file or .env
         env = resolve_env(
@@ -88,34 +112,49 @@ def run_preflight(
         not_ready = spec.check_ready(process_env, model or (settings.model if settings else spec.models[0]))
         if not_ready is not None:
             return not_ready
-    if scene is not None:
-        # Scene mode: --out, DIR/audio, the target, the record path, the record (with settings), then the probe.
-        selected = [s for s in scenes if s.ordinal == scene]
+    if requested is not None:
+        # Scene mode: --out, DIR/audio, every target, the record path, the record (with settings), then the probe.
+        requested_set = set(requested)
+        selected = [s for s in scenes if s.ordinal in requested_set]
         for check in (
             lambda: check_out_dir_exists(out_dir),
             lambda: check_audio_dir_scene(out_dir),
-            lambda: check_scene_target(out_dir, scene),
-            lambda: check_record_path(out_dir),
         ):
             violation = check()
             if violation is not None:
                 return _text(violation)
+        for ordinal in requested:
+            violation = check_scene_target(out_dir, ordinal)
+            if violation is not None:
+                return _text(violation)
+        violation = check_record_path(out_dir)
+        if violation is not None:
+            return _text(violation)
         entries: tuple[RecordEntry, ...] = ()
         if settings is not None:
             loaded = load_record(Path(out_dir))
             if isinstance(loaded, Violation):
                 return _text(loaded)
             if loaded is None:
-                note(missing_record_note(scene))
+                note(missing_record_note(requested[0]))
             else:
                 entries = loaded
-                recorded = next((e for e in entries if e.ordinal == scene), None)
-                if recorded is None:
-                    note(missing_entry_note(scene))
-                else:
-                    mismatch = settings_mismatch(scene, recorded, settings)
-                    if mismatch is not None:
-                        return mismatch
+                by_ordinal = {e.ordinal: e for e in entries}
+                for ordinal in requested:
+                    recorded = by_ordinal.get(ordinal)
+                    if recorded is not None:
+                        mismatch = settings_mismatch(ordinal, recorded, settings)
+                        if mismatch is not None:
+                            return mismatch
+                if settings.model_ref is not None:
+                    for entry in entries:
+                        if entry.model == "hf-tts" and entry.model_ref != settings.model_ref:
+                            mismatch = settings_mismatch(entry.ordinal, entry, settings)
+                            if mismatch is not None:
+                                return mismatch
+                for ordinal in requested:
+                    if ordinal not in by_ordinal:
+                        note(missing_entry_note(ordinal))
         unwritable = probe_out_dir(Path(out_dir) / AUDIO_DIR)
         if unwritable is not None:
             return _text(unwritable)

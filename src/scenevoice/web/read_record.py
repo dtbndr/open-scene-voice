@@ -1,6 +1,8 @@
 import re
 from pathlib import Path
 
+from scenevoice.tools.settings import HF_TTS_MODEL, setting_problem
+
 from .read_json_file import read_json_file
 from .record_item import RecordItem
 from .record_read import RecordRead
@@ -9,6 +11,7 @@ from .white_space import WHITE_SPACE_RUN
 RECORD_CAP = 32 * 1024 * 1024
 RECORD_NAME = "synth_record.json"
 _KEYS = {"ordinal", "sha256", "voice", "model", "language", "instruction", "alignment"}
+_KEYS_WITH_MODEL_REF = _KEYS | {"model_ref"}
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
@@ -21,7 +24,7 @@ def _optional(value: object) -> bool:
 
 
 def _item(entry: object, previous: int) -> RecordItem | None:
-    if not isinstance(entry, dict) or set(entry) != _KEYS:
+    if not isinstance(entry, dict) or set(entry) not in (_KEYS, _KEYS_WITH_MODEL_REF):
         return None
     ordinal, sha256, alignment = entry["ordinal"], entry["sha256"], entry["alignment"]
     if type(ordinal) is not int or ordinal < 1 or ordinal <= previous:
@@ -36,7 +39,15 @@ def _item(entry: object, previous: int) -> RecordItem | None:
         if not isinstance(letters, list) or not all(isinstance(letter, str) for letter in letters):
             return None
         characters = "".join(letters)
-    return RecordItem(ordinal, sha256, entry["voice"], entry["model"], entry["language"], entry["instruction"], characters)
+    model_ref: str | None = None
+    if entry["model"] == "hf-tts":
+        raw_ref = entry.get("model_ref")
+        if not isinstance(raw_ref, str) or setting_problem(HF_TTS_MODEL, raw_ref) is not None:
+            return None
+        model_ref = raw_ref
+    elif "model_ref" in entry:
+        return None
+    return RecordItem(ordinal, sha256, entry["voice"], entry["model"], entry["language"], entry["instruction"], characters, model_ref)
 
 
 def read_record(directory: Path, key_file: Path | None) -> RecordRead:

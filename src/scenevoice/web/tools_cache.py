@@ -8,8 +8,14 @@ from pathlib import Path
 from typing import Any, Literal
 
 from scenevoice.tools.checks import TOOL_CHECKS
-from scenevoice.tools.qwen import QWEN_COMMAND
-from scenevoice.tools.settings import QWEN_MODEL, SETTING_NAMES
+from scenevoice.tools.hf_tts import HF_TTS_COMMAND
+from scenevoice.tools.local_http import LOCAL_HTTP_TOOL
+from scenevoice.tools.settings import (
+    HF_TTS_MODEL,
+    LOCAL_HTTP_MODEL,
+    LOCAL_HTTP_URL,
+    SETTING_NAMES,
+)
 
 from .cli_argv_prefix import cli_argv_prefix
 from .cli_result import CliResult
@@ -22,24 +28,26 @@ ToolState = Literal["checking", "ready", "not_ready"]
 
 TOOL_NAMES: tuple[str, ...] = tuple(tool.name for tool in TOOL_CHECKS)
 
-# Distinct per-tool time limits (not one shared value): Qwen only probes `--help`, while Kokoro may load spaCy + model.
+# Distinct per-tool time limits (not one shared value): HF TTS only probes `--check`, while local-http only probes HTTP.
 TOOL_TIMEOUTS: dict[str, float] = {
     "whisper-cli": 75.0,
     "piper": 75.0,
-    "kokoro": 90.0,
-    QWEN_COMMAND: 30.0,
+    LOCAL_HTTP_TOOL: 15.0,
+    HF_TTS_COMMAND: 30.0,
 }
 
 PROVIDER_TOOLS: dict[str, str] = {
-    "kokoro": "kokoro",
     "piper": "piper",
-    "qwen": QWEN_COMMAND,
+    "hf_tts": HF_TTS_COMMAND,
+    "local_http": LOCAL_HTTP_TOOL,
 }
 
 SETTING_TOOLS: dict[str, str] = {
     "SCENEVOICE_WHISPER_MODEL": "whisper-cli",
     "SCENEVOICE_PIPER_VOICES_DIR": "piper",
-    QWEN_MODEL: QWEN_COMMAND,
+    LOCAL_HTTP_URL: LOCAL_HTTP_TOOL,
+    LOCAL_HTTP_MODEL: LOCAL_HTTP_TOOL,
+    HF_TTS_MODEL: HF_TTS_COMMAND,
 }
 
 _CHECK_TIMED_OUT = "`{name}` check timed out"
@@ -51,6 +59,7 @@ class CachedTool:
     state: ToolState
     path: str | None = None
     message: str | None = None
+    speakers: tuple[str, ...] | None = None
 
 
 def _read_pipe(stream: Any, bucket: list[bytes]) -> None:
@@ -211,10 +220,20 @@ class ToolsCache:
                 for entry in data.get("tools", ()):
                     if isinstance(entry, dict) and entry.get("name") == name:
                         available = entry.get("available") is True
+                        speakers: tuple[str, ...] | None = None
+                        if available:
+                            raw_speakers = entry.get("speakers")
+                            if (
+                                isinstance(raw_speakers, list)
+                                and raw_speakers
+                                and all(isinstance(s, str) and s.strip() != "" for s in raw_speakers)
+                            ):
+                                speakers = tuple(raw_speakers)
                         parsed_tool = CachedTool(
                             "ready" if available else "not_ready",
                             entry.get("path") if isinstance(entry.get("path"), str) else None,
                             entry.get("message") if isinstance(entry.get("message"), str) else None,
+                            speakers,
                         )
                         break
 
@@ -237,6 +256,13 @@ class ToolsCache:
         with self._lock:
             entry = self._tools.get(name)
             return entry.state if entry is not None else "not_ready"
+
+    def tool_speakers(self, name: str) -> tuple[str, ...] | None:
+        with self._lock:
+            entry = self._tools.get(name)
+            if entry is None or entry.state != "ready":
+                return None
+            return entry.speakers
 
     def view(self) -> dict[str, Any]:
         with self._lock:

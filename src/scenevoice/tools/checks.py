@@ -4,10 +4,16 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from scenevoice.tools.detect import find_command
-from scenevoice.tools.kokoro import find_kokoro, synthesize_kokoro
+from scenevoice.tools.hf_tts import HF_TTS_COMMAND, check_hf_tts, find_hf_tts
+from scenevoice.tools.local_http import (
+    LOCAL_HTTP_TOOL,
+    find_local_http,
+    normalize_local_http_url,
+    probe_local_http,
+)
 from scenevoice.tools.piper import find_piper, synthesize_piper
-from scenevoice.tools.qwen import QWEN_COMMAND, find_qwen
 from scenevoice.tools.run import run_tool, smoke_folder
+from scenevoice.tools.settings import LOCAL_HTTP_URL, resolve_setting
 from scenevoice.tools.whisper import find_whisper, read_segments, transcribe
 
 SMOKE_TIMEOUT = 60.0
@@ -18,6 +24,7 @@ class ToolStatus:
     available: bool
     path: str | None = None
     message: str | None = None  # why it is not available
+    speakers: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -84,52 +91,41 @@ def _piper_check(environ: Mapping[str, str]) -> ToolStatus:
     return ToolStatus(True, found.command, None)
 
 
-def _kokoro_presence(environ: Mapping[str, str]) -> ToolStatus:
-    found = find_kokoro(environ)
-    path = find_command("kokoro", environ).path
+def _local_http_presence(environ: Mapping[str, str]) -> ToolStatus:
+    found = find_local_http(environ)
+    if not isinstance(found, str):
+        return ToolStatus(True, found.base_url, None)
+    url_setting = resolve_setting(LOCAL_HTTP_URL, environ)
+    valid_url = normalize_local_http_url(url_setting.value) if url_setting.value is not None else None
+    return ToolStatus(False, valid_url, found)
+
+
+def _local_http_check(environ: Mapping[str, str]) -> ToolStatus:
+    """Probe the local HTTP server (`GET /v1/models`, fallback `GET /health` on 404/405). Never synthesizes."""
+    found = find_local_http(environ)
+    if isinstance(found, str):
+        return _local_http_presence(environ)
+    problem = probe_local_http(found.base_url)
+    if problem is not None:
+        return ToolStatus(False, found.base_url, problem)
+    return ToolStatus(True, found.base_url, None)
+
+
+def _hf_tts_presence(environ: Mapping[str, str]) -> ToolStatus:
+    found = find_hf_tts(environ)
+    path = find_command(HF_TTS_COMMAND, environ).path
     if isinstance(found, str):
         return ToolStatus(False, path, found)
     return ToolStatus(True, path, None)
 
 
-def _kokoro_check(environ: Mapping[str, str]) -> ToolStatus:
-    """Run `kokoro` on one short line with a cached English voice, only after the spaCy check passes."""
-    found = find_kokoro(environ)
-    if isinstance(found, str):
-        return _kokoro_presence(environ)
-    with smoke_folder() as folder:
-        wav = synthesize_kokoro(found.command, found.voices[0], "Hello.", folder, environ=environ, timeout=SMOKE_TIMEOUT)
-    if isinstance(wav, str):
-        return ToolStatus(False, found.command, wav)
-    return ToolStatus(True, found.command, None)
-
-
-def _qwen_presence(environ: Mapping[str, str]) -> ToolStatus:
-    found = find_qwen(environ)
-    path = find_command(QWEN_COMMAND, environ).path
-    if isinstance(found, str):
-        return ToolStatus(False, path, found)
-    return ToolStatus(True, path, None)
-
-
-def _qwen_check(environ: Mapping[str, str]) -> ToolStatus:
-    """Probe `mlx_audio.tts.generate --help` and model presence only (no multi-GB smoke synthesis)."""
-    command = find_command(QWEN_COMMAND, environ)
-    if command.path is None:
-        return ToolStatus(False, None, str(command.problem))
-    with smoke_folder() as folder:
-        help_result = run_tool([command.path, "--help"], environ=environ, cwd=folder, timeout=SMOKE_TIMEOUT)
-        if not help_result.ok:
-            return ToolStatus(False, command.path, str(help_result.problem))
-    found = find_qwen(environ)
-    if isinstance(found, str):
-        return ToolStatus(False, command.path, found)
-    return ToolStatus(True, found.command, None)
+def _hf_tts_check(environ: Mapping[str, str]) -> ToolStatus:
+    return check_hf_tts(environ)
 
 
 TOOL_CHECKS: tuple[ToolCheck, ...] = (
     ToolCheck("whisper-cli", _whisper_presence, _whisper_check),
     ToolCheck("piper", _piper_presence, _piper_check),
-    ToolCheck("kokoro", _kokoro_presence, _kokoro_check),
-    ToolCheck(QWEN_COMMAND, _qwen_presence, _qwen_check),
+    ToolCheck(LOCAL_HTTP_TOOL, _local_http_presence, _local_http_check),
+    ToolCheck(HF_TTS_COMMAND, _hf_tts_presence, _hf_tts_check),
 )

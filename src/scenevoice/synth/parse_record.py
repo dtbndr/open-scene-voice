@@ -6,10 +6,11 @@ from scenevoice.synth.decode_json_document import decode_json_document
 from scenevoice.synth.is_text_blank import is_text_blank
 from scenevoice.synth.provider_registry import (
     ELEVENLABS,
-    VERTEX,
+    HF_TTS,
     provider_for_model,
 )
 from scenevoice.synth.record_entry import RecordEntry
+from scenevoice.tools.settings import HF_TTS_MODEL, setting_problem
 from scenevoice.validation import Violation
 
 _RULE = "synth-record"
@@ -20,6 +21,7 @@ _MESSAGE = (
 _KEYS = frozenset(
     {"ordinal", "sha256", "voice", "model", "language", "instruction", "alignment"}
 )
+_KEYS_WITH_MODEL_REF = _KEYS | {"model_ref"}
 _ALIGNMENT_KEYS = frozenset(
     {"characters", "character_start_times_seconds", "character_end_times_seconds"}
 )
@@ -27,7 +29,7 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 def _entry(item: object, previous: int) -> RecordEntry | None:
-    if not isinstance(item, dict) or set(item) != _KEYS:
+    if not isinstance(item, dict) or set(item) not in (_KEYS, _KEYS_WITH_MODEL_REF):
         return None
     ordinal, sha256, voice, model = (item[k] for k in ("ordinal", "sha256", "voice", "model"))
     language, instruction = item["language"], item["instruction"]
@@ -44,26 +46,32 @@ def _entry(item: object, previous: int) -> RecordEntry | None:
     if instruction is not None and not isinstance(instruction, str):
         return None
     spec = provider_for_model(model)
+    if spec is None:
+        return None
+    if language is not None and not spec.accepts_language:
+        return None
+    if instruction is not None and not spec.accepts_instruction:
+        return None
     alignment: Alignment | None = None
-    if spec is VERTEX:
-        if item["alignment"] is not None:
-            return None
-    elif spec is ELEVENLABS:
+    if spec is ELEVENLABS:
         raw = item["alignment"]
-        if language is not None or instruction is not None:
-            return None
         if not isinstance(raw, dict) or set(raw) != _ALIGNMENT_KEYS:
             return None
         accepted = accept_alignment(raw)
         if isinstance(accepted, str):
             return None
         alignment = accepted
-    elif spec is not None and spec.local_alignment:  # local (Kokoro, Piper): no language, no instruction, no hosted alignment
-        if language is not None or instruction is not None or item["alignment"] is not None:
-            return None
-    else:
+    elif item["alignment"] is not None:
         return None
-    return RecordEntry(ordinal, sha256, voice, model, language, instruction, alignment)
+    model_ref: str | None = None
+    if spec is HF_TTS:
+        raw_ref = item.get("model_ref")
+        if not isinstance(raw_ref, str) or setting_problem(HF_TTS_MODEL, raw_ref) is not None:
+            return None
+        model_ref = raw_ref
+    elif "model_ref" in item:
+        return None
+    return RecordEntry(ordinal, sha256, voice, model, language, instruction, alignment, model_ref)
 
 
 def parse_record(data: bytes) -> tuple[RecordEntry, ...] | Violation:

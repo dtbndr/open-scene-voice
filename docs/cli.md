@@ -26,7 +26,7 @@ A quick lookup for every command. `scenevoice <command> --help` is the source of
 
 ## Pipeline order
 
-Run `plan`, `synth`, `align` and `pack` in that order, passing the plan file to each and the same output folder to all but `plan`, which takes none. `align` is only needed for line markers. `plan` and `pack` run on this computer and cost nothing; `synth` uses provider quota (except with Kokoro, Piper or Qwen), and so does `align` for each scene it has to transcribe (normally the Gemini scenes; ElevenLabs scenes are normally read from `synth_record.json` at no cost).
+Run `plan`, `synth`, `align` and `pack` in that order, passing the plan file to each and the same output folder to all but `plan`, which takes none. `align` is only needed for line markers. `plan` and `pack` run on this computer and cost nothing; `synth` uses provider quota (except with Piper, Hugging Face TTS or Local HTTP), and so does `align` for each scene it has to transcribe (normally the Gemini scenes; ElevenLabs scenes are normally read from `synth_record.json` at no cost).
 
 ```bash
 scenevoice plan script.md > plan.json
@@ -65,7 +65,7 @@ options:
 
 ## scenevoice synth
 
-Turns each scene of the plan into one WAV file in `OUT/audio` and keeps a `synth_record.json` in `OUT` itself. The provider is chosen by `--model`: the two `gemini-3.8-*` models use Google Vertex AI, and `eleven_flash_v2_5` and `eleven_v4` use ElevenLabs. Use one provider for a whole script. With Gemini or ElevenLabs this command makes hosted calls and uses provider quota, one call per scene; `--scene N` redoes a single scene with one call. Gemini needs `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION` and `VERTEX_AUTHORIZATION_KEY`; ElevenLabs needs `ELEVENLABS_API_KEY`. Each key is read from the environment, then the key file (`scenevoice keys status`), then `./.env`. Kokoro, Piper and Qwen need no key. `--language` and `--instruction` are for Gemini only. `--model kokoro` runs on this computer with no key, no hosted call and no quota; it uses your installed `kokoro` command (with `en_core_web_sm` in its Python environment) and English voices (`af_*`, `am_*`, `bf_*`, `bm_*`) already cached for `hexgrad/Kokoro-82M`. `--model piper` runs on this computer with no key using your installed `piper` command and `SCENEVOICE_PIPER_VOICES_DIR` (`scenevoice tools set`), with any English Piper voice (`en_*.onnx` with `.onnx.json`) in that folder. `--model qwen3-tts-customvoice` runs on this computer with no key using your installed `mlx_audio.tts.generate` command and `SCENEVOICE_QWEN_MODEL` (`scenevoice tools set`: a local model folder or a cached Hugging Face repo id) with one of nine English Qwen voices (`serena`, `vivian`, `uncle_fu`, `ryan`, `aiden`, `ono_anna`, `sohee`, `eric`, `dylan`), and a scene body is at most 2500 characters. The options are in the `--help` text below.
+Turns each scene of the plan into one WAV file in `OUT/audio` and keeps a `synth_record.json` in `OUT` itself. The provider is chosen by `--model`: the two `gemini-3.8-*` models use Google Vertex AI, and `eleven_flash_v2_5` and `eleven_v4` use ElevenLabs. Use one provider for a whole script. With Gemini or ElevenLabs this command makes hosted calls and uses provider quota, one call per scene; `--scene N` redoes a single scene with one call (repeatable: `--scene 1 --scene 3` voices multiple scenes in one run). Gemini needs `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION` and `VERTEX_AUTHORIZATION_KEY`; ElevenLabs needs `ELEVENLABS_API_KEY`. Each key is read from the environment, then the key file (`scenevoice keys status`), then `./.env`. Piper, Hugging Face TTS (`hf-tts`) and Local HTTP need no key. `--language` is for Gemini only; `--instruction` is for Gemini, `hf-tts` and `local-http` only. `--model piper` runs on this computer with no key using your installed `piper` command and `SCENEVOICE_PIPER_VOICES_DIR` (`scenevoice tools set`), with any English Piper voice (`en_*.onnx` with `.onnx.json`) in that folder. `--model hf-tts` runs on this computer with no key and strictly offline using your installed `scenevoice-hf-tts` wrapper and `SCENEVOICE_HF_TTS_MODEL` (`scenevoice tools set`: a local model folder, `org/name` repo id, or `https://huggingface.co/org/name` URL); SceneVoice starts the wrapper on demand over loopback, keeps the model warm across scenes (including repeatable `--scene N`), and stops it when `synth` exits (at most 2500 characters per scene; optional `--instruction`). `--model local-http` sends no saved API keys, makes no direct hosted call, and posts script text only to your configured loopback URL (`SCENEVOICE_LOCAL_HTTP_URL`, optional model name via `SCENEVOICE_LOCAL_HTTP_MODEL`, default `tts-1`, at most 2500 characters per scene); you verify what your server runs and whether it incurs charges (`tools check` verifies HTTP reachability only). The options are in the `--help` text below.
 
 Example:
 
@@ -81,7 +81,7 @@ Options, copied from `--help`:
 
 ```text
 usage: scenevoice synth [-h] --out OUT --voice VOICE --model
-                        {gemini-3.8-flash-tts,gemini-3.8-flash-lite-tts,eleven_flash_v2_5,eleven_v4,kokoro,piper,qwen3-tts-customvoice}
+                        {gemini-3.8-flash-tts,gemini-3.8-flash-lite-tts,eleven_flash_v2_5,eleven_v4,piper,hf-tts,local-http}
                         [--language LANGUAGE] [--instruction INSTRUCTION] [--scene N]
                         [--progress {text,json}]
                         [plan]
@@ -98,36 +98,39 @@ options:
                         Laomedeia, Leda, Orus, Puck, Pulcherrima, Rasalgethi, Sadachbia,
                         Sadaltager, Schedar, Sulafat, Umbriel, Vindemiatrix, Zephyr,
                         Zubenelgenubi; with an ElevenLabs model, an ElevenLabs voice ID instead
-                        (checked only as non-blank); with a Kokoro model, an English voice name
-                        (af_*, am_*, bf_* or bm_*) cached for hexgrad/Kokoro-82M, exact match;
-                        with a Piper model, an English voice name (en_*) from
-                        SCENEVOICE_PIPER_VOICES_DIR, exact match; with a Qwen model, one of the 9
-                        Qwen voices (serena, vivian, uncle_fu, ryan, aiden, ono_anna, sohee, eric,
-                        dylan), exact match
-  --model {gemini-3.8-flash-tts,gemini-3.8-flash-lite-tts,eleven_flash_v2_5,eleven_v4,kokoro,piper,qwen3-tts-customvoice}
+                        (checked only as non-blank); with a Piper model, an English voice name
+                        (en_*) from SCENEVOICE_PIPER_VOICES_DIR, exact match; with hf-tts, a
+                        speaker name supported by the configured Hugging Face model (checked only
+                        as non-blank); with local-http, a pre-built voice name accepted by your
+                        server (checked only as non-blank)
+  --model {gemini-3.8-flash-tts,gemini-3.8-flash-lite-tts,eleven_flash_v2_5,eleven_v4,piper,hf-tts,local-http}
                         TTS model (required, no default); the provider is inferred from it:
                         gemini-3.8-flash-tts and gemini-3.8-flash-lite-tts use Vertex,
-                        eleven_flash_v2_5 and eleven_v4 use ElevenLabs, kokoro runs on this
-                        computer (no key; uses your installed kokoro and cached hexgrad/Kokoro-82M
-                        voices), piper runs on this computer (no key; uses your installed piper
-                        and SCENEVOICE_PIPER_VOICES_DIR), qwen3-tts-customvoice runs on this
-                        computer (no key; uses your installed mlx_audio.tts.generate and
-                        SCENEVOICE_QWEN_MODEL)
+                        eleven_flash_v2_5 and eleven_v4 use ElevenLabs, piper runs on this
+                        computer (no key; uses your installed piper and
+                        SCENEVOICE_PIPER_VOICES_DIR), hf-tts runs on this computer (no key,
+                        offline; uses your installed scenevoice-hf-tts wrapper and
+                        SCENEVOICE_HF_TTS_MODEL), local-http posts to your loopback server at
+                        SCENEVOICE_LOCAL_HTTP_URL (SceneVoice sends no saved API keys, makes no
+                        direct hosted call, and posts only to loopback; you verify what your
+                        server runs and whether it charges; optional model name via
+                        SCENEVOICE_LOCAL_HTTP_MODEL)
   --language LANGUAGE   language code, Gemini models only (default for a Gemini model: en-GB)
   --instruction INSTRUCTION
-                        delivery style instruction, Gemini models only (no default: omit it for no
-                        style); write --instruction=TEXT when TEXT starts with '-'
+                        delivery style instruction for Gemini, hf-tts and local-http models only
+                        (no default: omit it for no style); write --instruction=TEXT when TEXT
+                        starts with '-'
   --scene N             regenerates only scene N with one provider call and replaces
-                        DIR/audio/NNN.wav; --out and DIR/audio must already exist; pass the
-                        original --voice, --model, --language and --instruction again (they are
-                        checked against DIR/synth_record.json)
+                        DIR/audio/NNN.wav (repeatable: --scene 1 --scene 3); --out and DIR/audio
+                        must already exist; pass the original --voice, --model, --language and
+                        --instruction again (they are checked against DIR/synth_record.json)
   --progress {text,json}
                         progress format: text (default) or json (JSON lines on stderr)
 ```
 
 ## scenevoice align
 
-Writes `line_timings.json` in the pack folder, which `pack --editor resolve` uses for line markers. For ElevenLabs scenes the start times are normally read from `synth_record.json`, at no cost, with no key and no call. With no `synth_record.json` file, every scene is transcribed like a Gemini scene. An ElevenLabs scene whose recorded text does not match the script (it was edited after voicing; `eleven_v4` audio tags or normalised text may also cause this) stops the run when you give no `--aligner`, and nothing is sent: run `synth --scene N` again, or pass `--aligner local` to time the existing audio at no cost, or `--aligner openrouter` to transcribe it. Each transcribed scene is one hosted OpenRouter Whisper call, which uses provider quota and needs `OPENROUTER_API_KEY`. With `--aligner local` those scenes are instead aligned on this computer, with no key, no call and no cost: `whisper-cli` (whisper.cpp) transcribes the audio and the words are matched to the script text. It needs `whisper-cli` and a model file named by `SCENEVOICE_WHISPER_MODEL` (`scenevoice tools set`); SceneVoice installs and downloads none of them. Only the `base.en` model with English has been measured. Scenes of a Kokoro, Piper or Qwen pack are aligned on this computer unless you pass `--aligner openrouter`, which transcribes them too, with one hosted call per scene (it needs the key and uses quota). Run it after `synth` and before `pack`. Its behaviour is pinned by the tests under `tests/align` and `tests/cli`.
+Writes `line_timings.json` in the pack folder, which `pack --editor resolve` uses for line markers. For ElevenLabs scenes the start times are normally read from `synth_record.json`, at no cost, with no key and no call. With no `synth_record.json` file, every scene is transcribed like a Gemini scene. An ElevenLabs scene whose recorded text does not match the script (it was edited after voicing; `eleven_v4` audio tags or normalised text may also cause this) stops the run when you give no `--aligner`, and nothing is sent: run `synth --scene N` again, or pass `--aligner local` to time the existing audio at no cost, or `--aligner openrouter` to transcribe it. Each transcribed scene is one hosted OpenRouter Whisper call, which uses provider quota and needs `OPENROUTER_API_KEY`. With `--aligner local` those scenes are instead aligned on this computer, with no key, no call and no cost: `whisper-cli` (whisper.cpp) transcribes the audio and the words are matched to the script text. It needs `whisper-cli` and a model file named by `SCENEVOICE_WHISPER_MODEL` (`scenevoice tools set`); SceneVoice installs and downloads none of them. Only the `base.en` model with English has been measured. Scenes of a Piper, Hugging Face TTS or Local HTTP pack are aligned on this computer unless you pass `--aligner openrouter`, which transcribes them too, with one hosted call per scene (it needs the key and uses quota). Run it after `synth` and before `pack`. Its behaviour is pinned by the tests under `tests/align` and `tests/cli`.
 
 Example:
 
@@ -144,11 +147,11 @@ Writes DIR/line_timings.json. Start times come from DIR/synth_record.json where 
 allows it, and otherwise from one hosted OpenRouter transcription call per transcribed scene,
 which needs OPENROUTER_API_KEY (from the environment, the key file or .env; see "scenevoice
 keys"). With --aligner local those scenes are aligned on this computer instead, with no key and no
-network. Without --aligner, scenes of a Kokoro, Piper or Qwen pack are aligned on this computer;
---aligner openrouter transcribes them with one hosted call per scene instead. Without --aligner,
-an ElevenLabs scene whose recorded text differs from the plan stops the run; --aligner local or
-openrouter times it. Aligning on this computer needs whisper-cli and its model, which you install
-yourself (see "scenevoice tools").
+network. Without --aligner, scenes of a Piper, Hugging Face TTS or Local HTTP pack are aligned on
+this computer; --aligner openrouter transcribes them with one hosted call per scene instead.
+Without --aligner, an ElevenLabs scene whose recorded text differs from the plan stops the run;
+--aligner local or openrouter times it. Aligning on this computer needs whisper-cli and its model,
+which you install yourself (see "scenevoice tools").
 
 positional arguments:
   [PLAN] DIR            optional plan JSON file (default: stdin), then the pack folder holding the
@@ -328,7 +331,7 @@ options:
 
 ## scenevoice tools
 
-SceneVoice installs and downloads nothing: it looks for commands you installed yourself on your `PATH`, and never uses a copy from its own environment. Their model settings are `SCENEVOICE_WHISPER_MODEL`, `SCENEVOICE_PIPER_VOICES_DIR` and `SCENEVOICE_QWEN_MODEL`. A setting is taken from the environment first, then from the per-user tools file; `./.env` is not read for them. The tools file is `tools.env`, usually in `~/.config/scenevoice/` (or `$XDG_CONFIG_HOME/scenevoice/`); `SCENEVOICE_TOOLS_FILE` names another one. The subcommands are below.
+SceneVoice installs and downloads nothing: it looks for commands you installed yourself on your `PATH`, and never uses a copy from its own environment. Their settings are `SCENEVOICE_WHISPER_MODEL`, `SCENEVOICE_PIPER_VOICES_DIR`, `SCENEVOICE_HF_TTS_MODEL`, `SCENEVOICE_LOCAL_HTTP_URL` and `SCENEVOICE_LOCAL_HTTP_MODEL`. A setting is taken from the environment first, then from the per-user tools file; `./.env` is not read for them. The tools file is `tools.env`, usually in `~/.config/scenevoice/` (or `$XDG_CONFIG_HOME/scenevoice/`); `SCENEVOICE_TOOLS_FILE` names another one. The subcommands are below.
 
 Example:
 
@@ -389,20 +392,20 @@ scenevoice tools check
 Options, copied from `--help`:
 
 ```text
-usage: scenevoice tools check [-h] [--tool {whisper-cli,piper,kokoro,mlx_audio.tts.generate}]
+usage: scenevoice tools check [-h] [--tool {whisper-cli,piper,local-http,scenevoice-hf-tts}]
 
 Runs a short test with each tool that is present and prints one JSON line saying which are
 available.
 
 options:
   -h, --help            show this help message and exit
-  --tool {whisper-cli,piper,kokoro,mlx_audio.tts.generate}
+  --tool {whisper-cli,piper,local-http,scenevoice-hf-tts}
                         check only this tool
 ```
 
 ### scenevoice tools set
 
-Saves one setting in the per-user tools file. A path must be absolute; the Qwen model may also be a repository id.
+Saves one setting in the per-user tools file. Paths must be absolute; `SCENEVOICE_HF_TTS_MODEL` accepts an absolute path, `https://huggingface.co/org/name`, or `org/name`; `SCENEVOICE_LOCAL_HTTP_URL` must be a loopback `http://` URL and `SCENEVOICE_LOCAL_HTTP_MODEL` is a model name.
 
 Example:
 
@@ -415,11 +418,15 @@ Options, copied from `--help`:
 ```text
 usage: scenevoice tools set [-h] NAME VALUE
 
-Saves one setting in the per-user tools file. A path must be absolute.
+Saves one setting in the per-user tools file. Paths must be absolute; SCENEVOICE_HF_TTS_MODEL
+accepts an absolute path, https://huggingface.co/org/name, or org/name; SCENEVOICE_LOCAL_HTTP_URL
+must be a loopback http:// URL and SCENEVOICE_LOCAL_HTTP_MODEL is a model name.
 
 positional arguments:
-  NAME        one of: SCENEVOICE_WHISPER_MODEL, SCENEVOICE_PIPER_VOICES_DIR, SCENEVOICE_QWEN_MODEL
-  VALUE       an absolute path, or for the Qwen model also a repository id
+  NAME        one of: SCENEVOICE_WHISPER_MODEL, SCENEVOICE_PIPER_VOICES_DIR,
+              SCENEVOICE_LOCAL_HTTP_URL, SCENEVOICE_LOCAL_HTTP_MODEL, SCENEVOICE_HF_TTS_MODEL
+  VALUE       an absolute path, an HF TTS repository id / Hugging Face URL, a loopback http:// URL
+              (SCENEVOICE_LOCAL_HTTP_URL), or a model name (SCENEVOICE_LOCAL_HTTP_MODEL)
 
 options:
   -h, --help  show this help message and exit
@@ -443,7 +450,8 @@ usage: scenevoice tools remove [-h] NAME
 Removes one setting from the per-user tools file.
 
 positional arguments:
-  NAME        one of: SCENEVOICE_WHISPER_MODEL, SCENEVOICE_PIPER_VOICES_DIR, SCENEVOICE_QWEN_MODEL
+  NAME        one of: SCENEVOICE_WHISPER_MODEL, SCENEVOICE_PIPER_VOICES_DIR,
+              SCENEVOICE_LOCAL_HTTP_URL, SCENEVOICE_LOCAL_HTTP_MODEL, SCENEVOICE_HF_TTS_MODEL
 
 options:
   -h, --help  show this help message and exit

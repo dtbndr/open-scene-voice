@@ -6,7 +6,7 @@ import sys
 
 import pytest
 from align_run_helper import BODIES, KEY, NoTerminal, pack_dir, record_entries
-from record_helper import eleven_entry, kokoro_entry, write_record
+from record_helper import eleven_entry, piper_entry, write_record
 from tools_helper import fake_whisper_tools
 
 from scenevoice.align import split_sentences
@@ -160,7 +160,7 @@ def test_missing_whisper_never_falls_back_to_openrouter_paid_call_without_confir
     # security criterion: paid call without confirm; a local-voice pack with no flag and no whisper-cli fails
     # plainly, naming the tool, even with a key at hand
     plan, out, wavs = pack_dir(tmp_path, BODIES)
-    write_record(out, *[kokoro_entry(n, w) for n, w in enumerate(wavs, 1)])
+    write_record(out, *[piper_entry(n, w) for n, w in enumerate(wavs, 1)])
     environ = fake_whisper_tools(tmp_path, b"{}")
     (tmp_path / "user-bin" / ("whisper-cli.cmd" if sys.platform == "win32" else "whisper-cli")).unlink()
     use_environment(monkeypatch, environ)

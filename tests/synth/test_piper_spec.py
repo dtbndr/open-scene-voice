@@ -32,7 +32,7 @@ def _ready_env(tmp_path):
 
 def test_piper_resolves_to_a_keyless_local_spec_with_dynamic_voices():
     # P1: Piper is chosen by --model piper alone; no key, language or instruction; voices come from the user's folder.
-    assert "piper" in MODELS and [spec.id for spec in PROVIDERS] == ["vertex", "elevenlabs", "kokoro", "piper", "qwen"]
+    assert "piper" in MODELS and [spec.id for spec in PROVIDERS] == ["vertex", "elevenlabs", "piper", "hf_tts", "local_http"]
     spec = provider_for_model("piper")
     assert spec is not None and spec.models == ("piper",)
     assert spec.voices == ()

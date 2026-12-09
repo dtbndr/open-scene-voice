@@ -290,7 +290,7 @@ def test_p1_catalog_route_is_merged_by_run_web_and_equals_the_registry_voices_an
     assert recorder.run(serve=serve, no_open=True, environ=env) == 0
     assert results[0].status == 200
     by_id = {spec.id: spec for spec in PROVIDERS}
-    assert list(by_id) == ["vertex", "elevenlabs", "kokoro", "piper", "qwen"]
+    assert list(by_id) == ["vertex", "elevenlabs", "piper", "hf_tts", "local_http"]
     body = results[0].json()
     assert isinstance(body["aligner_checking"], bool)
     assert body == {

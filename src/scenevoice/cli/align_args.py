@@ -13,7 +13,7 @@ def add_align_parser(subparsers) -> None:
         "call per transcribed scene, which needs OPENROUTER_API_KEY "
         '(from the environment, the key file or .env; see "scenevoice keys"). '
         "With --aligner local those scenes are aligned on this computer instead, "
-        "with no key and no network. Without --aligner, scenes of a Kokoro, Piper or Qwen pack are aligned on this "
+        "with no key and no network. Without --aligner, scenes of a Piper, Hugging Face TTS or Local HTTP pack are aligned on this "
         "computer; --aligner openrouter transcribes them with one hosted call per scene instead. "
         "Without --aligner, an ElevenLabs scene whose recorded text differs from the plan stops the run; "
         "--aligner local or openrouter times it. "

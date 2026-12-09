@@ -69,7 +69,7 @@ def captured_scene(monkeypatch):
 
 def test_scene_parses_to_int_and_reaches_core(captured_scene):
     assert main(argv("--scene", "2"), provider_factory=lambda e, m: None) == 0
-    assert captured_scene == [2]
+    assert captured_scene == [[2]]
 
 
 def test_omitted_scene_passes_none(captured_scene):
@@ -77,9 +77,10 @@ def test_omitted_scene_passes_none(captured_scene):
     assert captured_scene == [None]
 
 
-def test_repeated_scene_keeps_last(captured_scene):
-    main(argv("--scene", "1", "--scene", "3"), provider_factory=lambda e, m: None)
-    assert captured_scene == [3]
+def test_repeated_scene_passes_all_ordinals(captured_scene):
+    # P0: repeatable --scene N passes all requested ordinals as list[int] to run_synth.
+    assert main(argv("--scene", "1", "--scene", "3"), provider_factory=lambda e, m: None) == 0
+    assert captured_scene == [[1, 3]]
 
 
 @pytest.mark.parametrize("token", ["abc"])

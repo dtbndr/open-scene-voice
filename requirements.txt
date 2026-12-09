@@ -1,4 +1,5 @@
 -e .
+-e packages/scenevoice-hf-tts
 python-dotenv==1.2.3
 numpy==2.5.3
 scipy==1.18.1

@@ -33,9 +33,9 @@ FIVE = (
     "gemini-3.8-flash-lite-tts",
     "eleven_flash_v2_5",
     "eleven_v4",
-    "kokoro",
     "piper",
-    "qwen3-tts-customvoice",
+    "hf-tts",
+    "local-http",
 )
 
 
@@ -49,7 +49,13 @@ def test_elevenlabs_fields():
 
 
 def test_char_limits():
-    assert CHAR_LIMITS == {"eleven_flash_v2_5": 40000, "eleven_v4": 10000, "kokoro": 5000, "piper": 5000, "qwen3-tts-customvoice": 2500}
+    assert CHAR_LIMITS == {
+        "eleven_flash_v2_5": 40000,
+        "eleven_v4": 10000,
+        "piper": 5000,
+        "hf-tts": 2500,
+        "local-http": 2500,
+    }
 
 
 @pytest.mark.parametrize(
@@ -65,7 +71,7 @@ def test_known_models_resolve_to_their_provider(model, spec):
 
 @pytest.mark.parametrize(
     "model",
-    ["", "eleven_v3"],
+    ["", "eleven_v3", "kokoro", "qwen3-tts-customvoice"],
 )
 def test_other_models_resolve_to_none(model):
     assert provider_for_model(model) is None

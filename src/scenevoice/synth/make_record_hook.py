@@ -32,6 +32,7 @@ def make_record_hook(
             language=settings.language,
             instruction=settings.instruction,
             alignment=audio.alignment,
+            model_ref=settings.model_ref,
         )
         try:
             data = serialize_record([held[key] for key in sorted(held)])

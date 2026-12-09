@@ -20,3 +20,4 @@ class ProjectFacts:
     record: RecordRead
     timings: TimingsRead
     beats: str
+    hf_tts_model: str | None = None

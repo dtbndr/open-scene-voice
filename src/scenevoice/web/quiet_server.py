@@ -6,6 +6,7 @@ class QuietServer(ThreadingHTTPServer):
     """Threaded server that adopts a bound socket, exits with Control-C and prints nothing, ever."""
 
     daemon_threads = True
+    request_queue_size = 64
 
     @property
     def port(self) -> int:

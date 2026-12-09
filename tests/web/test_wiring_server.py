@@ -283,3 +283,53 @@ def test_an_unexpected_handler_error_prints_nothing(bound, capfd) -> None:
     finally:
         server.server_close()
     assert capfd.readouterr() == ("", "")
+
+
+def test_p1_quiet_server_listen_backlog_handles_concurrent_page_load_burst(bound) -> None:
+    """P1: QuietServer listen backlog avoids ERR_CONNECTION_RESET on cold direct-load bursts."""
+    allowlist = {"app.css": b"body { color: black; }"}
+    port = bound.getsockname()[1]
+    token = make_token()
+    server = make_server(
+        bound, {}, make_gate(token, port), timeout=1.0, static=lambda r: serve_static(r, allowlist)
+    )
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    thread.start()
+    try:
+        assert server.request_queue_size >= 64
+        results: list[int] = []
+        errors: list[BaseException] = []
+        barrier = threading.Barrier(20)
+
+        def fetch() -> None:
+            try:
+                barrier.wait(timeout=5.0)
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5.0)
+                try:
+                    conn.request(
+                        "GET",
+                        "/app.css",
+                        headers={
+                            "Host": f"127.0.0.1:{port}",
+                            "Cookie": f"{cookie_name(port)}={token}",
+                        },
+                    )
+                    resp = conn.getresponse()
+                    resp.read()
+                    results.append(resp.status)
+                finally:
+                    conn.close()
+            except BaseException as exc:
+                errors.append(exc)
+
+        workers = [threading.Thread(target=fetch) for _ in range(20)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=10.0)
+        assert errors == []
+        assert results == [200] * 20
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)

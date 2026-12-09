@@ -12,3 +12,4 @@ class RecordItem:
     language: str | None
     instruction: str | None
     characters: str | None
+    model_ref: str | None = None

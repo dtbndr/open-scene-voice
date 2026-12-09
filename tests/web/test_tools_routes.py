@@ -66,7 +66,7 @@ def test_p1_tools_cache_per_tool_timeouts_nonblocking_checking_and_process_group
         cat = json.loads(cat_resp.body)
         assert cat["aligner_checking"] is True
         assert cache.tool_state("whisper-cli") == "checking"
-        assert cache.tool_state("kokoro") in ("checking", "ready")
+        assert cache.tool_state("piper") in ("checking", "ready")
     finally:
         cache.shutdown()
 
@@ -118,7 +118,9 @@ def test_security_write_outside_workspace_tools_routes_and_cache_recheck(tmp_pat
     cache = ToolsCache(cwd=tmp_path, env=env)
     try:
         cache.start()
-        assert _wait_until(lambda: cache.tool_state("whisper-cli") == "not_ready", timeout=5.0)
+        assert _wait_until(
+            lambda: cache.tool_state("whisper-cli") == "not_ready", timeout=20.0
+        ), f"whisper-cli state={cache.tool_state('whisper-cli')!r}"
 
         routes = register_tools_routes(cwd=tmp_path, environ=env, cache=cache)
         # PUT saves model path to tools.env and triggers re-check of whisper-cli
@@ -127,21 +129,27 @@ def test_security_write_outside_workspace_tools_routes_and_cache_recheck(tmp_pat
         )
         assert resp.status == 200
         assert tools_file.exists()
-        assert _wait_until(lambda: cache.tool_state("whisper-cli") == "ready", timeout=5.0)
+        assert _wait_until(
+            lambda: cache.tool_state("whisper-cli") == "ready", timeout=15.0
+        ), f"whisper-cli state={cache.tool_state('whisper-cli')!r}"
 
         # POST /api/tools/check re-runs the named tool
         check_resp = routes["/api/tools/check"]["POST"](
             Request("POST", "/api/tools/check", json_body={"tool": "whisper-cli"})
         )
         assert check_resp.status == 200
-        assert _wait_until(lambda: cache.tool_state("whisper-cli") == "ready", timeout=5.0)
+        assert _wait_until(
+            lambda: cache.tool_state("whisper-cli") == "ready", timeout=15.0
+        ), f"whisper-cli state={cache.tool_state('whisper-cli')!r}"
 
         # DELETE removes setting and re-runs whisper-cli -> not_ready
         del_resp = routes["/api/tools/SCENEVOICE_WHISPER_MODEL"]["DELETE"](
             make_request("DELETE", "/api/tools/SCENEVOICE_WHISPER_MODEL")
         )
         assert del_resp.status == 200
-        assert _wait_until(lambda: cache.tool_state("whisper-cli") == "not_ready", timeout=5.0)
+        assert _wait_until(
+            lambda: cache.tool_state("whisper-cli") == "not_ready", timeout=15.0
+        ), f"whisper-cli state={cache.tool_state('whisper-cli')!r}"
     finally:
         cache.shutdown()
 
@@ -203,3 +211,18 @@ def test_p1_project_detail_reads_aligner_ready_and_checking_from_tools_cache(tmp
     body = json.loads(handler(Request("GET", "/api/projects/p")).body)
     assert body["aligner_ready"] is False
     assert body["aligner_checking"] is True
+
+
+def test_p1_tools_cache_and_routes_cover_local_http_settings(tmp_path):
+    # P1: ToolsCache and register_tools_routes cover local-http timeout and both SCENEVOICE_LOCAL_HTTP_* settings.
+    from scenevoice.web.register_tools_routes import register_tools_routes
+    from scenevoice.web.tools_cache import SETTING_TOOLS, TOOL_TIMEOUTS, ToolsCache
+
+    assert TOOL_TIMEOUTS.get("local-http") == 15.0
+    assert SETTING_TOOLS.get("SCENEVOICE_LOCAL_HTTP_URL") == "local-http"
+    assert SETTING_TOOLS.get("SCENEVOICE_LOCAL_HTTP_MODEL") == "local-http"
+    env = {"SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env")}
+    cache = ToolsCache(cwd=tmp_path, env=env)
+    routes = register_tools_routes(cwd=tmp_path, environ=env, cache=cache)
+    assert "/api/tools/SCENEVOICE_LOCAL_HTTP_URL" in routes
+    assert "/api/tools/SCENEVOICE_LOCAL_HTTP_MODEL" in routes

@@ -66,6 +66,16 @@ def test_security_key_leak_tool_env_drops_all_no_proxy_case_variants_and_uses_up
     assert not any(k != k.upper() and k.upper() in {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"} for k in env)
 
 
+def test_security_offline_download_prevention_tool_env_sets_transformers_offline():
+    # P2 security (read/write outside workspace / offline download prevention): tool_env sets
+    # TRANSFORMERS_OFFLINE=1 alongside HF_HUB_OFFLINE=1.
+    from scenevoice.tools.run import tool_env
+
+    env = tool_env({"HOME": "/h", "HF_HUB_OFFLINE": "0", "TRANSFORMERS_OFFLINE": "0"})
+    assert env["HF_HUB_OFFLINE"] == "1"
+    assert env["TRANSFORMERS_OFFLINE"] == "1"
+
+
 def test_p1_tool_output_is_captured_never_inherited_and_the_excerpt_is_one_bounded_line(tmp_path, capfd):
     # P1: synth and align stdout stay empty.
     tool = fake_tool(

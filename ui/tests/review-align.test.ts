@@ -32,7 +32,7 @@ function detailOf(over: Over = {}): ProjectDetail {
   const { state = 'stale', listen = 2, ready = true, checking = false, align = true, hash = 'h1', stale = [1, 2], seconds = null, price = null } = over;
   return {
     script: { revision: REVISION, scenes: [{ ordinal: 1, characters: 10 }], total_characters: 10 },
-    audio: { scenes: [{ ordinal: 1, voiced: true, sha256: hash }], extra_ordinals: [], record: null, settings: { model: 'kokoro' } },
+    audio: { scenes: [{ ordinal: 1, voiced: true, sha256: hash }], extra_ordinals: [], record: null, settings: { model: 'piper' } },
     can: { align, synth_scene: true, pack: true },
     line_markers: { state, stale_scenes: stale, listen_scenes: listen, audio_seconds: seconds, hosted_price_usd_per_second: price },
     aligner_ready: ready,

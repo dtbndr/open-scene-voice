@@ -153,7 +153,15 @@ class ProjectRoutes(Mapping[str, Mapping[str, Handler]]):
 
     def job_context(self) -> JobContext:
         return JobContext(
-            self.root_getter, self.run, self.key_file, self.launch_dir, self.check_lock, self.script_lock, self.runner, self.events
+            self.root_getter,
+            self.run,
+            self.key_file,
+            self.launch_dir,
+            self.check_lock,
+            self.script_lock,
+            self.runner,
+            self.events,
+            environ=self.environ,
         )
 
     def __getitem__(self, path: str) -> Mapping[str, Handler]:

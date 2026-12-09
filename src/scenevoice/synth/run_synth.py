@@ -1,7 +1,10 @@
-from collections.abc import Mapping
+import signal
+import threading
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from types import FrameType
 
-from scenevoice.progress import Failure
+from scenevoice.progress import Failure, failure_kind
 from scenevoice.synth.check_elevenlabs_options import check_unsupported_options
 from scenevoice.synth.check_instruction import check_instruction
 from scenevoice.synth.check_language import check_language
@@ -13,14 +16,53 @@ from scenevoice.synth.make_record_hook import make_record_hook
 from scenevoice.synth.make_scene_event import make_scene_event
 from scenevoice.synth.make_synth_say import make_synth_say
 from scenevoice.synth.models import MODELS
-from scenevoice.synth.provider import ProviderError, ProviderFactory
-from scenevoice.synth.provider_registry import provider_for_model
+from scenevoice.synth.provider import Provider, ProviderError, ProviderFactory
+from scenevoice.synth.provider_registry import HF_TTS, provider_for_model
 from scenevoice.synth.record_settings import RecordSettings
 from scenevoice.synth.run_preflight import run_preflight
 from scenevoice.synth.serialize_record import serialize_record
 from scenevoice.synth.synth_scenes import synth_scenes
 from scenevoice.synth.write_record_file import write_record_file
-from scenevoice.tools.settings import SETTING_NAMES, resolve_setting
+from scenevoice.tools.settings import HF_TTS_MODEL, SETTING_NAMES, resolve_setting
+
+
+class _SynthStopSignals:
+    """Main-thread stop-signal guard (`SIGINT`, `SIGTERM`, Windows `SIGBREAK`) for clean provider teardown."""
+
+    def __init__(self) -> None:
+        self._previous: dict[signal.Signals, object] = {}
+        self._latched = False
+
+    def install(self) -> None:
+        if threading.current_thread() is not threading.main_thread():
+            return
+        sigs: list[signal.Signals] = [signal.SIGINT, signal.SIGTERM]
+        if hasattr(signal, "SIGBREAK"):
+            sigs.append(signal.SIGBREAK)
+        for sig in sigs:
+            self._previous[sig] = signal.signal(sig, self._on_signal)
+
+    def latch(self) -> None:
+        if not self._previous:
+            return
+        self._latched = True
+        for sig in self._previous:
+            signal.signal(sig, self._ignore)
+
+    def restore(self) -> None:
+        for sig, prev in self._previous.items():
+            if prev is not None:
+                signal.signal(sig, prev)  # type: ignore[arg-type]
+        self._previous.clear()
+
+    def _on_signal(self, signum: int, frame: FrameType | None) -> None:
+        if self._latched:
+            return
+        self.latch()
+        raise KeyboardInterrupt
+
+    def _ignore(self, signum: int, frame: FrameType | None) -> None:
+        return None
 
 
 def run_synth(
@@ -35,7 +77,7 @@ def run_synth(
     instruction: str | None,
     provider_factory: ProviderFactory,
     stderr,
-    scene: int | None = None,
+    scene: int | Sequence[int] | None = None,
     key_file_path: str | Path | None = None,
     progress_mode: str = "text",
 ) -> int:
@@ -60,11 +102,19 @@ def run_synth(
     spec = provider_for_model(model)
     if spec is None:  # unreachable after check_model; narrows the type
         return fail(f"model must be one of {', '.join(MODELS)}", "invalid_input")
+    model_ref: str | None = None
+    effective_env: Mapping[str, str] = process_env
+    if spec is HF_TTS:
+        resolved_model = resolve_setting(HF_TTS_MODEL, process_env)
+        if resolved_model.value is None:
+            return fail(resolved_model.problem or f"{HF_TTS_MODEL} is not set", "invalid_input")
+        model_ref = resolved_model.value
+        effective_env = {**process_env, HF_TTS_MODEL: model_ref}
     if spec.check_ready is not None:  # a local provider must be usable before voice membership or any output file
-        not_ready = spec.check_ready(process_env, model)
+        not_ready = spec.check_ready(effective_env, model)
         if not_ready is not None:
             return fail(not_ready, "invalid_input")
-    voices = spec.voices_for(process_env)
+    voices = spec.voices_for(effective_env)
     violation = check_voice(voice, voices, spec.voice_error_for(voices))
     if violation is None:
         violation = check_unsupported_options(spec, language, instruction)
@@ -85,13 +135,13 @@ def run_synth(
     def body_check(scenes):
         return spec.check_body_limit(scenes, model)
 
-    settings = RecordSettings(voice, model, language, instruction)
+    settings = RecordSettings(voice, model, language, instruction, model_ref=model_ref)
 
     def note(text: str) -> None:
         say("NOTE " + text)
 
     prepared = run_preflight(
-        plan_path, stdin, process_env, dotenv_path, out_dir, scene,
+        plan_path, stdin, effective_env, dotenv_path, out_dir, scene,
         spec=spec, body_check=body_check, settings=settings, note=note,
         key_file_path=key_file_path, model=model, check_ready=False,
     )  # fmt: skip
@@ -108,22 +158,37 @@ def run_synth(
     else:  # scene mode: the parsed entries stay in memory; the record is never re-read (D12)
         record_hook = make_record_hook(out_dir, settings, prepared.entries)
     # A keyless provider gets only safe runtime paths and resolved tool settings.
-    factory_env = prepared.env if spec.env_names else _keyless_factory_env(process_env)
+    factory_env = prepared.env if spec.env_names else _keyless_factory_env(effective_env)
+    provider: Provider | None = None
+    signals = _SynthStopSignals()
+    signals.install()
     try:
-        if spec.env_names:
-            provider = provider_factory(factory_env, model)
-        else:
-            provider = provider_factory(factory_env, model, directory=out_dir)
-    except ProviderError as error:
-        return fail(str(error), "other")
-    failure = synth_scenes(
-        prepared.scenes, instruction, voice, language, out_dir, provider,
-        (lambda text: None) if json_mode else say, prepared.total,
-        plan=prepared.plan, record_hook=record_hook,
-        scene_event=make_scene_event(say) if json_mode else None,
-    )  # fmt: skip
-    if failure is not None:
-        return fail(failure, "other")  # a Failure keeps its own kind
+        try:
+            if spec.env_names:
+                provider = provider_factory(factory_env, model)
+            else:
+                provider = provider_factory(factory_env, model, directory=out_dir)
+        except ProviderError as error:
+            kind = error.kind or failure_kind("tts", error.status, transport=error.transport)
+            return fail(Failure(str(error), kind, status=error.status), "other")
+        failure = synth_scenes(
+            prepared.scenes, instruction, voice, language, out_dir, provider,
+            (lambda text: None) if json_mode else say, prepared.total,
+            plan=prepared.plan, record_hook=record_hook,
+            scene_event=make_scene_event(say) if json_mode else None,
+        )  # fmt: skip
+        if failure is not None:
+            return fail(failure, "other")  # a Failure keeps its own kind
+    except KeyboardInterrupt:
+        return fail("interrupted", "other")
+    finally:
+        signals.latch()
+        try:
+            close = getattr(provider, "close", None)
+            if callable(close):
+                close()
+        finally:
+            signals.restore()
     say(final_ok_text(prepared.scenes, scene, out_dir))
     return 0
 
@@ -134,6 +199,7 @@ _KEYLESS_ENV_VARS = (
     "TMPDIR",
     "XDG_CONFIG_HOME",
     "XDG_CACHE_HOME",
+    "SCENEVOICE_TOOLS_FILE",
     "HF_HOME",
     "HF_HUB_CACHE",
     "SYSTEMROOT",

@@ -268,3 +268,31 @@ def test_malformed_file_returns_violation(tmp_path):
     assert isinstance(result, Violation)
     assert result.message == MALFORMED
     assert result.line is None
+
+
+@pytest.mark.parametrize(
+    ("overrides", "parses"),
+    [
+        pytest.param({"instruction": None}, True, id="null-instruction"),
+        pytest.param({"instruction": "Speak warmly."}, True, id="string-instruction"),
+        pytest.param({"language": "en-GB"}, False, id="rejects-language"),
+        pytest.param({"alignment": copy.deepcopy(ALIGNMENT)}, False, id="rejects-alignment"),
+    ],
+)
+def test_p1_local_http_record_entry_validates_by_capabilities(overrides, parses):
+    # P1: parse_record validates local-http by ProviderSpec capabilities (accepts instruction, rejects language/alignment).
+    item = {
+        "ordinal": 1,
+        "sha256": SHA,
+        "voice": "alloy",
+        "model": "local-http",
+        "language": None,
+        "instruction": None,
+        "alignment": None,
+        **overrides,
+    }
+    result = parse(item)
+    assert isinstance(result, tuple) is parses
+    if parses:
+        assert result[0].instruction == item["instruction"]
+

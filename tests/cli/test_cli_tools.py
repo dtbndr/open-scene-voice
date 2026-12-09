@@ -104,3 +104,73 @@ def test_p1_tools_check_with_tool_runs_only_that_tool(tmp_path, monkeypatch, cap
     tools = report(capsys)["tools"]
     assert [t["name"] for t in tools] == ["whisper-cli"]
     assert tools[0]["available"] is True
+
+
+def test_p1_tools_status_and_check_wire_local_http(monkeypatch, user_bin, capsys):
+    # P1: `tools status` reports `local-http` without network I/O; `tools check --tool local-http` probes /v1/models.
+    import http.server
+    import threading
+
+    class _Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_GET(self):
+            body = b'{"data": []}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        monkeypatch.setenv("SCENEVOICE_LOCAL_HTTP_URL", f"http://127.0.0.1:{port}/v1")
+        assert main(["tools", "status"]) == 0
+        by_name = {t["name"]: t for t in report(capsys)["tools"]}
+        assert by_name["local-http"]["available"] is True
+        assert by_name["local-http"]["path"] == f"http://127.0.0.1:{port}"
+
+        assert main(["tools", "check", "--tool", "local-http"]) == 0
+        checked = report(capsys)["tools"]
+        assert [t["name"] for t in checked] == ["local-http"]
+        assert checked[0]["available"] is True
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(5.0)
+
+
+def test_p1_tools_status_and_check_wire_hf_tts_with_optional_speakers(tmp_path, monkeypatch, user_bin, capsys):
+    # P1: `tools status` reports `scenevoice-hf-tts` without spawning and omits `speakers`;
+    # `tools check --tool scenevoice-hf-tts` runs `--check` and includes `speakers` only for tools that report them.
+    model_dir = tmp_path / "hf-model"
+    model_dir.mkdir()
+    (model_dir / "config.json").write_text('{"model_type": "vits"}', encoding="utf-8")
+    ran_marker = tmp_path / "ran"
+    fake_tool(
+        user_bin,
+        "scenevoice-hf-tts",
+        "import json\n"
+        f"open({str(ran_marker)!r}, 'w').write('ran')\n"
+        "print(json.dumps({'ok': True, 'model': 'local', 'backend': 'transformers', "
+        "'speakers': ['vivian', 'ryan'], 'supports_instructions': True}))",
+    )
+    monkeypatch.setenv("SCENEVOICE_HF_TTS_MODEL", str(model_dir))
+
+    assert main(["tools", "status"]) == 0
+    by_name = {t["name"]: t for t in report(capsys)["tools"]}
+    assert "scenevoice-hf-tts" in by_name
+    assert by_name["scenevoice-hf-tts"]["available"] is True
+    assert "speakers" not in by_name["scenevoice-hf-tts"]
+    assert "speakers" not in by_name["whisper-cli"]
+    assert not ran_marker.exists()
+
+    assert main(["tools", "check", "--tool", "scenevoice-hf-tts"]) == 0
+    checked = report(capsys)["tools"]
+    assert [t["name"] for t in checked] == ["scenevoice-hf-tts"]
+    assert checked[0]["available"] is True
+    assert checked[0]["speakers"] == ["vivian", "ryan"]
+    assert ran_marker.exists()

@@ -163,7 +163,13 @@ def test_env_example_matches_env_names():
     # Order and sample values are the owner's to choose.
     lines = (ROOT / ".env.example").read_text().splitlines()
     names = [ln.split("=", 1)[0] for ln in lines if ln and not ln.startswith("#")]
-    tool_settings = {"SCENEVOICE_WHISPER_MODEL", "SCENEVOICE_PIPER_VOICES_DIR", "SCENEVOICE_QWEN_MODEL"}
+    tool_settings = {
+        "SCENEVOICE_WHISPER_MODEL",
+        "SCENEVOICE_PIPER_VOICES_DIR",
+        "SCENEVOICE_LOCAL_HTTP_URL",
+        "SCENEVOICE_LOCAL_HTTP_MODEL",
+        "SCENEVOICE_HF_TTS_MODEL",
+    }
     used = {*ENV_NAMES, *ELEVENLABS_ENV_NAMES, *ALIGN_ENV_NAMES, *tool_settings}
     assert len(names) == len(set(names))
     assert set(names) == used

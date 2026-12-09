@@ -53,7 +53,7 @@ def _read(
     scenes = plan.scenes if isinstance(plan, PlanRun) else ()
     revision = description["revision"]
     assert revision is None or isinstance(revision, str)
-    facts = read_project_facts(directory, key_file, _script_state(script, plan), scenes, revision)
+    facts = read_project_facts(directory, key_file, _script_state(script, plan), scenes, revision, environ)
     return json_response(
         200,
         {

@@ -2,6 +2,23 @@
 
 Changes that users of the `scenevoice` command will notice. Backward compatibility is not kept between releases; anything that changes how you run a command is listed here.
 
+## 0.5.0 (2026-12-08)
+
+### New
+
+- `scenevoice synth --model local-http` voices scenes via an operator-configured OpenAI-compatible HTTP server speaking `POST /v1/audio/speech` (returning WAV) on a loopback `http://` URL (`SCENEVOICE_LOCAL_HTTP_URL`, optional `SCENEVOICE_LOCAL_HTTP_MODEL`, default `tts-1`), with a 2500-character scene limit, optional `--instruction` pass-through, and free-form pre-built `--voice` names. SceneVoice sends no saved API keys, makes no direct hosted TTS call, and posts script text only to your configured loopback URL; you verify where the configured server computes and whether it incurs charges.
+- `scenevoice tools status|check|set|remove` and the web **Local tools** screen now manage `SCENEVOICE_LOCAL_HTTP_URL` and `SCENEVOICE_LOCAL_HTTP_MODEL` and check `local-http` (`tools check` proves HTTP reachability only, not what the server computes). The web Voice screen lists **Local HTTP** with a free-form voice input.
+- For `local-http` scenes, `scenevoice align` runs locally by default using your `whisper-cli` and `SCENEVOICE_WHISPER_MODEL`, unless you pass `--aligner openrouter`.
+- A zero-dependency companion package `scenevoice-hf-tts` (`scenevoice_hf_tts-<version>-py3-none-any.whl`, Python 3.10+) installs into an existing ML environment without changing its dependencies and serves already-cached Hugging Face TTS models offline (`mlx_audio`, `qwen_tts`, `kokoro`, and `transformers` backends, `trust_remote_code=False`) over a hardened `127.0.0.1` `/v1/audio/speech` WAV endpoint with a `READY http://127.0.0.1:<port>` lifecycle and a fast offline `--check` readiness and speaker-discovery mode. Models require `.safetensors` weights by default; cached Kokoro-82M snapshots are supported both via PyTorch (`hexgrad/Kokoro-82M` with `kokoro` + `en_core_web_sm` under a narrow `weights_only=True` layout gate allowing only a single root `.pth` and `voices/<stem>.pt` files) and on Apple Silicon via MLX (`mlx-audio` + `misaki` + `en_core_web_sm`), with automatic speaker discovery (`af_heart` default in the web app). Non-English Whisper alignment remains experimental.
+- `scenevoice synth --model hf-tts` wires `scenevoice-hf-tts` and `SCENEVOICE_HF_TTS_MODEL` (local directory, `org/name` repo ID, or `https://huggingface.co/org/name` URL) into SceneVoice as a dedicated offline local provider (2500-character scene cap, optional `--instruction`, local alignment by default): SceneVoice starts the wrapper on demand over loopback, keeps the model warm across scenes, and tears down its process group on exit or cancellation.
+- `scenevoice synth --scene N` is now repeatable (`--scene 1 --scene 3`) and the web app's **Voice the rest** runs a single `synth` job over all missing scenes, avoiding repeated model reloads for on-demand providers such as `hf-tts`.
+- The web **Local tools** and **Voice** screens now manage `scenevoice-hf-tts` / `SCENEVOICE_HF_TTS_MODEL` and populate the **Hugging Face TTS** voice dropdown automatically from speakers discovered by `scenevoice tools check` (falling back to a free-form speaker field when a model exposes no fixed speaker list).
+
+### Changed
+
+- Removed the retired Apple-Silicon-only standalone `qwen3-tts-customvoice` provider, `SCENEVOICE_QWEN_MODEL` setting, and `mlx_audio.tts.generate` tool check. Use `--model hf-tts` with `scenevoice-hf-tts` and `SCENEVOICE_HF_TTS_MODEL` to run cached Qwen3-TTS CustomVoice (and other supported Hugging Face TTS) models on macOS, Linux, or Windows.
+- Removed the standalone `--model kokoro` provider and `kokoro` tool check. Use `--model hf-tts` with `scenevoice-hf-tts` and `SCENEVOICE_HF_TTS_MODEL` to run cached Kokoro-82M snapshots (PyTorch or MLX) strictly offline.
+
 ## 0.4.0 (2026-12-05)
 
 ### New

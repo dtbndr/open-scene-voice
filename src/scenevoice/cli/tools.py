@@ -48,7 +48,15 @@ def _report(path, *, probe: bool, tool_name: str | None = None) -> int:
     tools = []
     for tool in checks:
         status = (tool.check if probe else tool.presence)(os.environ)
-        tools.append({"name": tool.name, **asdict(status)})
+        entry: dict[str, object] = {
+            "name": tool.name,
+            "available": status.available,
+            "path": status.path,
+            "message": status.message,
+        }
+        if status.speakers is not None:
+            entry["speakers"] = list(status.speakers)
+        tools.append(entry)
     settings = [{"name": name, **asdict(resolve_setting(name, os.environ))} for name in SETTING_NAMES]
     print(json.dumps({"path": str(path), "tools": tools, "settings": settings}, ensure_ascii=False))
     return 0

@@ -19,14 +19,14 @@ const catalog: Catalog = {
   providers: {
     vertex: hosted('vertex', ['gemini-3.8-flash-tts']),
     elevenlabs: hosted('elevenlabs', ['eleven_v4']),
-    kokoro: local('kokoro', ['kokoro']),
     piper: local('piper', ['piper']),
-    qwen: local('qwen', ['qwen3-tts-customvoice'])
+    local_http: local('local_http', ['local-http']),
+    hf_tts: local('hf_tts', ['hf-tts'])
   }
 };
 
 describe('free routes show no quota wording (P1, by the run model)', () => {
-  it.each(['kokoro', 'piper', 'qwen3-tts-customvoice'])('local model %s: no quota text from any selector', (model) => {
+  it.each(['piper', 'local-http', 'hf-tts'])('local model %s: no quota text from any selector', (model) => {
     const words = runWords(catalog, model);
     expect(words.free).toBe(true);
     expect(words.cancelNote).toBeNull();

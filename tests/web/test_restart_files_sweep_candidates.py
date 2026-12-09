@@ -86,15 +86,16 @@ SCENES = (PlannedScene(2, "Two", "b"), PlannedScene(5, "Five", "e"))
 SETTINGS = {"voice": "Leda", "model": "gemini-3.8-flash-tts", "language": "en-GB", "instruction": None}
 
 
-def test_one_argument_list_per_unvoiced_scene_in_order_over_one_plan_file_with_the_records_settings():
+def test_single_run_with_repeatable_scene_flags_in_order_over_one_plan_file_with_the_records_settings():
+    # P1: rest_runs returns a single synth argv containing --scene=N for every unvoiced scene in plan order.
     plan = Path(os.path.abspath("/x/plan-1.json"))
     project = Path(os.path.abspath("/w/p"))
     runs = rest_runs(plan, project, SCENES, SETTINGS)
+    assert len(runs) == 1
     assert runs == [
-        build_synth_argv(plan, project, voice="Leda", model="gemini-3.8-flash-tts", language="en-GB", instruction=None, scene=n)
-        for n in (2, 5)
+        build_synth_argv(plan, project, voice="Leda", model="gemini-3.8-flash-tts", language="en-GB", instruction=None, scene=[2, 5])
     ]
-    assert [run[-3] for run in runs] == ["--scene=2", "--scene=5"] and {run[1] for run in runs} == {str(plan)}
+    assert runs[0][-4:-2] == ["--scene=2", "--scene=5"] and runs[0][1] == str(plan)
 
 
 def test_no_scene_left_means_no_run():

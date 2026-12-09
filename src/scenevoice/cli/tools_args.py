@@ -34,10 +34,18 @@ def add_tools_parser(subparsers) -> None:
         "set",
         allow_abbrev=False,
         help="save one tool setting",
-        description="Saves one setting in the per-user tools file. A path must be absolute.",
+        description="Saves one setting in the per-user tools file. Paths must be absolute; "
+        "SCENEVOICE_HF_TTS_MODEL accepts an absolute path, "
+        "https://huggingface.co/org/name, or org/name; SCENEVOICE_LOCAL_HTTP_URL must be a "
+        "loopback http:// URL and SCENEVOICE_LOCAL_HTTP_MODEL is a model name.",
     )
     set_parser.add_argument("name", metavar="NAME", choices=SETTING_NAMES, help="one of: " + ", ".join(SETTING_NAMES))
-    set_parser.add_argument("value", metavar="VALUE", help="an absolute path, or for the Qwen model also a repository id")
+    set_parser.add_argument(
+        "value",
+        metavar="VALUE",
+        help="an absolute path, an HF TTS repository id / Hugging Face URL, "
+        "a loopback http:// URL (SCENEVOICE_LOCAL_HTTP_URL), or a model name (SCENEVOICE_LOCAL_HTTP_MODEL)",
+    )
     remove_parser = commands.add_parser(
         "remove",
         allow_abbrev=False,

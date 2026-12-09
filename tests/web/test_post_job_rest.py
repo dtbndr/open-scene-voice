@@ -46,18 +46,27 @@ def rest_body(bodies=BODIES3[1:], **changes):
 # --- rest ------------------------------------------------------------------------------------------------------------
 
 
-def test_rest_runs_one_child_per_unvoiced_scene_in_order_over_the_one_plan_file_with_the_records_settings(stub_cli, tmp_path):
-    bed = bed_with(stub_cli, tmp_path, stderr_lines=[done_line(1)])
+def test_p1_build_synth_argv_emits_repeatable_scene_flags_in_order_and_preserves_single_int(tmp_path):
+    # P1: build_synth_argv accepts int | Sequence[int] | None, emitting --scene=N per ordinal in order.
+    plan = tmp_path / "plan.json"
+    out = tmp_path / "proj"
+    single = build_synth_argv(plan, out, voice="Leda", model=MODEL, language="en-GB", instruction=None, scene=2)
+    assert single[-3:] == ["--scene=2", "--progress", "json"]
+    multi = build_synth_argv(plan, out, voice="Leda", model=MODEL, language="en-GB", instruction=None, scene=[2, 3])
+    assert multi[-4:] == ["--scene=2", "--scene=3", "--progress", "json"]
+
+
+def test_rest_runs_one_child_with_repeatable_scene_flags_over_the_one_plan_file_with_the_records_settings(stub_cli, tmp_path):
+    # P1: Voice the rest runs one synth subprocess with repeatable --scene=N flags and tracks per-scene progress via --progress json.
+    bed = bed_with(stub_cli, tmp_path, stderr_lines=[done_line(2), done_line(3)])
     response, parsed = bed.post(rest_body())
     assert response.status == 202 and parsed["job"]["total"] == 2 and parsed["job"]["mode"] == "rest"
     assert wait_final(bed.runner).state == "done"
     calls = bed.children()
-    plan_files = {call["argv"][1] for call in calls}
-    assert len(calls) == 2 and len(plan_files) == 1
-    assert [call["argv"] for call in calls] == [
-        build_synth_argv(Path(next(iter(plan_files))), bed.project, voice="Leda", model=MODEL, language="en-GB", instruction=None, scene=n)
-        for n in (2, 3)
-    ]
+    assert len(calls) == 1
+    assert calls[0]["argv"] == build_synth_argv(
+        Path(calls[0]["argv"][1]), bed.project, voice="Leda", model=MODEL, language="en-GB", instruction=None, scene=[2, 3]
+    )
     assert bed.runner.current().scenes_done == 2 and bed.launch_files() == []
 
 

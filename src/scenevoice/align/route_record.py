@@ -39,7 +39,7 @@ def route_record(
         for entry in record
         if entry.ordinal in {s.ordinal for s in scenes}
     }
-    # Routing keys on the entry's provider: local (Kokoro) or a record with hosted alignment.
+    # Routing keys on the entry's provider: local provider or a record with hosted alignment.
     if not any(routes_local(e) or e.alignment is not None for e in entries.values()):
         return RecordRouting((None,) * len(scenes), (), False)
     routes: list[SceneTimings | None] = []
@@ -50,7 +50,7 @@ def route_record(
         if entry is None:
             return _rerun(scene.ordinal, "has no entry")
         if entry.alignment is None and not routes_local(entry):
-            routes.append(None)  # Gemini-model entry (alignment null for Gemini and Kokoro): outcome (d)
+            routes.append(None)  # Gemini-model entry (alignment null for Gemini and local providers): outcome (d)
             continue
         sha256 = hashlib.sha256(wav.data).hexdigest()
         if entry.sha256 != sha256:

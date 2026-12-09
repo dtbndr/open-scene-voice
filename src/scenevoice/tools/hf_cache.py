@@ -1,4 +1,4 @@
-"""Shared Hugging Face Hub cache lookup for local tools (Kokoro and Qwen)."""
+"""Hugging Face Hub cache lookup for local HF TTS tools."""
 
 from collections.abc import Callable, Mapping
 from pathlib import Path

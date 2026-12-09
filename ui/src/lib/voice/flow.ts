@@ -90,9 +90,9 @@ export const MODEL_LABELS: Record<string, string> = {
   'gemini-3.8-flash-lite-tts': 'Gemini, lighter and quicker (Google Cloud key)',
   eleven_flash_v2_5: 'ElevenLabs, quick (ElevenLabs key)',
   eleven_v4: 'ElevenLabs, highest quality (ElevenLabs key)',
-  kokoro: 'Kokoro (on this computer)',
   piper: 'Piper (on this computer)', // PROPOSED (owner gate, WS53)
-  'qwen3-tts-customvoice': 'Qwen3-TTS (on this computer)' // brief-approved (WS54)
+  'local-http': 'Local HTTP server (on this computer)',
+  'hf-tts': 'Hugging Face TTS (on this computer)'
 };
 export const VOICE_WORDS = {
   title: 'Voice',
@@ -100,6 +100,8 @@ export const VOICE_WORDS = {
   voice: 'Voice',
   voiceId: 'Voice ID',
   voiceIdHint: 'Paste the voice ID from your ElevenLabs account.',
+  localHttpVoiceHint: 'Pre-built voice name served by your local server.',
+  hfTtsVoiceHint: 'Pre-built voice name for your model (e.g. af_heart, ryan, or default).',
   language: 'Language',
   style: 'Delivery style',
   stylePlaceholder: 'e.g. "warm, unhurried" (optional)',
@@ -127,21 +129,21 @@ export const SHORT_LABELS: Record<string, string> = {
   'gemini-3.8-flash-lite-tts': 'Gemini lighter',
   eleven_flash_v2_5: 'ElevenLabs quick',
   eleven_v4: 'ElevenLabs highest quality',
-  kokoro: 'Kokoro',
   piper: 'Piper', // PROPOSED (owner gate, WS53)
-  'qwen3-tts-customvoice': 'Qwen' // brief-approved (WS54)
+  'local-http': 'Local HTTP server',
+  'hf-tts': 'Hugging Face TTS'
 };
-const KOKORO_NOT_READY =
-  'Kokoro is not ready on this computer yet. Open Local tools to see what is missing.';
-const QWEN_NOT_READY =
-  'Qwen is not ready on this computer yet. Open Local tools to see what is missing or set its model.';
 const PIPER_NOT_READY =
   'Piper is not ready on this computer yet. Open Local tools to see what is missing or set its voices folder.';
+const LOCAL_HTTP_NOT_READY =
+  'Local HTTP server is not ready on this computer yet. Open Local tools to set its URL or check that it is running.';
+const HF_TTS_NOT_READY =
+  'Hugging Face TTS is not ready on this computer yet. Open Local tools to see what is missing or set its model.';
 /** the per-model not-ready sentence; points to Local tools. */
 export function localNotReadyText(model: string): string {
-  if (model === 'qwen3-tts-customvoice') return QWEN_NOT_READY;
   if (model === 'piper') return PIPER_NOT_READY;
-  if (model === 'kokoro') return KOKORO_NOT_READY;
+  if (model === 'local-http') return LOCAL_HTTP_NOT_READY;
+  if (model === 'hf-tts') return HF_TTS_NOT_READY;
   const label = SHORT_LABELS[model] ?? model;
   return `${label} is not ready on this computer yet.`;
 }
@@ -149,8 +151,21 @@ export const CONFIRM_WORDS = {
   title: 'Ready to voice this script?',
   quota: 'This uses your provider quota. You can cancel while it runs, but scenes already voiced have already used quota.',
   free: 'Free. Runs on this machine.', // PROPOSED (owner gate): replaces the quota notes for a keyless, local provider
+  localHttp: 'Sends text to your configured local server. No API keys are used.',
   back: 'Back'
 } as const;
+
+export function confirmNote(local: boolean, modelId?: string | null): string {
+  if (modelId === 'local-http') return CONFIRM_WORDS.localHttp;
+  return local ? CONFIRM_WORDS.free : CONFIRM_WORDS.quota;
+}
+
+export function freeFormVoiceField(specId: string): { label: string; hint: string } {
+  if (specId === 'elevenlabs') return { label: VOICE_WORDS.voiceId, hint: VOICE_WORDS.voiceIdHint };
+  if (specId === 'local_http') return { label: VOICE_WORDS.voice, hint: VOICE_WORDS.localHttpVoiceHint };
+  if (specId === 'hf_tts') return { label: VOICE_WORDS.voice, hint: VOICE_WORDS.hfTtsVoiceHint };
+  return { label: VOICE_WORDS.voice, hint: '' };
+}
 export const PROGRESS_WORDS = {
   starting: 'Starting...',
   title: 'Generating',
@@ -194,9 +209,9 @@ export function progressRows(pending: readonly number[], seen: Readonly<Record<n
 }
 
 /** The cost line shared by the choice screen and the confirmation: "This job: N scenes, M characters. ..." */
-export function costLine(scenes: number, characters: number, local = false): string {
+export function costLine(scenes: number, characters: number, local = false, modelId?: string): string {
   const noun = scenes === 1 ? 'scene' : 'scenes';
-  const tail = local ? CONFIRM_WORDS.free : 'Voicing uses your provider quota.';
+  const tail = modelId === 'local-http' ? CONFIRM_WORDS.localHttp : local ? CONFIRM_WORDS.free : 'Voicing uses your provider quota.';
   return `This job: ${scenes} ${noun}, ${characters.toLocaleString('en-GB')} characters. ${tail}`;
 }
 
@@ -215,7 +230,7 @@ export function localNotReady(spec: Catalog['providers'][string] | null, model: 
   return isLocal(spec) && !isChecking(spec) && spec?.installed?.[model] === false;
 }
 
-/** The language and style a synth job sends: only what the provider's capabilities accept (Kokoro and ElevenLabs send neither). */
+/** The language and style a synth job sends: only what the provider's capabilities accept (Piper and ElevenLabs send neither). */
 export function textFields(
   spec: Catalog['providers'][string] | null,
   language: string,
@@ -227,7 +242,7 @@ export function textFields(
   };
 }
 
-/** The voice a provider's list starts on: Gemini keeps Leda, Kokoro af_heart, Piper en_US-lessac-medium (PROPOSED, owner gate), Qwen ryan (owner approved), else the first. */
+/** The voice a provider's list starts on: Gemini keeps Leda, HF TTS Kokoro voices af_heart, Piper en_US-lessac-medium (PROPOSED, owner gate), HF TTS Qwen ryan when present, else the first. */
 export function defaultVoice(voices: readonly string[]): string {
   return ['Leda', 'af_heart', 'en_US-lessac-medium', 'ryan'].find((name) => voices.includes(name)) ?? voices[0] ?? '';
 }

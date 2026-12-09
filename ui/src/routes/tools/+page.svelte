@@ -3,7 +3,7 @@
   import CircleCheck from '@lucide/svelte/icons/circle-check';
   import PageHeader from '$lib/components/PageHeader.svelte';
   import { FOCUS_RING, PANEL } from '$lib/shell/surfaces';
-  import { TOOLS_WORDS, ToolsModel } from '$lib/tools.svelte';
+  import { TOOLS_WORDS, ToolsModel, pathLabelFor } from '$lib/tools.svelte';
 
   const model = new ToolsModel();
 
@@ -22,7 +22,7 @@
 {:else}
   <div class="max-w-3xl space-y-4">
     {#each model.tools as tool (tool.name)}
-      {@const setting = model.settingFor(tool.name)}
+      {@const settings = model.settingsFor(tool.name)}
       <section class={PANEL}>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
@@ -48,7 +48,7 @@
         </div>
 
         {#if tool.path}
-          <p class="mt-2 text-sm opacity-80">{TOOLS_WORDS.pathLabel} <code class="select-all">{tool.path}</code></p>
+          <p class="mt-2 text-sm opacity-80">{pathLabelFor(tool.name)} <code class="select-all">{tool.path}</code></p>
         {/if}
 
         {#if tool.state === 'not_ready' && tool.message}
@@ -59,7 +59,7 @@
           <p class="text-error-950-50 mt-2 text-sm" role="alert">{model.error.message}</p>
         {/if}
 
-        {#if setting}
+        {#each settings as setting (setting.name)}
           <div class="mt-3 space-y-2 border-t border-surface-200-800 pt-3">
             <label for={`tool-${setting.name}`} class="block text-sm font-medium">
               {TOOLS_WORDS.settingLabels[setting.name] ?? setting.name}
@@ -105,7 +105,7 @@
               <p class="text-error-950-50 text-sm" role="alert">{model.error.message}</p>
             {/if}
           </div>
-        {/if}
+        {/each}
       </section>
     {/each}
   </div>

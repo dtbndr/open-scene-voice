@@ -40,7 +40,25 @@ A line row gives where the marker is placed, not the raw line start: the start r
 
 ## Provider
 
-The default provider is Vertex AI `gemini-3.8-flash-tts` (the earlier `gemini-3.1-flash-tts-preview` was superseded in M4) with the 30 prebuilt Gemini TTS voices and a required `--model` choice among the models of the synth command (see docs/cli.md and its tests) (`synth --voice`, `synth --model`). The TTS provider is inferred from `--model`: the two Gemini models (`gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts`) use Vertex, and `eleven_flash_v2_5` and `eleven_v4` use ElevenLabs with a BYOK key; there is no `--provider` flag and no default model (see docs/cli.md and its tests). Each script, hence each pack, is voiced by one provider, chosen for the script, and `synth --scene N` uses the same provider; mixed-provider packs are unsupported. Local providers run on the user's machine using commands and models the user installs themselves (SceneVoice installs and downloads nothing), with no key and no hosted call: Kokoro (`--model kokoro`, using `kokoro` and cached English voices), Piper (`--model piper`, using `piper` and `SCENEVOICE_PIPER_VOICES_DIR`) and Qwen (`--model qwen3-tts-customvoice`, using `mlx_audio.tts.generate` and `SCENEVOICE_QWEN_MODEL`). Their line markers are timed locally by default using the user's `whisper-cli` and `SCENEVOICE_WHISPER_MODEL`, unless `--aligner openrouter` is given. Each script is still voiced by one provider. OpenRouter is used by `align` and `beats` only: `openai/whisper-large-v3-turbo` for `align`, where a scene without record start times goes to transcription — except an ElevenLabs scene whose recorded text differs from the plan, which stops the run when no `--aligner` is given (no key read, nothing sent) until the user runs `synth --scene N` again or passes `--aligner local` or `--aligner openrouter` — unless `--aligner local` is given, which aligns locally with no OpenRouter call (see `docs/cli.md`), and a chat model chosen by `--model` for `beats`.
+The TTS provider is inferred from the required `--model` choice on `synth` (`synth --voice`, `synth --model`); there is no `--provider` flag and no default model (see `docs/cli.md` and its tests). Each script, hence each pack, is voiced by one provider, chosen for the script, and `synth --scene N` uses the same provider; mixed-provider packs are unsupported.
+
+**Hosted TTS (BYOK):**
+
+- **Vertex AI** — `gemini-3.8-flash-tts` (superseded `gemini-3.1-flash-tts-preview` in M4) and `gemini-3.8-flash-lite-tts`, with the 30 prebuilt Gemini TTS voices.
+- **ElevenLabs** — `eleven_flash_v2_5` and `eleven_v4`, with a BYOK key.
+
+**Local TTS (BYOLI — SceneVoice installs and downloads nothing):**
+
+- **Piper** (`--model piper`) — runs on the user's machine with no key and no hosted call, using the user's `piper` command and `SCENEVOICE_PIPER_VOICES_DIR`.
+- **Hugging Face TTS** (`--model hf-tts`) — launches the user's installed `scenevoice-hf-tts` companion wrapper on demand over loopback against an already-cached local model named by `SCENEVOICE_HF_TTS_MODEL` (pre-built voice(s) only, strictly offline, keyless, no hosted call, and torn down when `synth` exits).
+- **Local HTTP** (`--model local-http`) — posts `POST /v1/audio/speech` (returning WAV) to an operator-configured loopback URL (`SCENEVOICE_LOCAL_HTTP_URL`, optional `SCENEVOICE_LOCAL_HTTP_MODEL`). SceneVoice sends no saved API keys, makes no direct hosted TTS call, and posts script text only to that loopback URL; the operator verifies where the configured server computes and whether it incurs charges (`tools check` proves reachability only).
+
+**Alignment and beats:**
+
+- **Local providers (`piper`, `hf-tts`, `local-http`)** time line markers locally by default using the user's `whisper-cli` and `SCENEVOICE_WHISPER_MODEL`, unless `--aligner openrouter` is given.
+- **OpenRouter** is used by `align` and `beats` only:
+  - `align` uses `openai/whisper-large-v3-turbo` for scenes without record start times, unless `--aligner local` is given (which aligns locally with no OpenRouter call; see `docs/cli.md`). If an ElevenLabs scene's recorded text differs from the plan and no `--aligner` is given, the run stops without reading a key or sending audio until the user runs `synth --scene N` again or passes `--aligner local` or `--aligner openrouter`.
+  - `beats` uses a chat model chosen by `--model`.
 
 ## Out of scope
 

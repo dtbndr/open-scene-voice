@@ -194,7 +194,7 @@ function detailOf(state: 'stale' | 'fresh', stale: number[]): ProjectDetail {
       ],
       extra_ordinals: [],
       record: null,
-      settings: { model: 'kokoro' }
+      settings: { model: 'piper' }
     },
     can: { align: false, synth_scene: true, pack: true },
     line_markers: { state, stale_scenes: stale, listen_scenes: 0, audio_seconds: null, hosted_price_usd_per_second: null },
