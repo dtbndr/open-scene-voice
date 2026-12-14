@@ -1,0 +1,15 @@
+{
+  "synthetic": true,
+  "note": "Explicitly synthetic offline fixtures for Deepgram Aura-2 /v1/speak (container=none) and HTTP errors. Live /v1/speak Content-Type, date, and listening verdict are recorded separately in aura2_v1_observed_2026-12-11.json (and Flux /v2/speak in flux_v2_observed_2026-12-11.json).",
+  "aura2_response": {
+    "status": 200,
+    "content_type": "audio/l16;rate=24000"
+  },
+  "errors": {
+    "401": "{\"err_code\":\"INVALID_AUTH\",\"err_msg\":\"Invalid credentials.\",\"request_id\":\"req-401\"}",
+    "402": "{\"err_code\":\"INSUFFICIENT_PERMISSIONS\",\"err_msg\":\"Insufficient credits.\",\"request_id\":\"req-402\"}",
+    "429": "{\"err_code\":\"TOO_MANY_REQUESTS\",\"err_msg\":\"Rate limit exceeded.\",\"request_id\":\"req-429\"}",
+    "500": "{\"err_code\":\"INTERNAL_ERROR\",\"err_msg\":\"Internal server error.\",\"request_id\":\"req-500\"}",
+    "200_json": "{\"err_code\":\"UNEXPECTED\",\"err_msg\":\"Unexpected JSON on HTTP 200\"}"
+  }
+}

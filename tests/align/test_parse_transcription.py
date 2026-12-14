@@ -88,3 +88,42 @@ def test_transcription_error_shape() -> None:
     assert error.status == 401
     assert str(error) == "User not found."
     assert TranscriptionError(None, "timed out").status is None
+
+
+def test_p0_allow_segment_words_flattens_segments_and_prefers_top_level_words() -> None:
+    # P0: local-http ASR servers may return words inside segments[].words[]; top-level words[] wins when non-empty.
+    segment_only = json.dumps(
+        {
+            "segments": [
+                {"words": None},
+                {"words": [_w("Hello", 0.1)]},
+                {"words": [_w("world", 0.5)]},
+            ]
+        }
+    ).encode()
+    assert parse_transcription(segment_only) == "response has no words array"
+    assert parse_transcription(segment_only, allow_segment_words=True) == [("hello", 0.1), ("world", 0.5)]
+
+    empty_top = json.dumps({"words": [], "segments": [{"words": [_w("Hi", 0.2)]}]}).encode()
+    assert parse_transcription(empty_top, allow_segment_words=True) == [("hi", 0.2)]
+
+    null_top = json.dumps({"words": None, "segments": [{"words": [_w("Yo", 0.3)]}]}).encode()
+    assert parse_transcription(null_top, allow_segment_words=True) == [("yo", 0.3)]
+
+    both = json.dumps({"words": [_w("Top", 0.1)], "segments": [{"words": [_w("Seg", 0.2)]}]}).encode()
+    assert parse_transcription(both, allow_segment_words=True) == [("top", 0.1)]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        json.dumps({"words": "not-a-list", "segments": [{"words": [_w("a", 0.1)]}]}).encode(),
+        json.dumps({"segments": "not-a-list"}).encode(),
+        json.dumps({"segments": [1]}).encode(),
+        json.dumps({"segments": [{"words": "not-a-list"}]}).encode(),
+        json.dumps({"segments": [{"words": []}, {"words": None}]}).encode(),
+    ],
+)
+def test_p0_allow_segment_words_rejects_malformed_segments(body: bytes) -> None:
+    # P0: invalid top-level words or malformed/empty segments[].words[] are rejected with "response has no words array".
+    assert parse_transcription(body, allow_segment_words=True) == "response has no words array"

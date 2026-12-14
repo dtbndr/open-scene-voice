@@ -24,6 +24,7 @@ def describe_audio(scenes: tuple[PlannedScene, ...], audio: AudioScan, record: R
                 "ordinal": ordinal,
                 "voiced": voiced,
                 "sha256": audio.hashes[ordinal] if voiced else None,  # the version of the audio: the player's URL and the "Sounds good" mark carry it
+                "duration_ms": round(audio.seconds[ordinal] * 1000) if voiced and ordinal in audio.seconds else None,
                 "recorded": item is not None,
                 "wav_matches_record": item.sha256 == audio.hashes[ordinal] if voiced and item is not None else None,
                 "text_matches": verdict,

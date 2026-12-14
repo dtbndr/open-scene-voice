@@ -11,12 +11,11 @@ uv pip install -r requirements.txt  # once; the .venv is a uv venv with no pip (
 
 In a non-interactive shell (no mise activation) run Python as `.venv/bin/python ...`.
 
-Lint and typecheck (both must stay clean; mypy covers `src/` and `packages/scenevoice-hf-tts/src`):
+Lint and typecheck (both must stay clean; mypy covers `src/` and `packages/scenevoice-local/src/`):
 
 ```bash
-.venv/bin/ruff check src tests packages
+.venv/bin/ruff check src packages/scenevoice-local/src tests
 .venv/bin/mypy
-.venv/bin/mypy --python-version 3.10 packages/scenevoice-hf-tts/src
 ```
 
 ## Operating rules

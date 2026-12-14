@@ -29,12 +29,14 @@ export const PACK_WORDS = {
   timelineCardText: 'One timeline file with the scene audio, the pauses and the markers in place. Import it into Resolve in one step.', // PROPOSED (owner gate, WS57)
   spreadsheetCardText:
     'One sound file per scene, and a spreadsheet (scene_manifest.csv) with one row per scene marker and one per line marker: the offset in the clip, the time in the timeline and the text.', // PROPOSED (owner gate, WS57), per the SPEC scene_manifest.csv wording
-  optionLocal: 'On this computer',
+  optionLocal: 'Local starter (on this computer)',
   hintLocal: 'Free. No key needed.',
+  optionLocalHttp: 'Local HTTP server',
+  hintLocalHttp: 'Free. Uses your configured local server.',
   optionOpenRouter: 'OpenRouter',
   hintOpenRouter: 'Uses your OpenRouter quota. Needs its key.',
   localNotReady:
-    'Not ready on this computer yet. Line markers need whisper-cli and its model. Open Local tools to see what is missing or set the model path.',
+    'Local line timing is not ready. Set up Local starter or configure a Local HTTP server in Local tools, or use OpenRouter.',
   doneText: 'Done. Your files are in the "SceneVoice" folder in your Documents folder:', // spec (untrue for dev/--workspace launches: record, do not change)
   doneResolve: 'DaVinci Resolve', // PROPOSED (owner gate, WS57 slice I): done-card column heading
   doneOther: 'Any other editor', // PROPOSED (owner gate, WS57 slice I): done-card column heading

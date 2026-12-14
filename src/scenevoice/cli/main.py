@@ -4,7 +4,7 @@ import webbrowser
 from collections.abc import Callable
 
 from scenevoice.align import TranscriberFactory, make_openrouter_transcriber
-from scenevoice.align.whisper_line_timer import LocalAlignerFactory
+from scenevoice.align.local_aligner import LocalAlignerFactory
 from scenevoice.cli.align import run_align_command
 from scenevoice.cli.align_args import add_align_parser
 from scenevoice.cli.beats import run_beats_command
@@ -17,6 +17,8 @@ from scenevoice.cli.pack import run_pack_command
 from scenevoice.cli.pack_args import add_pack_parser
 from scenevoice.cli.plan import run_plan
 from scenevoice.cli.progress_arg import add_progress_argument
+from scenevoice.cli.speak import run_speak_command
+from scenevoice.cli.speak_args import add_speak_parser
 from scenevoice.cli.synth import run_synth_command
 from scenevoice.cli.synth_args import add_synth_parser
 from scenevoice.cli.tools import run_tools_command
@@ -25,9 +27,6 @@ from scenevoice.cli.web import run_web_command
 from scenevoice.cli.web_args import add_web_parser
 from scenevoice.openrouter import ChatFactory, make_openrouter_chat
 from scenevoice.synth import ProviderFactory, make_provider
-from scenevoice.synth import (
-    make_vertex_provider as make_vertex_provider,  # noqa: PLC0414 (kept importable)
-)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -37,6 +36,7 @@ def _build_parser() -> argparse.ArgumentParser:
     plan.add_argument("file_path", help="path to the plan script")
     add_progress_argument(plan)
     add_synth_parser(subparsers)
+    add_speak_parser(subparsers)
     add_align_parser(subparsers)
     add_pack_parser(subparsers)
     add_beats_parser(subparsers)
@@ -73,6 +73,9 @@ def main(
         check_synth_args(args)
         factory = provider_factory if provider_factory is not None else make_provider
         return run_synth_command(args, factory)
+    if args.command == "speak":
+        factory = provider_factory if provider_factory is not None else make_provider
+        return run_speak_command(args, factory)
     if args.command == "align":
         transcriber = (
             transcriber_factory if transcriber_factory is not None else make_openrouter_transcriber

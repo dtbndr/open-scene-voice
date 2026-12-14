@@ -141,6 +141,9 @@ def test_web_imports_only_key_names_from_keys():
     assert any("scenevoice.keys.key_names" in modules for modules in imports.values())
     assert len(WEB_FORBIDDEN) > 15
     assert violations(SRC, "web", WEB_FORBIDDEN) == []
-    # WS47 slice A: the read-only catalog route reads the synth registry (no calls, no files).
-    assert [name for name, modules in imports.items() if any(m.startswith("scenevoice.synth") for m in modules)] == ["get_catalog.py"]
+    # WS47 slice A + WS75 slice B1: read-only web routes/parsers read synth provider registry and WordAlignment schema (no calls, no files).
+    assert [name for name, modules in imports.items() if any(m.startswith("scenevoice.synth") for m in modules)] == [
+        "get_catalog.py",
+        "read_record.py",
+    ]
     assert [name for name, modules in imports.items() if "scenevoice.keys" in modules] == []

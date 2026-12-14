@@ -10,6 +10,7 @@ A quick lookup for every command. `scenevoice <command> --help` is the source of
 | --- | --- |
 | [`scenevoice plan`](#scenevoice-plan) | Check a script and print its scene plan as JSON. |
 | [`scenevoice synth`](#scenevoice-synth) | Voice each scene with a text-to-speech provider. |
+| [`scenevoice speak`](#scenevoice-speak) | Voice one short clip directly to a single WAV file. |
 | [`scenevoice align`](#scenevoice-align) | Write line timings for the line markers. |
 | [`scenevoice pack`](#scenevoice-pack) | Write the scene manifest and the DaVinci Resolve timeline. |
 | [`scenevoice beats`](#scenevoice-beats) | Split each scene into visual beats with one OpenRouter call. |
@@ -26,11 +27,11 @@ A quick lookup for every command. `scenevoice <command> --help` is the source of
 
 ## Pipeline order
 
-Run `plan`, `synth`, `align` and `pack` in that order, passing the plan file to each and the same output folder to all but `plan`, which takes none. `align` is only needed for line markers. `plan` and `pack` run on this computer and cost nothing; `synth` uses provider quota (except with Piper, Hugging Face TTS or Local HTTP), and so does `align` for each scene it has to transcribe (normally the Gemini scenes; ElevenLabs scenes are normally read from `synth_record.json` at no cost).
+Run `plan`, `synth`, `align` and `pack` in that order, passing the plan file to each and the same output folder to all but `plan`, which takes none. `align` is only needed for line markers. `plan` and `pack` run on this computer and cost nothing; `synth` uses provider quota (except with Local starter or Local HTTP), and so does `align` for each scene it has to transcribe (normally Deepgram scenes and OpenRouter scenes without captured word timings; ElevenLabs scenes and OpenRouter scenes with captured word timings are normally read from `synth_record.json` at no cost).
 
 ```bash
 scenevoice plan script.md > plan.json
-scenevoice synth plan.json --out out --voice Charon --model gemini-3.8-flash-lite-tts
+scenevoice synth plan.json --out out --voice Leda --model google/gemini-3.8-flash-lite-tts
 scenevoice align plan.json out
 scenevoice pack plan.json out --editor resolve
 ```
@@ -65,13 +66,19 @@ options:
 
 ## scenevoice synth
 
-Turns each scene of the plan into one WAV file in `OUT/audio` and keeps a `synth_record.json` in `OUT` itself. The provider is chosen by `--model`: the two `gemini-3.8-*` models use Google Vertex AI, and `eleven_flash_v2_5` and `eleven_v4` use ElevenLabs. Use one provider for a whole script. With Gemini or ElevenLabs this command makes hosted calls and uses provider quota, one call per scene; `--scene N` redoes a single scene with one call (repeatable: `--scene 1 --scene 3` voices multiple scenes in one run). Gemini needs `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION` and `VERTEX_AUTHORIZATION_KEY`; ElevenLabs needs `ELEVENLABS_API_KEY`. Each key is read from the environment, then the key file (`scenevoice keys status`), then `./.env`. Piper, Hugging Face TTS (`hf-tts`) and Local HTTP need no key. `--language` is for Gemini only; `--instruction` is for Gemini, `hf-tts` and `local-http` only. `--model piper` runs on this computer with no key using your installed `piper` command and `SCENEVOICE_PIPER_VOICES_DIR` (`scenevoice tools set`), with any English Piper voice (`en_*.onnx` with `.onnx.json`) in that folder. `--model hf-tts` runs on this computer with no key and strictly offline using your installed `scenevoice-hf-tts` wrapper and `SCENEVOICE_HF_TTS_MODEL` (`scenevoice tools set`: a local model folder, `org/name` repo id, or `https://huggingface.co/org/name` URL); SceneVoice starts the wrapper on demand over loopback, keeps the model warm across scenes (including repeatable `--scene N`), and stops it when `synth` exits (at most 2500 characters per scene; optional `--instruction`). `--model local-http` sends no saved API keys, makes no direct hosted call, and posts script text only to your configured loopback URL (`SCENEVOICE_LOCAL_HTTP_URL`, optional model name via `SCENEVOICE_LOCAL_HTTP_MODEL`, default `tts-1`, at most 2500 characters per scene); you verify what your server runs and whether it incurs charges (`tools check` verifies HTTP reachability only). The options are in the `--help` text below.
+Turns each scene of the plan into one WAV file in `OUT/audio` and keeps a `synth_record.json` in `OUT` itself. The provider is chosen by `--model`: `google/gemini-3.8-flash-tts`, `google/gemini-3.8-flash-lite-tts`, or any other OpenRouter `author/slug` TTS model use OpenRouter (posting `response_format: "pcm"` and `timestamp_granularities: ["word"]` to `POST https://openrouter.ai/api/v1/audio/speech` and writing 24 kHz mono 16-bit WAV; captured word timings are saved in `synth_record.json` for free reuse in `align`, retrying once without timestamps for models that do not support them), `deepgram-aura-2` (`POST https://api.deepgram.com/v1/speak`, `aura-2-*` voice slugs) and `deepgram-flux` (`POST https://api.deepgram.com/v2/speak`, `flux-*` voice slugs) use Deepgram (posting `{"text": ...}` with `encoding=linear16&container=none&sample_rate=24000`, writing 24 kHz mono 16-bit WAV, at most 2000 characters per scene), `eleven_flash_v2_5` and `eleven_v4` use ElevenLabs, `local-kokoro`, `local-kitten`, `local-piper` and `local-custom` run offline on this computer via the `scenevoice-local` companion (at most 2500 characters per scene; `local-custom` uses `SCENEVOICE_LOCAL_TTS_MODEL`), and `local-http` posts to your loopback Local HTTP server. Use one provider for a whole script. With OpenRouter, Deepgram or ElevenLabs this command makes hosted calls and uses provider quota, one call per scene; `--scene N` redoes a single scene with one call (repeatable: `--scene 1 --scene 3` voices multiple scenes in one run). OpenRouter needs `OPENROUTER_API_KEY`; Deepgram needs `DEEPGRAM_API_KEY`; ElevenLabs needs `ELEVENLABS_API_KEY`. Each key is read from the environment, then the key file (`scenevoice keys status`), then `./.env`. Local starter and Local HTTP need no key. `--instruction` is for OpenRouter and `local-http` only. `--model local-http` sends no saved API keys, makes no direct hosted call, and posts script text only to your configured loopback URL (`SCENEVOICE_LOCAL_HTTP_URL`, optional model name via `SCENEVOICE_LOCAL_HTTP_MODEL`, default `tts-1`, at most 2500 characters per scene); you verify what your server runs and whether it incurs charges (`tools check` verifies HTTP reachability only). The 30 prebuilt Gemini voices (for `google/gemini-3.8-flash-tts` and `google/gemini-3.8-flash-lite-tts`) are: `Achernar`, `Achird`, `Algenib`, `Algieba`, `Alnilam`, `Aoede`, `Autonoe`, `Callirrhoe`, `Charon`, `Despina`, `Enceladus`, `Erinome`, `Fenrir`, `Gacrux`, `Iapetus`, `Kore`, `Laomedeia`, `Leda`, `Orus`, `Puck`, `Pulcherrima`, `Rasalgethi`, `Sadachbia`, `Sadaltager`, `Schedar`, `Sulafat`, `Umbriel`, `Vindemiatrix`, `Zephyr`, `Zubenelgenubi`. The options are in the `--help` text below.
 
 Example:
 
 ```bash
-# Gemini
-scenevoice synth plan.json --out out --voice Charon --model gemini-3.8-flash-lite-tts
+# Local starter (offline, after `scenevoice-local setup`)
+scenevoice synth plan.json --out out --voice af_heart --model local-kokoro
+
+# OpenRouter (curated Gemini preset)
+scenevoice synth plan.json --out out --voice Leda --model google/gemini-3.8-flash-lite-tts
+
+# Deepgram (Aura-2)
+scenevoice synth plan.json --out out --voice aura-2-thalia-en --model deepgram-aura-2
 
 # ElevenLabs (use your own voice ID)
 scenevoice synth plan.json --out out --voice <voice-id> --model eleven_flash_v2_5
@@ -80,10 +87,8 @@ scenevoice synth plan.json --out out --voice <voice-id> --model eleven_flash_v2_
 Options, copied from `--help`:
 
 ```text
-usage: scenevoice synth [-h] --out OUT --voice VOICE --model
-                        {gemini-3.8-flash-tts,gemini-3.8-flash-lite-tts,eleven_flash_v2_5,eleven_v4,piper,hf-tts,local-http}
-                        [--language LANGUAGE] [--instruction INSTRUCTION] [--scene N]
-                        [--progress {text,json}]
+usage: scenevoice synth [-h] --out OUT --voice VOICE --model MODEL [--instruction INSTRUCTION]
+                        [--scene N] [--progress {text,json}]
                         [plan]
 
 positional arguments:
@@ -92,45 +97,83 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --out OUT             output directory DIR; the WAV files are written to DIR/audio
-  --voice VOICE         voice: with a Gemini model, one of the 30 prebuilt voices, exact match:
-                        Achernar, Achird, Algenib, Algieba, Alnilam, Aoede, Autonoe, Callirrhoe,
-                        Charon, Despina, Enceladus, Erinome, Fenrir, Gacrux, Iapetus, Kore,
-                        Laomedeia, Leda, Orus, Puck, Pulcherrima, Rasalgethi, Sadachbia,
-                        Sadaltager, Schedar, Sulafat, Umbriel, Vindemiatrix, Zephyr,
-                        Zubenelgenubi; with an ElevenLabs model, an ElevenLabs voice ID instead
-                        (checked only as non-blank); with a Piper model, an English voice name
-                        (en_*) from SCENEVOICE_PIPER_VOICES_DIR, exact match; with hf-tts, a
-                        speaker name supported by the configured Hugging Face model (checked only
-                        as non-blank); with local-http, a pre-built voice name accepted by your
-                        server (checked only as non-blank)
-  --model {gemini-3.8-flash-tts,gemini-3.8-flash-lite-tts,eleven_flash_v2_5,eleven_v4,piper,hf-tts,local-http}
-                        TTS model (required, no default); the provider is inferred from it:
-                        gemini-3.8-flash-tts and gemini-3.8-flash-lite-tts use Vertex,
-                        eleven_flash_v2_5 and eleven_v4 use ElevenLabs, piper runs on this
-                        computer (no key; uses your installed piper and
-                        SCENEVOICE_PIPER_VOICES_DIR), hf-tts runs on this computer (no key,
-                        offline; uses your installed scenevoice-hf-tts wrapper and
-                        SCENEVOICE_HF_TTS_MODEL), local-http posts to your loopback server at
-                        SCENEVOICE_LOCAL_HTTP_URL (SceneVoice sends no saved API keys, makes no
-                        direct hosted call, and posts only to loopback; you verify what your
-                        server runs and whether it charges; optional model name via
-                        SCENEVOICE_LOCAL_HTTP_MODEL)
-  --language LANGUAGE   language code, Gemini models only (default for a Gemini model: en-GB)
+  --voice VOICE         voice: with google/gemini-3.8-flash-tts or google/gemini-3.8-flash-lite-
+                        tts on OpenRouter, one of the 30 prebuilt Gemini voices (default in Web
+                        UI: Leda); with another OpenRouter author/slug model, a voice name
+                        accepted by that model (checked as non-blank); with deepgram-aura-2, an
+                        aura-2-* voice slug (e.g. aura-2-thalia-en); with deepgram-flux, a flux-*
+                        voice slug (e.g. flux-haley-en); with an ElevenLabs model, an ElevenLabs
+                        voice ID (checked only as non-blank); with a Local starter model (local-
+                        kokoro, local-kitten, local-piper, local-custom), one of the speakers
+                        discovered for that model by scenevoice-local; with local-http, a pre-
+                        built voice name accepted by your server (checked only as non-blank)
+  --model MODEL         TTS model (required, no default); the provider is inferred from it:
+                        google/gemini-3.8-flash-tts, google/gemini-3.8-flash-lite-tts, or any
+                        OpenRouter author/slug TTS model ID use OpenRouter (OPENROUTER_API_KEY),
+                        deepgram-aura-2 and deepgram-flux use Deepgram (DEEPGRAM_API_KEY),
+                        eleven_flash_v2_5 and eleven_v4 use ElevenLabs, local-kokoro, local-
+                        kitten, local-piper and local-custom run offline on this computer via the
+                        scenevoice-local companion (local-custom uses SCENEVOICE_LOCAL_TTS_MODEL),
+                        local-http posts to your loopback server at SCENEVOICE_LOCAL_HTTP_URL
+                        (SceneVoice sends no saved API keys, makes no direct hosted call, and
+                        posts only to loopback; you verify what your server runs and whether it
+                        charges; optional model name via SCENEVOICE_LOCAL_HTTP_MODEL)
   --instruction INSTRUCTION
-                        delivery style instruction for Gemini, hf-tts and local-http models only
-                        (no default: omit it for no style); write --instruction=TEXT when TEXT
-                        starts with '-'
+                        delivery style instruction for providers that support it (OpenRouter,
+                        local-http; no default: omit it for no style); write --instruction=TEXT
+                        when TEXT starts with '-'
   --scene N             regenerates only scene N with one provider call and replaces
                         DIR/audio/NNN.wav (repeatable: --scene 1 --scene 3); --out and DIR/audio
-                        must already exist; pass the original --voice, --model, --language and
-                        --instruction again (they are checked against DIR/synth_record.json)
+                        must already exist; pass the original --voice, --model and --instruction
+                        again (they are checked against DIR/synth_record.json)
+  --progress {text,json}
+                        progress format: text (default) or json (JSON lines on stderr)
+```
+
+## scenevoice speak
+
+Auditions a voice, model, and optional `--instruction` on up to 1000 characters of text (passed as a positional argument or piped as UTF-8 on standard input when omitted or `-`), and writes one 24 kHz mono 16-bit WAV file atomically to `--out FILE` without creating a pack folder or `synth_record.json`. `speak` does not request word timestamps. Existing regular files at `--out` are overwritten atomically; directories, symlinks, non-regular files, missing parents, and the active key file are refused. Hosted models (`OpenRouter`, `Deepgram`, `ElevenLabs`) make one hosted call and use provider quota; Local starter and Local HTTP run locally without keys. The options are in the `--help` text below.
+
+Example:
+
+```bash
+# Local starter (offline, after `scenevoice-local setup`)
+scenevoice speak "Testing this voice." --out test.wav --voice af_heart --model local-kokoro
+
+# OpenRouter via stdin with a style instruction
+printf 'Testing this voice.' | scenevoice speak - --out test.wav --voice Leda --model google/gemini-3.8-flash-lite-tts --instruction "warm and conversational"
+```
+
+Options, copied from `--help`:
+
+```text
+usage: scenevoice speak [-h] --out FILE --voice VOICE --model MODEL [--instruction INSTRUCTION]
+                        [--progress {text,json}]
+                        [text]
+
+positional arguments:
+  text                  text to speak (up to 1000 characters; omit or pass '-' to read UTF-8 from
+                        stdin)
+
+options:
+  -h, --help            show this help message and exit
+  --out FILE            output WAV file path (atomically overwrites an existing regular file;
+                        refuses directories, symlinks, and the active key file)
+  --voice VOICE         voice name or ID for the selected --model (same rules as `scenevoice
+                        synth`)
+  --model MODEL         TTS model (required, no default); provider is inferred from it (same rules
+                        as `scenevoice synth`)
+  --instruction INSTRUCTION
+                        delivery style instruction for providers that support it (OpenRouter,
+                        local-http; no default: omit it for no style); write --instruction=TEXT
+                        when TEXT starts with '-'
   --progress {text,json}
                         progress format: text (default) or json (JSON lines on stderr)
 ```
 
 ## scenevoice align
 
-Writes `line_timings.json` in the pack folder, which `pack --editor resolve` uses for line markers. For ElevenLabs scenes the start times are normally read from `synth_record.json`, at no cost, with no key and no call. With no `synth_record.json` file, every scene is transcribed like a Gemini scene. An ElevenLabs scene whose recorded text does not match the script (it was edited after voicing; `eleven_v4` audio tags or normalised text may also cause this) stops the run when you give no `--aligner`, and nothing is sent: run `synth --scene N` again, or pass `--aligner local` to time the existing audio at no cost, or `--aligner openrouter` to transcribe it. Each transcribed scene is one hosted OpenRouter Whisper call, which uses provider quota and needs `OPENROUTER_API_KEY`. With `--aligner local` those scenes are instead aligned on this computer, with no key, no call and no cost: `whisper-cli` (whisper.cpp) transcribes the audio and the words are matched to the script text. It needs `whisper-cli` and a model file named by `SCENEVOICE_WHISPER_MODEL` (`scenevoice tools set`); SceneVoice installs and downloads none of them. Only the `base.en` model with English has been measured. Scenes of a Piper, Hugging Face TTS or Local HTTP pack are aligned on this computer unless you pass `--aligner openrouter`, which transcribes them too, with one hosted call per scene (it needs the key and uses quota). Run it after `synth` and before `pack`. Its behaviour is pinned by the tests under `tests/align` and `tests/cli`.
+Writes `line_timings.json` in the pack folder, which `pack --editor resolve` uses for line markers. For ElevenLabs scenes and for OpenRouter scenes whose `synth_record.json` holds captured word timings (`WordAlignment`), the start times are normally read from `synth_record.json`, at no cost, with no key and no call. With no `synth_record.json` file, every scene is transcribed like a Deepgram scene or an OpenRouter scene without captured word timings. A scene with recorded alignment (ElevenLabs or OpenRouter) whose recorded text does not match the script (it was edited after voicing; `eleven_v4` audio tags or normalised text may also cause this) stops the run when you give no `--aligner`, and nothing is sent: run `synth --scene N` again, or pass `--aligner local` (offline `scenevoice-local` ASR), `--aligner local-http` (loopback Local HTTP ASR server), or `--aligner openrouter` to transcribe it. Each hosted transcribed scene is one OpenRouter Whisper call, which uses provider quota and needs `OPENROUTER_API_KEY`. With `--aligner local`, SceneVoice runs `scenevoice-local` ASR offline on demand (`scenevoice-local setup`) with no saved API keys and no hosted call (it fails cleanly if `scenevoice-local` ASR is not ready, and never falls back to Local HTTP or OpenRouter). With `--aligner local-http`, SceneVoice posts each scene WAV to your configured loopback ASR server (`SCENEVOICE_LOCAL_HTTP_ASR_URL`, falling back to `SCENEVOICE_LOCAL_HTTP_URL`; optional model via `SCENEVOICE_LOCAL_HTTP_ASR_MODEL`, default `whisper-1`) with no saved API keys and no hosted call (it fails cleanly if no loopback URL is set, and never falls back to Local starter or OpenRouter). Without `--aligner`, scenes of a Local starter pack route to `scenevoice-local` ASR and scenes of a Local HTTP pack route to Local HTTP ASR; `--aligner openrouter` transcribes them with one hosted call per scene instead (it needs the key and uses quota). Run it after `synth` and before `pack`. Its behaviour is pinned by the tests under `tests/align` and `tests/cli`.
 
 Example:
 
@@ -141,17 +184,20 @@ scenevoice align plan.json out
 Options, copied from `--help`:
 
 ```text
-usage: scenevoice align [-h] [--progress {text,json}] [--aligner {openrouter,local}] [PLAN] DIR
+usage: scenevoice align [-h] [--progress {text,json}] [--aligner {openrouter,local,local-http}] [PLAN] DIR
 
 Writes DIR/line_timings.json. Start times come from DIR/synth_record.json where the contract
 allows it, and otherwise from one hosted OpenRouter transcription call per transcribed scene,
 which needs OPENROUTER_API_KEY (from the environment, the key file or .env; see "scenevoice
-keys"). With --aligner local those scenes are aligned on this computer instead, with no key and no
-network. Without --aligner, scenes of a Piper, Hugging Face TTS or Local HTTP pack are aligned on
-this computer; --aligner openrouter transcribes them with one hosted call per scene instead.
-Without --aligner, an ElevenLabs scene whose recorded text differs from the plan stops the run;
---aligner local or openrouter times it. Aligning on this computer needs whisper-cli and its model,
-which you install yourself (see "scenevoice tools").
+keys"). With --aligner local those scenes are aligned offline on your computer via the scenevoice-
+local companion (requires `scenevoice-local setup`), with no key and no hosted call. With
+--aligner local-http those scenes are aligned via your configured loopback Local HTTP ASR server
+(SCENEVOICE_LOCAL_HTTP_ASR_URL, or SCENEVOICE_LOCAL_HTTP_URL; optional model
+SCENEVOICE_LOCAL_HTTP_ASR_MODEL, default whisper-1) instead, with no key and no hosted call.
+Without --aligner, scenes of a Local starter pack route to scenevoice-local and scenes of a Local
+HTTP pack route to Local HTTP ASR; --aligner openrouter transcribes them with one hosted call per
+scene instead. Without --aligner, an ElevenLabs scene whose recorded text differs from the plan
+stops the run; --aligner local, local-http, or openrouter times it.
 
 positional arguments:
   [PLAN] DIR            optional plan JSON file (default: stdin), then the pack folder holding the
@@ -161,12 +207,14 @@ options:
   -h, --help            show this help message and exit
   --progress {text,json}
                         progress format: text (default) or json (JSON lines on stderr)
-  --aligner {openrouter,local}
-                        openrouter transcribes each scene with one hosted call; local transcribes
-                        it on this computer with whisper-cli and matches the words to the script
-                        text. Without the flag, scenes of a local-voice pack align on this
-                        computer, and an ElevenLabs scene whose recorded text differs from the
-                        plan stops the run.
+  --aligner {openrouter,local,local-http}
+                        openrouter transcribes each scene with one hosted call; local aligns each
+                        scene offline via scenevoice-local ASR; local-http aligns each scene via
+                        your configured loopback Local HTTP ASR server
+                        (SCENEVOICE_LOCAL_HTTP_ASR_URL or SCENEVOICE_LOCAL_HTTP_URL). Without the
+                        flag, scenes of a local-voice pack route to that pack's local aligner, and
+                        an ElevenLabs scene whose recorded text differs from the plan stops the
+                        run.
 ```
 
 ## scenevoice pack
@@ -297,8 +345,7 @@ Saves one key in the key file. The value is read from standard input, never from
 for example: printf %s VALUE | scenevoice keys set NAME. One trailing newline is dropped.
 
 positional arguments:
-  NAME        one of: GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION, VERTEX_AUTHORIZATION_KEY,
-              ELEVENLABS_API_KEY, OPENROUTER_API_KEY
+  NAME        one of: ELEVENLABS_API_KEY, OPENROUTER_API_KEY, DEEPGRAM_API_KEY
 
 options:
   -h, --help  show this help message and exit
@@ -322,8 +369,7 @@ usage: scenevoice keys remove [-h] NAME
 Removes one key from the key file.
 
 positional arguments:
-  NAME        one of: GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION, VERTEX_AUTHORIZATION_KEY,
-              ELEVENLABS_API_KEY, OPENROUTER_API_KEY
+  NAME        one of: ELEVENLABS_API_KEY, OPENROUTER_API_KEY, DEEPGRAM_API_KEY
 
 options:
   -h, --help  show this help message and exit
@@ -331,7 +377,7 @@ options:
 
 ## scenevoice tools
 
-SceneVoice installs and downloads nothing: it looks for commands you installed yourself on your `PATH`, and never uses a copy from its own environment. Their settings are `SCENEVOICE_WHISPER_MODEL`, `SCENEVOICE_PIPER_VOICES_DIR`, `SCENEVOICE_HF_TTS_MODEL`, `SCENEVOICE_LOCAL_HTTP_URL` and `SCENEVOICE_LOCAL_HTTP_MODEL`. A setting is taken from the environment first, then from the per-user tools file; `./.env` is not read for them. The tools file is `tools.env`, usually in `~/.config/scenevoice/` (or `$XDG_CONFIG_HOME/scenevoice/`); `SCENEVOICE_TOOLS_FILE` names another one. The subcommands are below.
+SceneVoice installs and downloads nothing: it connects to `scenevoice-local` or local HTTP servers you manage yourself. The settings are `SCENEVOICE_LOCAL_TTS_MODEL`, `SCENEVOICE_LOCAL_HTTP_URL`, `SCENEVOICE_LOCAL_HTTP_MODEL`, `SCENEVOICE_LOCAL_HTTP_ASR_URL`, and `SCENEVOICE_LOCAL_HTTP_ASR_MODEL`. A setting is taken from the environment first, then from the per-user tools file; `./.env` is not read for them. The tools file is `tools.env`, usually in `~/.config/scenevoice/` (or `$XDG_CONFIG_HOME/scenevoice/`); `SCENEVOICE_TOOLS_FILE` names another one. The subcommands are below.
 
 Example:
 
@@ -360,7 +406,7 @@ options:
 
 ### scenevoice tools status
 
-Prints one JSON line. It only looks for each command and reads the settings; it runs no tool.
+Prints one JSON line. It only reads the configured settings; it runs no tool or network check.
 
 Example:
 
@@ -381,7 +427,7 @@ options:
 
 ### scenevoice tools check
 
-Runs a short test with each tool that is present, and prints one JSON line saying which are available and why not. The exit code is 0 whenever the report was made.
+Runs a short offline or loopback check on each configured tool, and prints one JSON line saying which are available and why not. The exit code is 0 whenever the report was made.
 
 Example:
 
@@ -392,25 +438,25 @@ scenevoice tools check
 Options, copied from `--help`:
 
 ```text
-usage: scenevoice tools check [-h] [--tool {whisper-cli,piper,local-http,scenevoice-hf-tts}]
+usage: scenevoice tools check [-h] [--tool {scenevoice-local,local-http,local-http-asr}]
 
 Runs a short test with each tool that is present and prints one JSON line saying which are
 available.
 
 options:
   -h, --help            show this help message and exit
-  --tool {whisper-cli,piper,local-http,scenevoice-hf-tts}
+  --tool {scenevoice-local,local-http,local-http-asr}
                         check only this tool
 ```
 
 ### scenevoice tools set
 
-Saves one setting in the per-user tools file. Paths must be absolute; `SCENEVOICE_HF_TTS_MODEL` accepts an absolute path, `https://huggingface.co/org/name`, or `org/name`; `SCENEVOICE_LOCAL_HTTP_URL` must be a loopback `http://` URL and `SCENEVOICE_LOCAL_HTTP_MODEL` is a model name.
+Saves one setting in the per-user tools file. `SCENEVOICE_LOCAL_TTS_MODEL` is a local folder path for `--model local-custom`; `SCENEVOICE_LOCAL_HTTP_URL` and `SCENEVOICE_LOCAL_HTTP_ASR_URL` must be loopback `http://` URLs; `SCENEVOICE_LOCAL_HTTP_MODEL` and `SCENEVOICE_LOCAL_HTTP_ASR_MODEL` are model names.
 
 Example:
 
 ```bash
-scenevoice tools set SCENEVOICE_WHISPER_MODEL /path/to/ggml-base.en.bin
+scenevoice tools set SCENEVOICE_LOCAL_HTTP_URL http://127.0.0.1:8000
 ```
 
 Options, copied from `--help`:
@@ -418,15 +464,18 @@ Options, copied from `--help`:
 ```text
 usage: scenevoice tools set [-h] NAME VALUE
 
-Saves one setting in the per-user tools file. Paths must be absolute; SCENEVOICE_HF_TTS_MODEL
-accepts an absolute path, https://huggingface.co/org/name, or org/name; SCENEVOICE_LOCAL_HTTP_URL
-must be a loopback http:// URL and SCENEVOICE_LOCAL_HTTP_MODEL is a model name.
+Saves one setting in the per-user tools file. SCENEVOICE_LOCAL_TTS_MODEL is a local folder path
+for --model local-custom; SCENEVOICE_LOCAL_HTTP_URL and SCENEVOICE_LOCAL_HTTP_ASR_URL must be
+loopback http:// URLs; SCENEVOICE_LOCAL_HTTP_MODEL and SCENEVOICE_LOCAL_HTTP_ASR_MODEL are model
+names.
 
 positional arguments:
-  NAME        one of: SCENEVOICE_WHISPER_MODEL, SCENEVOICE_PIPER_VOICES_DIR,
-              SCENEVOICE_LOCAL_HTTP_URL, SCENEVOICE_LOCAL_HTTP_MODEL, SCENEVOICE_HF_TTS_MODEL
-  VALUE       an absolute path, an HF TTS repository id / Hugging Face URL, a loopback http:// URL
-              (SCENEVOICE_LOCAL_HTTP_URL), or a model name (SCENEVOICE_LOCAL_HTTP_MODEL)
+  NAME        one of: SCENEVOICE_LOCAL_TTS_MODEL, SCENEVOICE_LOCAL_HTTP_URL,
+              SCENEVOICE_LOCAL_HTTP_MODEL, SCENEVOICE_LOCAL_HTTP_ASR_URL,
+              SCENEVOICE_LOCAL_HTTP_ASR_MODEL
+  VALUE       a local folder path (SCENEVOICE_LOCAL_TTS_MODEL), a loopback http:// URL
+              (SCENEVOICE_LOCAL_HTTP_URL, SCENEVOICE_LOCAL_HTTP_ASR_URL), or a model name
+              (SCENEVOICE_LOCAL_HTTP_MODEL, SCENEVOICE_LOCAL_HTTP_ASR_MODEL)
 
 options:
   -h, --help  show this help message and exit
@@ -439,7 +488,7 @@ Removes one setting from the per-user tools file. A value in the environment sti
 Example:
 
 ```bash
-scenevoice tools remove SCENEVOICE_WHISPER_MODEL
+scenevoice tools remove SCENEVOICE_LOCAL_HTTP_URL
 ```
 
 Options, copied from `--help`:
@@ -450,8 +499,9 @@ usage: scenevoice tools remove [-h] NAME
 Removes one setting from the per-user tools file.
 
 positional arguments:
-  NAME        one of: SCENEVOICE_WHISPER_MODEL, SCENEVOICE_PIPER_VOICES_DIR,
-              SCENEVOICE_LOCAL_HTTP_URL, SCENEVOICE_LOCAL_HTTP_MODEL, SCENEVOICE_HF_TTS_MODEL
+  NAME        one of: SCENEVOICE_LOCAL_TTS_MODEL, SCENEVOICE_LOCAL_HTTP_URL,
+              SCENEVOICE_LOCAL_HTTP_MODEL, SCENEVOICE_LOCAL_HTTP_ASR_URL,
+              SCENEVOICE_LOCAL_HTTP_ASR_MODEL
 
 options:
   -h, --help  show this help message and exit

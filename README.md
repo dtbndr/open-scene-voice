@@ -4,18 +4,18 @@ A local CLI that turns a scene-marked creator script into a DaVinci Resolve time
 
 ## Usage
 
-The pipeline is `plan`, `synth`, `align`, `pack`, run in that order. Keep the plan file: `synth`, `align` and `pack` all read it. The other commands (`beats`, `keys`, `tools`, `web`) are in the [command reference](docs/cli.md).
+The pipeline is `plan`, `synth`, `align`, `pack`, run in that order. Keep the plan file: `synth`, `align` and `pack` all read it. The other commands (`beats`, `keys`, `speak`, `tools`, `web`) are in the [command reference](docs/cli.md).
 
 ```bash
 scenevoice plan sample/scripts/short.md > plan.json
-scenevoice synth plan.json --out out --voice Charon --model gemini-3.8-flash-lite-tts
+scenevoice synth plan.json --out out --voice Leda --model google/gemini-3.8-flash-lite-tts
 scenevoice align plan.json out
 scenevoice pack plan.json out --editor resolve
 ```
 
 The result in `out/` is a DaVinci Resolve timeline (`resolve_timeline.otio`) with the scene audio linked, scene markers and line markers, ready to import in one step, plus `scene_manifest.csv` for editors we do not support.
 
-`synth` makes hosted text-to-speech calls (except with Piper or Hugging Face TTS (`hf-tts`), which run on this computer, and `local-http`, where SceneVoice sends no saved keys and makes no direct hosted call, posting only to your configured loopback URL), `align` may make hosted transcription calls, and `beats` makes a hosted language-model call that sends your script text to OpenRouter to plan each scene's visual beats; each needs credentials (`beats` needs `OPENROUTER_API_KEY`), and uses provider quota, where it calls. Run `scenevoice <command> --help` for all options. What `pack` writes and where, and what `--editor` adds, is in the [CLI reference](docs/cli.md) and the manifest columns are in [SPEC.md](SPEC.md); `align` is in the [CLI reference](docs/cli.md). To redo one scene, see `synth --scene` in the [CLI reference](docs/cli.md).
+`synth` makes hosted text-to-speech calls (except with local starter models or `local-http`, where SceneVoice sends no saved keys and makes no direct hosted call), `align` may make hosted transcription calls, and `beats` makes a hosted language-model call that sends your script text to OpenRouter to plan each scene's visual beats; each needs credentials (OpenRouter uses `OPENROUTER_API_KEY`), and uses provider quota, where it calls. Run `scenevoice <command> --help` for all options. What `pack` writes and where, and what `--editor` adds, is in the [CLI reference](docs/cli.md) and the manifest columns are in [SPEC.md](SPEC.md); `align` is in the [CLI reference](docs/cli.md). To redo one scene, see `synth --scene` in the [CLI reference](docs/cli.md).
 
 ## More
 
@@ -23,6 +23,8 @@ The result in `out/` is a DaVinci Resolve timeline (`resolve_timeline.otio`) wit
 - How the stages fit together: [`docs/architecture.md`](docs/architecture.md)
 - Every command and option, with examples: [`docs/cli.md`](docs/cli.md)
 - Install on Mac, Linux or Windows (experimental) without writing code: [`docs/install.md`](docs/install.md)
+- Uninstall SceneVoice, local models, and settings: [`docs/install.md#uninstall`](docs/install.md#uninstall)
+- Optional local voice and line-timing tool setup (BYOLI): [`docs/local-tools.md`](docs/local-tools.md)
 
 ## Contributing
 

@@ -83,7 +83,7 @@ def test_a_candidate_name_hard_linked_to_beats_json_loses_only_that_name_and_bea
 
 
 SCENES = (PlannedScene(2, "Two", "b"), PlannedScene(5, "Five", "e"))
-SETTINGS = {"voice": "Leda", "model": "gemini-3.8-flash-tts", "language": "en-GB", "instruction": None}
+SETTINGS = {"voice": "alloy", "model": "local-http", "instruction": None}
 
 
 def test_single_run_with_repeatable_scene_flags_in_order_over_one_plan_file_with_the_records_settings():
@@ -93,7 +93,7 @@ def test_single_run_with_repeatable_scene_flags_in_order_over_one_plan_file_with
     runs = rest_runs(plan, project, SCENES, SETTINGS)
     assert len(runs) == 1
     assert runs == [
-        build_synth_argv(plan, project, voice="Leda", model="gemini-3.8-flash-tts", language="en-GB", instruction=None, scene=[2, 5])
+        build_synth_argv(plan, project, voice="alloy", model="local-http", instruction=None, scene=[2, 5])
     ]
     assert runs[0][-4:-2] == ["--scene=2", "--scene=5"] and runs[0][1] == str(plan)
 

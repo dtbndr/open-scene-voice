@@ -3,16 +3,16 @@ import io
 import pytest
 from cli_usage_helper import reaches_core, run_usage
 from paths_helper import REPO_ROOT
-from wav_helper import vertex_wav_response
+from wav_helper import make_wav
 
 from scenevoice.cli.main import main
 from scenevoice.plan import serialize_plan
-from scenevoice.synth import ENV_NAMES, MODELS, make_vertex_provider
+from scenevoice.synth import ELEVENLABS_ENV_NAMES, MODELS, Alignment, ProviderAudio
 from scenevoice.validation import load_scenes
 
-VOICE = "Callirrhoe"
-MODEL = "gemini-3.8-flash-tts"
-LITE = "gemini-3.8-flash-lite-tts"
+VOICE = "voice-id"
+MODEL = "eleven_flash_v2_5"
+V4 = "eleven_v4"
 
 
 def error_lines(captured):
@@ -31,41 +31,42 @@ def test_spy_positive_control_sees_opens(probes):
     with pytest.raises(AssertionError):
         probes.stdin.isatty()
     with pytest.raises(AssertionError):
-        probes.factory({}, "gemini-3.8-flash-tts")
+        probes.factory({}, MODEL)
 
 
 def test_missing_out(probes, capsys):
-    run_usage(probes, ["plan.json", "--voice", VOICE, "--model", "gemini-3.8-flash-tts"], capsys)
+    run_usage(probes, ["plan.json", "--voice", VOICE, "--model", MODEL], capsys)
 
 
 def test_missing_voice(probes, capsys):
-    run_usage(probes, ["plan.json", "--out", str(probes.out), "--model", "gemini-3.8-flash-tts"], capsys)
+    run_usage(probes, ["plan.json", "--out", str(probes.out), "--model", MODEL], capsys)
 
 
-@pytest.mark.parametrize("voice", ["charon", ""])
+@pytest.mark.parametrize("voice", ["", "   "])
 def test_bad_voice(probes, capsys, voice):
-    run_usage(probes, ["plan.json", "--out", str(probes.out), "--voice", voice, "--model", "gemini-3.8-flash-tts"], capsys)
+    run_usage(probes, ["plan.json", "--out", str(probes.out), "--voice", voice, "--model", MODEL], capsys)
 
 
 @pytest.mark.parametrize("blank", ["", " "])
 def test_blank_instruction(probes, capsys, blank):
     run_usage(
         probes,
-        ["plan.json", "--out", str(probes.out), "--voice", VOICE, "--model", "gemini-3.8-flash-tts", f"--instruction={blank}"],
+        ["plan.json", "--out", str(probes.out), "--voice", VOICE, "--model", "local-http", f"--instruction={blank}"],
         capsys,
     )
 
 
-@pytest.mark.parametrize("blank", ["", " ", "  "])
-def test_blank_language(probes, capsys, blank):
-    run_usage(
+def test_p1_cli_rejects_retired_language_flag(probes, capsys):
+    # P1: --language is retired and rejected as an unrecognized CLI argument.
+    captured = run_usage(
         probes,
-        ["plan.json", "--out", str(probes.out), "--voice", VOICE, "--model", "gemini-3.8-flash-tts", f"--language={blank}"],
+        ["plan.json", "--out", str(probes.out), "--voice", "voice-1", "--model", "eleven_flash_v2_5", "--language", "en-US"],
         capsys,
     )
+    assert "unrecognized arguments: --language" in captured.err
 
 
-BAD_MODELS = ["", "gemini-3.8-flash-tts-x"]
+BAD_MODELS = ["", "gemini-3.8-flash-tts"]
 
 
 def test_missing_model(probes, capsys):
@@ -75,11 +76,11 @@ def test_missing_model(probes, capsys):
 
 
 @pytest.mark.parametrize("model", BAD_MODELS)
-def test_bad_model_names_all_five_models(probes, capsys, model):
+def test_bad_model_names_all_models(probes, capsys, model):
     captured = run_usage(
         probes, ["plan.json", "--out", str(probes.out), "--voice", VOICE, "--model", model], capsys)
     assert len(error_lines(captured)) == 1
-    assert all(name in error_text(captured) for name in MODELS) and len(MODELS) == 7
+    assert all(name in error_text(captured) for name in MODELS) and len(MODELS) == 11
 
 
 def test_empty_model_equals_form_is_left_to_argparse(probes, capsys):
@@ -92,20 +93,19 @@ def test_empty_model_equals_form_is_left_to_argparse(probes, capsys):
     "extra",
     [
         # U+001C..U+001F are not blank under the WS8 rule: the core sees them, argparse never does.
-        ["--voice", VOICE, "--instruction=\x1c\x1d\x1e\x1f"],
-        # a valid voice beyond the original two, with a valid model
-        ["--voice", "Puck"],
+        ["--model", "local-http", "--voice", VOICE, "--instruction=\x1c\x1d\x1e\x1f"],
+        ["--model", MODEL, "--voice", VOICE],
     ],
 )
 def test_valid_values_are_not_a_usage_error(probes, capsys, extra):
-    reaches_core(probes, ["plan.json", "--out", str(probes.out), "--model", MODEL, *extra], capsys)
+    reaches_core(probes, ["plan.json", "--out", str(probes.out), *extra], capsys)
 
 
 @pytest.mark.parametrize(
     "options",
     [
-        ["--voice", "nope", "--model", "bad-model"],
-        ["--model", "bad-model", "--voice", "nope"],
+        ["--voice", " ", "--model", "bad-model"],
+        ["--model", "bad-model", "--voice", " "],
     ],
     ids=["voice-first", "model-first"],
 )
@@ -119,10 +119,10 @@ def test_bad_model_wins_over_bad_voice_in_either_order(probes, capsys, options):
 
 def test_bad_value_wins_over_a_missing_option(probes, capsys):
     captured = run_usage(
-        probes, ["plan.json", "--out", str(probes.out), "--voice", VOICE, "--language="], capsys)  # no --model
+        probes, ["plan.json", "--out", str(probes.out), "--voice", VOICE, "--instruction="], capsys)  # no --model
     assert len(error_lines(captured)) == 1
     tail = error_text(captured)
-    assert "--language" in tail and "must not be blank" in tail and "required" not in tail
+    assert "--instruction" in tail and "must not be blank" in tail and "required" not in tail
 
 
 def test_two_missing_required_options_report_one_error(probes, capsys):
@@ -132,23 +132,21 @@ def test_two_missing_required_options_report_one_error(probes, capsys):
 
 def test_repeated_model_last_occurrence_wins(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    for name in ENV_NAMES:
+    for name in ELEVENLABS_ENV_NAMES:
         monkeypatch.setenv(name, "dummy-value")
     script = REPO_ROOT / "sample/scripts/short.md"
     (tmp_path / "plan.json").write_bytes(serialize_plan(load_scenes(script.read_bytes())).encode("utf-8"))
-    posts = []
+    models_seen = []
 
-    def post(url, headers, body, timeout):
-        posts.append(url)
-        return vertex_wav_response()
+    def factory(env, model):
+        models_seen.append(model)
+        return lambda request: ProviderAudio("audio/wav", make_wav(), Alignment(("a",), (0.0,), (0.1,)))
 
     code = main(
         ["synth", "plan.json", "--out", str(tmp_path / "out"), "--voice", VOICE,
-         "--model", MODEL, "--model", LITE],
-        provider_factory=lambda env, model: make_vertex_provider(env, model, post=post),
+         "--model", MODEL, "--model", V4],
+        provider_factory=factory,
     )
     err = capsys.readouterr().err
-    assert posts  # positive control: the fake post was reached
     assert code == 0, err
-    assert len(set(posts)) == 1  # one URL for every scene
-    assert LITE + ":generateContent" in posts[0] and MODEL + ":" not in posts[0]
+    assert models_seen == [V4]

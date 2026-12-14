@@ -29,10 +29,9 @@ def make_record_hook(
             sha256=hashlib.sha256(audio.wav).hexdigest(),
             voice=settings.voice,
             model=settings.model,
-            language=settings.language,
             instruction=settings.instruction,
             alignment=audio.alignment,
-            model_ref=settings.model_ref,
+            custom_model=settings.custom_model,
         )
         try:
             data = serialize_record([held[key] for key in sorted(held)])

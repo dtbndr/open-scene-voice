@@ -29,3 +29,37 @@
     outline-offset: 2px;
   }
 }
+
+/* Override Skeleton's progress-linear-indeterminate-horizontal: LightningCSS strips the separate
+   `scale: 0.5 1` property from Skeleton's @keyframes, leaving a 100%-wide bar sliding off-screen.
+   Transform-only scaleX keeps a crisp 40%-width sweeping bar on indeterminate Progress (e.g. ReviewAlignCard). */
+@keyframes progress-linear-indeterminate-horizontal {
+  from {
+    transform: translateX(-40%) scaleX(0.4);
+    transform-origin: left;
+  }
+  to {
+    transform: translateX(100%) scaleX(0.4);
+    transform-origin: left;
+  }
+}
+
+/* Delay page-level loading reveal slightly so fast local navigations (<120ms) do not flash a skeleton. */
+@keyframes loading-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.loading-reveal {
+  animation: loading-reveal 150ms ease-out 120ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-reveal {
+    animation: none;
+  }
+}

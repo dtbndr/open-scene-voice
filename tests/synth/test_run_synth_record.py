@@ -7,13 +7,18 @@ import pytest
 from common_helper import Stdin
 from wav_helper import make_wav
 
-from scenevoice.synth import ProviderAudio, ProviderError, run_synth
+from scenevoice.synth import (
+    ProviderAudio,
+    ProviderError,
+    WordAlignment,
+    WordTiming,
+    parse_record,
+    run_synth,
+)
 
 KEY = "SeCrEt-key-0123456789"
 ENV = {
-    "GOOGLE_CLOUD_PROJECT": "proj",
-    "GOOGLE_CLOUD_LOCATION": "loc",
-    "VERTEX_AUTHORIZATION_KEY": KEY,
+    "SCENEVOICE_LOCAL_HTTP_URL": "http://127.0.0.1:8880",
 }
 PREFIX = "scenevoice synth: "
 MESSAGE = "could not write synth_record.json"
@@ -33,7 +38,7 @@ class Rec:
         self.fail_on = fail_on
         self.on_factory = on_factory
 
-    def factory(self, env, model):
+    def factory(self, env, model, *, directory=None):
         self.factories += 1
         if self.on_factory is not None:
             self.on_factory()
@@ -49,15 +54,16 @@ class Rec:
 
 def run(tmp_path, rec, instruction=None, **kw):
     err = io.StringIO()
+    env = dict(kw.pop("process_env", ENV))
+    env.setdefault("SCENEVOICE_TOOLS_FILE", str(tmp_path / "tools.env"))
     args = dict(
         plan_path=write_plan(tmp_path),
         stdin=Stdin(tty=True),
-        process_env=ENV,
+        process_env=env,
         dotenv_path=tmp_path / "missing.env",
         out_dir=tmp_path / "out",
-        voice="Callirrhoe",
-        model="gemini-3.8-flash-tts",
-        language="en-GB",
+        voice="alloy",
+        model="local-http",
         instruction=instruction,
         provider_factory=rec.factory,
         stderr=err,
@@ -78,8 +84,9 @@ def test_full_run_writes_one_entry_per_scene(tmp_path, capsys):
     for s in scenes:
         wav = (tmp_path / "out" / "audio" / f"{s['ordinal']:03d}.wav").read_bytes()
         assert s["sha256"] == hashlib.sha256(wav).hexdigest()
-        assert (s["voice"], s["model"], s["language"], s["instruction"], s["alignment"]) == (
-            "Callirrhoe", "gemini-3.8-flash-tts", "en-GB", None, None)
+        assert (s["voice"], s["model"], s["instruction"], s["alignment"]) == (
+            "alloy", "local-http", None, None)
+        assert "language" not in s
     assert capsys.readouterr().out == ""
 
 
@@ -176,3 +183,36 @@ def test_record_write_failure_after_scene_one(tmp_path, monkeypatch, capsys):
     assert rec.calls == 1
     assert sorted(p.name for p in (tmp_path / "out" / "audio").iterdir()) == ["001.wav"]
     assert capsys.readouterr().out == ""
+
+
+def test_p0_run_synth_records_openrouter_word_alignment_in_synth_record(tmp_path):
+    # P0: run_synth persists OpenRouter WordAlignment in synth_record.json and it round-trips via parse_record.
+    wa = WordAlignment(
+        text="body 1",
+        words=(WordTiming("body", 0.0, 0.2), WordTiming("1", 0.2, 0.4)),
+    )
+
+    def factory(env, model):
+        def provider(request):
+            return ProviderAudio("audio/wav", make_wav(24000), alignment=wa)
+
+        return provider
+
+    err = io.StringIO()
+    code = run_synth(
+        plan_path=write_plan(tmp_path, n=1),
+        stdin=Stdin(tty=True),
+        process_env={"OPENROUTER_API_KEY": "sk-or-test"},
+        dotenv_path=tmp_path / "missing.env",
+        out_dir=tmp_path / "out",
+        voice="fish-voice-1",
+        model="fish-audio/s3-pro:free",
+        instruction=None,
+        provider_factory=factory,
+        stderr=err,
+    )
+    assert code == 0, err.getvalue()
+    raw = (tmp_path / "out" / "synth_record.json").read_bytes()
+    parsed = parse_record(raw)
+    assert isinstance(parsed, tuple) and len(parsed) == 1
+    assert parsed[0].alignment == wa

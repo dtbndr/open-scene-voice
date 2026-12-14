@@ -30,8 +30,7 @@
           {#if snapshot?.scene}
             <span class="block">{replaceLine(snapshot.scene)}</span>
           {/if}
-          <span class="block">{settingsLine(settings)}</span>
-          {#if settings?.language}<span class="block">Language: {settings.language}</span>{/if}
+          <span class="block">{settingsLine(settings, catalog)}</span>
           {#if settings?.instruction}<span class="block">Delivery style: {settings.instruction}</span>{/if}
           {#if quota}<span class="block">{quota}</span>{/if}
         </Dialog.Description>

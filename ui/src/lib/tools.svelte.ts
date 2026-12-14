@@ -4,15 +4,14 @@ import { ApiError, FIXED_MESSAGE, NetworkError } from './api/errors';
 import type { ToolEntry, ToolPlatform, ToolSetting, ToolsView } from './api/types';
 
 export const TOOL_SETTINGS_FOR: Record<string, readonly string[]> = {
-  'whisper-cli': ['SCENEVOICE_WHISPER_MODEL'],
-  piper: ['SCENEVOICE_PIPER_VOICES_DIR'],
+  'scenevoice-local': ['SCENEVOICE_LOCAL_TTS_MODEL'],
   'local-http': ['SCENEVOICE_LOCAL_HTTP_URL', 'SCENEVOICE_LOCAL_HTTP_MODEL'],
-  'scenevoice-hf-tts': ['SCENEVOICE_HF_TTS_MODEL']
+  'local-http-asr': ['SCENEVOICE_LOCAL_HTTP_ASR_URL', 'SCENEVOICE_LOCAL_HTTP_ASR_MODEL']
 };
 
 export const TOOLS_WORDS = {
   title: 'Local tools',
-  subtitle: 'SceneVoice uses tools you already installed on this computer. Nothing is downloaded or installed here.',
+  subtitle: 'SceneVoice does not install tools itself. Run a setup command in your terminal, then click Check again.',
   checking: 'Checking…',
   ready: 'Ready',
   notReady: 'Not ready',
@@ -21,29 +20,38 @@ export const TOOLS_WORDS = {
   remove: 'Remove',
   pathLabel: 'Command:',
   pathLabels: {
-    'local-http': 'Server:'
+    'local-http': 'Server:',
+    'local-http-asr': 'Server:'
   } as Record<string, string>,
   fromEnv: 'From your terminal environment',
   fromFile: 'Saved in tools file',
   setupGuide: 'Setup guide',
+  addPackSummary: 'Add another voice pack or reinstall',
+  customModelSummary: 'Custom voice folder (optional)',
+  advancedSummary: 'Advanced: Local HTTP server (external TTS / ASR)',
   osLabel: 'Your computer',
-  modelLabel: 'Starter model',
+  modelLabel: 'Voice pack',
   copy: 'Copy',
   copied: 'Copied.',
   labels: {
-    'whisper-cli': 'Line timing (whisper-cli)',
-    piper: 'Piper voices (piper)',
+    'scenevoice-local': 'Local starter (scenevoice-local)',
     'local-http': 'Local HTTP voices (local-http)',
-    'scenevoice-hf-tts': 'Hugging Face TTS (scenevoice-hf-tts)'
+    'local-http-asr': 'Local HTTP line timing (local-http-asr)'
   } as Record<string, string>,
   settingLabels: {
-    SCENEVOICE_WHISPER_MODEL: 'Whisper model file (SCENEVOICE_WHISPER_MODEL)',
-    SCENEVOICE_PIPER_VOICES_DIR: 'Piper voices folder (SCENEVOICE_PIPER_VOICES_DIR)',
+    SCENEVOICE_LOCAL_TTS_MODEL: 'Custom ONNX voice folder or pack name (SCENEVOICE_LOCAL_TTS_MODEL)',
     SCENEVOICE_LOCAL_HTTP_URL: 'Server URL (SCENEVOICE_LOCAL_HTTP_URL)',
     SCENEVOICE_LOCAL_HTTP_MODEL: 'Model name, optional (SCENEVOICE_LOCAL_HTTP_MODEL)',
-    SCENEVOICE_HF_TTS_MODEL: 'Hugging Face model (SCENEVOICE_HF_TTS_MODEL)'
+    SCENEVOICE_LOCAL_HTTP_ASR_URL: 'Server URL, optional — falls back to SCENEVOICE_LOCAL_HTTP_URL (SCENEVOICE_LOCAL_HTTP_ASR_URL)',
+    SCENEVOICE_LOCAL_HTTP_ASR_MODEL: 'Model name, optional (SCENEVOICE_LOCAL_HTTP_ASR_MODEL)'
   } as Record<string, string>
 } as const;
+
+const PACK_DISPLAY_NAMES: Record<string, string> = {
+  kokoro: 'Kokoro',
+  kitten: 'Kitten',
+  piper: 'Piper'
+};
 
 function shownMessage(error: unknown): string {
   return error instanceof ApiError || error instanceof NetworkError ? error.message : FIXED_MESSAGE;
@@ -51,6 +59,43 @@ function shownMessage(error: unknown): string {
 
 export function pathLabelFor(toolName: string): string {
   return TOOLS_WORDS.pathLabels[toolName] ?? TOOLS_WORDS.pathLabel;
+}
+
+export function starterReadySummary(tool: ToolEntry): string | null {
+  if (tool.state !== 'ready') return null;
+  const parts: string[] = [];
+  const seen = new Set<string>();
+  const listed = [...(tool.models ?? []), ...(tool.custom_model ? [tool.custom_model] : [])];
+  for (const model of listed) {
+    if (seen.has(model.id)) continue;
+    seen.add(model.id);
+    const label = (model.pack && PACK_DISPLAY_NAMES[model.pack]) || model.id;
+    const count = model.speakers.length;
+    parts.push(`${label} (${count} ${count === 1 ? 'speaker' : 'speakers'})`);
+  }
+  if (tool.asr_ready) {
+    parts.push('Whisper base.en line timing');
+  }
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+export function shouldOpenCustomModel(tool: ToolEntry | null, settings: readonly ToolSetting[]): boolean {
+  if (tool?.custom_error && tool.custom_error.trim() !== '') return true;
+  const setting = settings.find((entry) => entry.name === 'SCENEVOICE_LOCAL_TTS_MODEL');
+  if (!setting) return false;
+  return (
+    (setting.value !== null && setting.value.trim() !== '') ||
+    (setting.problem !== null && setting.problem.trim() !== '')
+  );
+}
+
+export function shouldOpenAdvanced(settings: readonly ToolSetting[]): boolean {
+  return settings.some(
+    (entry) =>
+      entry.name.startsWith('SCENEVOICE_LOCAL_HTTP_') &&
+      ((entry.value !== null && entry.value.trim() !== '') ||
+        (entry.problem !== null && entry.problem.trim() !== ''))
+  );
 }
 
 export class ToolsModel {
@@ -68,6 +113,14 @@ export class ToolsModel {
 
   get anyChecking(): boolean {
     return this.tools.some((tool) => tool.state === 'checking');
+  }
+
+  get starterTool(): ToolEntry | null {
+    return this.tools.find((tool) => tool.name === 'scenevoice-local') ?? null;
+  }
+
+  get advancedTools(): ToolEntry[] {
+    return this.tools.filter((tool) => tool.name !== 'scenevoice-local');
   }
 
   settingsFor(toolName: string): ToolSetting[] {

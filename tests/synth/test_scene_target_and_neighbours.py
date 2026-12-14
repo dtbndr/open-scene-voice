@@ -2,9 +2,15 @@ import io
 import json
 
 import pytest
-from wav_helper import wav_audio
+from wav_helper import make_wav
 
-from scenevoice.synth import PlanScene, neighbour_texts, run_synth
+from scenevoice.synth import (
+    Alignment,
+    PlanScene,
+    ProviderAudio,
+    neighbour_texts,
+    run_synth,
+)
 from scenevoice.synth.check_scene_target import check_scene_target
 from scenevoice.validation import Violation
 
@@ -68,9 +74,7 @@ def test_bodies_are_verbatim():
 
 
 ENV = {
-    "GOOGLE_CLOUD_PROJECT": "proj",
-    "GOOGLE_CLOUD_LOCATION": "loc",
-    "VERTEX_AUTHORIZATION_KEY": "SeCrEt-key-0123456789",
+    "ELEVENLABS_API_KEY": "SeCrEt-key-0123456789",
 }
 
 
@@ -84,7 +88,7 @@ class Rec:
     def factory(self, env, model):
         def provider(request):
             self.requests.append(request)
-            return wav_audio(frames=20)
+            return ProviderAudio("audio/wav", make_wav(frames=20), Alignment(("a",), (0.0,), (0.1,)))
 
         return provider
 
@@ -94,8 +98,8 @@ def run(tmp_path, rec, scene):
     path.write_text(json.dumps({"scenes": [
         {"ordinal": i, "title": "t", "body": b} for i, b in BODIES.items()]}))
     stderr = io.StringIO()
-    code = run_synth(path, None, ENV, tmp_path / "missing.env", tmp_path / "out", "Callirrhoe",
-                     "gemini-3.8-flash-tts", "en-GB", None, rec.factory, stderr, scene=scene)
+    code = run_synth(path, None, ENV, tmp_path / "missing.env", tmp_path / "out", "voice-id",
+                     "eleven_flash_v2_5", None, rec.factory, stderr, scene=scene)
     assert code == 0, stderr.getvalue()
 
 

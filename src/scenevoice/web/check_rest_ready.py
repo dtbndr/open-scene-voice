@@ -15,7 +15,7 @@ def check_rest_ready(
     """The J12 refusal message when "voice the rest" cannot safely continue what is on disk, else None.
 
     The ONE implementation of the seven refusals (J3): nothing voiced or no `audio/` folder (use all); a voiced scene
-    with no record or no entry; entries that disagree on voice, model, language or instruction; a WAV or record
+    with no record or no entry; entries that disagree on voice, model or instruction; a WAV or record
     ordinal outside the plan; a record sha256 that differs from its WAV's; a false text witness (J10).
     """
     voiced = audio.hashes

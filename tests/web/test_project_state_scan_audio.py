@@ -161,7 +161,7 @@ H = {n: chr(96 + n) * 64 for n in range(1, 10)}
 
 
 def entry(n, **changes):
-    base = RecordItem(n, H[n], "Leda", "gemini-3.8-flash-tts", "en-GB", None, None)
+    base = RecordItem(n, H[n], "alloy", "local-http", None, None)
     return replace(base, **changes)
 
 
@@ -206,7 +206,7 @@ def test_nothing_voiced_is_refused_so_the_creator_uses_all(audio_scan):
         pytest.param(audio(1, 2), record(entry(1)), NO_TIMINGS, id="voiced-scene-without-an-entry"),
         pytest.param(audio(1, 2), record(entry(1), entry(2, voice="Zephyr")), NO_TIMINGS, id="entries-disagree-on-voice"),
         pytest.param(audio(1, 2), record(entry(1), entry(2, model="other")), NO_TIMINGS, id="entries-disagree-on-model"),
-        pytest.param(audio(1, 2), record(entry(1), entry(2, language=None)), NO_TIMINGS, id="entries-disagree-on-language"),
+        pytest.param(audio(1, 2), record(entry(1), entry(2, instruction="slow")), NO_TIMINGS, id="entries-disagree-on-instruction"),
         pytest.param(audio(1, 2, hashes={1: H[1], 2: "x" * 64}), record(entry(1), entry(2)), NO_TIMINGS, id="record-sha-differs-from-the-wav"),
         pytest.param(audio(1), record(entry(1, characters="Other text.")), NO_TIMINGS, id="alignment-does-not-join-to-the-body"),
     ],

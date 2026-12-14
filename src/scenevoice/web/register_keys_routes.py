@@ -13,7 +13,6 @@ from .get_keys import get_keys
 from .put_key import put_key
 from .route_table import Handler
 from .run_cli import run_cli
-from .suggested_region import suggested_region
 
 
 def register_keys_routes(
@@ -26,21 +25,20 @@ def register_keys_routes(
 ) -> dict[str, dict[str, Handler]]:
     """Route table entries for the keys API; merge into the server's table (one call per server).
 
-    `environ` is the server's own environment: the children get it without the five key variables and with
+    `environ` is the server's own environment: the children get it without the key variables and with
     absolute key-file and tools-file overrides. The mutation lock is created here, so it is per server.
     """
     env = child_env(absolute_tools_file(absolute_keys_file(environ)))
     ignored = list(ignored_environment)
-    region = suggested_region()
     lock = threading.Lock()
 
     def run(args: Sequence[str], stdin: bytes | None) -> CliResult:
         return run_cli(args, cwd=cwd, env=env, stdin=stdin, prefix=prefix, timeout=timeout)
 
-    routes: dict[str, dict[str, Handler]] = {"/api/keys": {"GET": get_keys(run, region, ignored)}}
+    routes: dict[str, dict[str, Handler]] = {"/api/keys": {"GET": get_keys(run, ignored)}}
     for name in KEY_NAMES:
         routes[f"/api/keys/{name}"] = {
-            "PUT": put_key(run, lock, region, ignored),
-            "DELETE": delete_key(run, lock, region, ignored),
+            "PUT": put_key(run, lock, ignored),
+            "DELETE": delete_key(run, lock, ignored),
         }
     return routes

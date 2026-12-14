@@ -5,17 +5,19 @@ from scenevoice.align.align_scene import align_scene
 from scenevoice.align.check_timings_path import check_timings_path
 from scenevoice.align.format_notes import format_notes
 from scenevoice.align.format_ok import format_ok
+from scenevoice.align.local_aligner import (
+    AlignerUnavailable,
+    LocalAligner,
+    LocalAlignerFactory,
+    make_local_http_aligner,
+    make_local_starter_aligner,
+)
 from scenevoice.align.make_align_say import make_align_say
 from scenevoice.align.match_constants import ALIGN_ENV_NAMES
 from scenevoice.align.route_record import route_record
 from scenevoice.align.say_scene import say_scene
 from scenevoice.align.serialize_timings import serialize_timings
 from scenevoice.align.transcriber import TranscriberFactory
-from scenevoice.align.whisper_line_timer import (
-    AlignerUnavailable,
-    LocalAlignerFactory,
-    make_whisper_aligner,
-)
 from scenevoice.align.write_timings_file import write_timings_file
 from scenevoice.keys import missing_key_message
 from scenevoice.pack import (
@@ -31,6 +33,7 @@ from scenevoice.synth import (
     provider_for_model,
     resolve_env,
 )
+from scenevoice.tools.stop_signals import StopSignals
 from scenevoice.validation import Violation
 
 _KEY = ALIGN_ENV_NAMES[0]
@@ -39,16 +42,32 @@ _LOCAL_VOICE_NOT_READY = (
 )
 
 
-def _local_name(directory: str | Path, local: set[int]) -> str:
-    """The display name of the local provider of the pack (one provider per script)."""
+def _local_provider(directory: str | Path, local: set[int]) -> tuple[str | None, str]:
+    """The provider id and display name of the local provider of the pack (one provider per script)."""
     record = load_record(Path(directory))
     if not isinstance(record, tuple):
-        return "a local voice"
+        return None, "a local voice"
     for entry in record:
         spec = provider_for_model(entry.model)
         if entry.ordinal in local and spec is not None:
-            return spec.display_name or spec.id.capitalize()
-    return "a local voice"
+            return spec.id, spec.display_name or spec.id.capitalize()
+    return None, "a local voice"
+
+
+def _select_local_factory(
+    aligner: str | None,
+    provider_id: str | None,
+    local_aligner_factory: LocalAlignerFactory | None,
+) -> LocalAlignerFactory:
+    if local_aligner_factory is not None:
+        return local_aligner_factory
+    if aligner == "local":
+        return make_local_starter_aligner
+    if aligner == "local-http":
+        return make_local_http_aligner
+    if provider_id == "local":
+        return make_local_starter_aligner
+    return make_local_http_aligner
 
 
 def run_align(
@@ -107,60 +126,78 @@ def run_align(
             "invalid_input",
         )
     transcriber = None
-    local_aligner = None
-    use_local = aligner == "local"
+    local_aligner: LocalAligner | None = None
+    use_local = aligner in ("local", "local-http")
     # Scenes of a local provider align on this computer unless the caller explicitly asked for OpenRouter
     # (paid call only on an explicit flag); then they are transcribed like any other scene.
     local_scenes = set() if aligner == "openrouter" else set(routing.local)
-    local_name = _local_name(directory, local_scenes) if local_scenes else ""
+    local_provider_id, local_name = _local_provider(directory, local_scenes) if local_scenes else (None, "")
     needs_transcription = any(
         route is None and scene.ordinal not in local_scenes
         for scene, route in zip(scenes, routing.routes, strict=True)
     )
-    if local_scenes or (use_local and needs_transcription):
-        # The local path reads no key, .env or key file and never builds the OpenRouter client.
+    signals = StopSignals()
+    signals.install()
+    try:
+        if local_scenes or (use_local and needs_transcription):
+            # The local path reads no key, .env or key file and never builds the OpenRouter client.
+            factory = _select_local_factory(aligner, local_provider_id, local_aligner_factory)
+            try:
+                local_aligner = factory(process_env, directory)
+            except AlignerUnavailable as error:
+                text = (
+                    _LOCAL_VOICE_NOT_READY.format(name=local_name, problem=error)
+                    if aligner is None and local_scenes
+                    else str(error)
+                )
+                return fail(Failure(text, kind="other"), "other")
+        if needs_transcription and not use_local:
+            # Check 5a: the key file, like ./.env, is read only when some scene needs transcription.
+            env = resolve_env(
+                process_env,
+                dotenv_path,
+                ALIGN_ENV_NAMES,
+                key_file=key_file_path,
+                warn=lambda text: say("NOTE " + text),
+            )
+            if isinstance(env, Violation):
+                return fail(env.message, "invalid_input")
+            if isinstance(env, list):
+                return fail(missing_key_message(env, key_file_path), "missing_key")
+            key = env[_KEY]
+            secrets.append(key)
+            transcriber = transcriber_factory(key)
+        results = []
+        total = len(scenes)
+        for scene, wav, route in zip(scenes, wavs, routing.routes, strict=True):
+            n = scene.ordinal
+            if route is not None:
+                results.append(route)
+                say_scene(say, json_mode, "done", n, total, f"scene {n}/{total} from synth record")
+                continue
+            if local_aligner is not None and (use_local or n in local_scenes):
+                say_scene(say, json_mode, "started", n, total, f"scene {n}/{total} aligning locally")
+                outcome = local_aligner(scene, wav)
+            else:
+                assert transcriber is not None
+                say_scene(say, json_mode, "started", n, total, f"scene {n}/{total} transcribing")
+                outcome = align_scene(scene, wav, transcriber)
+            if isinstance(outcome, str):
+                kind = outcome.kind if isinstance(outcome, Failure) else "other"
+                status = outcome.status if isinstance(outcome, Failure) else None
+                return fail(Failure(f"scene {n}: {outcome}", kind=kind, scene=n, status=status), kind)
+            results.append(outcome)
+            say_scene(say, json_mode, "done", n, total, f"scene {n}/{total} aligned")
+    except KeyboardInterrupt:
+        return fail("interrupted", "other")
+    finally:
+        signals.latch()
         try:
-            local_aligner = (local_aligner_factory or make_whisper_aligner)(process_env, directory)
-        except AlignerUnavailable as error:
-            text = _LOCAL_VOICE_NOT_READY.format(name=local_name, problem=error) if local_scenes else str(error)
-            return fail(Failure(text, kind="other"), "other")
-    if needs_transcription and not use_local:
-        # Check 5a: the key file, like ./.env, is read only when some scene needs transcription.
-        env = resolve_env(
-            process_env,
-            dotenv_path,
-            ALIGN_ENV_NAMES,
-            key_file=key_file_path,
-            warn=lambda text: say("NOTE " + text),
-        )
-        if isinstance(env, Violation):
-            return fail(env.message, "invalid_input")
-        if isinstance(env, list):
-            return fail(missing_key_message(env, key_file_path), "missing_key")
-        key = env[_KEY]
-        secrets.append(key)
-        transcriber = transcriber_factory(key)
-    results = []
-    total = len(scenes)
-    for scene, wav, route in zip(scenes, wavs, routing.routes, strict=True):
-        n = scene.ordinal
-        if route is not None:
-            results.append(route)
-            say_scene(say, json_mode, "done", n, total, f"scene {n}/{total} from synth record")
-            continue
-        if local_aligner is not None and (use_local or n in local_scenes):
-            say_scene(say, json_mode, "started", n, total, f"scene {n}/{total} aligning locally")
-            outcome = local_aligner(scene, wav)
-        else:
-            assert transcriber is not None
-            say_scene(say, json_mode, "started", n, total, f"scene {n}/{total} transcribing")
-            outcome = align_scene(scene, wav, transcriber)
-        if isinstance(outcome, str):
-            kind = outcome.kind if isinstance(outcome, Failure) else "other"
-            status = outcome.status if isinstance(outcome, Failure) else None
-            return fail(Failure(f"scene {n}: {outcome}", kind=kind, scene=n, status=status), kind)
-        results.append(outcome)
-        say_scene(say, json_mode, "done", n, total, f"scene {n}/{total} aligned")
+            close = getattr(local_aligner, "close", None)
+            if callable(close):
+                close()
+        finally:
+            signals.restore()
     for note in format_notes(results, routing, local=use_local):
         say(note)
     problem = write_timings_file(directory, serialize_timings(results))

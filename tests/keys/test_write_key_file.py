@@ -9,18 +9,12 @@ from scenevoice.validation import Violation
 
 ALL = {
     "OPENROUTER_API_KEY": "or-key",
-    "GOOGLE_CLOUD_LOCATION": "us-central1",
     "ELEVENLABS_API_KEY": "el-key",
-    "GOOGLE_CLOUD_PROJECT": "proj",
-    "VERTEX_AUTHORIZATION_KEY": "vx-key",
 }
 
 
 def test_render_orders_by_key_names_and_quotes() -> None:
     assert render_key_file(ALL) == (
-        "GOOGLE_CLOUD_PROJECT='proj'\n"
-        "GOOGLE_CLOUD_LOCATION='us-central1'\n"
-        "VERTEX_AUTHORIZATION_KEY='vx-key'\n"
         "ELEVENLABS_API_KEY='el-key'\n"
         "OPENROUTER_API_KEY='or-key'\n"
     )

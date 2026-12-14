@@ -2,7 +2,7 @@ from .job_request import JobRequest
 from .parse_confirm import parse_confirm
 from .valid_text import valid_text
 
-_TEXT = ("voice", "model", "language", "instruction")
+_TEXT = ("voice", "model", "instruction")
 _KEYS = {
     "synth": {"mode", *_TEXT, "confirm"},
     "synth-scene": {"scene", *_TEXT, "confirm"},
@@ -12,7 +12,7 @@ _KEYS = {
     "pack": set(),
 }
 _MODES = ("all", "rest", "restart")
-_ALIGNERS = ("local", "openrouter")
+_ALIGNERS = ("local", "local-http", "openrouter")
 
 
 def _required(kind: str, mode: str | None) -> set[str]:
@@ -48,5 +48,5 @@ def parse_job_request(body: object) -> JobRequest | None:
         confirm = parse_confirm(body.get("confirm"), with_model=kind != "align", with_characters=kind != "align")
         if confirm is None:
             return None
-    voice, model, language, instruction = (body.get(key) for key in _TEXT)
-    return JobRequest(kind, mode, scene, voice, model, language, instruction, confirm, aligner)
+    voice, model, instruction = (body.get(key) for key in _TEXT)
+    return JobRequest(kind, mode, scene, voice, model, instruction, confirm, aligner)

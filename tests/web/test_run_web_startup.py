@@ -281,33 +281,60 @@ def test_the_project_routes_get_the_runners_job_active_so_the_detail_hides_kept_
     assert seen[0]["job_active"] == runners[0]["runner"].job_active
 
 
-def test_p1_catalog_route_is_merged_by_run_web_and_equals_the_registry_voices_and_default_language(recorder, tmp_path):
-    from scenevoice.synth import DEFAULT_LANGUAGE, PROVIDERS
+def test_p1_catalog_route_is_merged_by_run_web_and_equals_the_registry_voices(recorder, tmp_path):
+    from scenevoice.synth import PROVIDERS
 
     serve, results = probe(recorder, [("GET", "/api/catalog", None)])
-    # The HF cache and tools paths point at tmp_path: `installed` and `voices` must never read the real per-user cache.
-    env = {"HF_HUB_CACHE": str(tmp_path / "hf"), "SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env")}
+    # The tools path points at tmp_path: `installed` and `voices` must never read the real per-user file.
+    env = {"SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env")}
     assert recorder.run(serve=serve, no_open=True, environ=env) == 0
     assert results[0].status == 200
     by_id = {spec.id: spec for spec in PROVIDERS}
-    assert list(by_id) == ["vertex", "elevenlabs", "piper", "hf_tts", "local_http"]
+    assert list(by_id) == ["openrouter", "deepgram", "elevenlabs", "local", "local_http"]
     body = results[0].json()
     assert isinstance(body["aligner_checking"], bool)
+    assert isinstance(body["local_http_aligner_checking"], bool)
+    expected_providers = {
+        name: {
+            "id": name,
+            "models": list(spec.models),
+            "env_names": list(spec.env_names),
+            "voices": [] if name == "local" else (None if (voices := spec.voices_for(env)) is None else list(voices)),
+            "accepts_custom_model": spec.matches_model is not None,
+            "accepts_instruction": spec.accepts_instruction,
+            "installed": {m: False for m in spec.models} if spec.check_ready is not None else None,
+            "checking": body["providers"][name]["checking"] if spec.check_ready is not None else False,
+            **(
+                {
+                    "voices_by_model": {},
+                    "default_voices_by_model": {},
+                    "model_labels": {
+                        "local-kokoro": "Local \u2014 Kokoro",
+                        "local-kitten": "Local \u2014 Kitten",
+                        "local-piper": "Local \u2014 Piper",
+                        "local-custom": "Local \u2014 Custom",
+                    },
+                }
+                if name == "local"
+                else {
+                    **(
+                        {"voices_by_model": {m: list(vs) for m, vs in spec.voices_by_model.items()}}
+                        if spec.voices_by_model is not None
+                        else {}
+                    ),
+                    **(
+                        {"default_voices_by_model": dict(spec.default_voices_by_model)}
+                        if spec.default_voices_by_model is not None
+                        else {}
+                    ),
+                }
+            ),
+        }
+        for name, spec in by_id.items()
+    }
     assert body == {
-        "providers": {
-            name: {
-                "id": name,
-                "models": list(spec.models),
-                "env_names": list(spec.env_names),
-                "voices": None if (voices := spec.voices_for(env)) is None else list(voices),
-                "accepts_language": spec.accepts_language,
-                "accepts_instruction": spec.accepts_instruction,
-                "installed": {m: False for m in spec.models} if spec.check_ready is not None else None,
-                "checking": body["providers"][name]["checking"] if spec.check_ready is not None else False,
-            }
-            for name, spec in by_id.items()
-        },
-        "default_language": DEFAULT_LANGUAGE,
+        "providers": expected_providers,
         "aligner_checking": body["aligner_checking"],
+        "local_http_aligner_checking": body["local_http_aligner_checking"],
     }
     assert results[0].json()["providers"]["elevenlabs"]["voices"] is None

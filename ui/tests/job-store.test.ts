@@ -274,19 +274,14 @@ describe('job store', () => {
   // Voicing failure views: pure selection by kind and provider. The approved texts are pinned verbatim (not to be reworded).
   describe('voicing failure view', () => {
     const fail = (kind: JobFailure['kind'], message = '', status: number | null = null) => ({ kind, status, message });
-    const GOOGLE_BAD_KEY =
-      'Google Cloud did not accept your details. Check that you pasted all of the key, that the project ID and region are right, and that the account is active.';
     const EL_DOWN = 'ElevenLabs did not answer. Scenes already voiced are kept. Try again in a minute.';
     const EL_QUOTA =
       'Your ElevenLabs allowance is used up. Scenes already voiced are kept. Add credit or wait for your allowance to renew, then try again.';
 
     // P1 (approved wording and buttons per kind; not the beats wording): text verbatim, buttons exactly as approved.
     it.each([
-      ['Google bad_key', fail('bad_key'), 'google', GOOGLE_BAD_KEY, ['checkDetails', 'tryAgain']],
       ['ElevenLabs provider_down', fail('provider_down'), 'elevenlabs', EL_DOWN, ['tryAgain', 'back']],
-      ['ElevenLabs quota', fail('quota'), 'elevenlabs', EL_QUOTA, ['tryAgain']],
-      ['Google provider_down fills the provider name', fail('provider_down'), 'google', EL_DOWN.replace('ElevenLabs', 'Google Cloud'), ['tryAgain', 'back']],
-      ['Google quota fills the provider name', fail('quota'), 'google', EL_QUOTA.replace('ElevenLabs', 'Google Cloud'), ['tryAgain']]
+      ['ElevenLabs quota', fail('quota'), 'elevenlabs', EL_QUOTA, ['tryAgain']]
     ] as const)('P1 %s', (_name, failure, provider, text, buttons) => {
       expect(voiceFailureView(failure, provider)).toEqual({ text, buttons });
     });
@@ -297,7 +292,7 @@ describe('job store', () => {
       ['invalid_input shows the CLI text', fail('invalid_input', 'Scene 2 is empty.'), 'Scene 2 is empty.'],
       ['other with a message shows it', fail('other', ENDED_WORDS), ENDED_WORDS]
     ] as const)('P1 %s, Back only', (_name, failure, text) => {
-      const view = voiceFailureView(failure, 'google');
+      const view = voiceFailureView(failure, 'elevenlabs');
       expect(view.text).toBe(text);
       expect(view.buttons).toEqual(['back']);
     });
@@ -344,8 +339,7 @@ describe('job store', () => {
     });
 
     it.each([
-      ['ElevenLabs key', { models: ['m'], env_names: ['ELEVENLABS_API_KEY'], voices: null }, 'elevenlabs'],
-      ['Google details', { models: ['m'], env_names: ['GOOGLE_CLOUD_PROJECT'], voices: ['Leda'] }, 'google']
+      ['ElevenLabs key', { models: ['m'], env_names: ['ELEVENLABS_API_KEY'], voices: null }, 'elevenlabs']
     ] as const)('P1 provider from the catalog entry: %s', (_name, spec, expected) => {
       expect(providerName(spec as never)).toBe(expected);
     });
@@ -380,8 +374,8 @@ describe('job store', () => {
     });
     // P1 (the missing-key popup names the right provider): after a resume the run's model is the record's, else the choice.
     it.each([
-      ['recorded model wins', { model: 'eleven_v4' }, 'gemini-3.8-flash-tts', 'eleven_v4'],
-      ['no record falls back', null, 'gemini-3.8-flash-tts', 'gemini-3.8-flash-tts']
+      ['recorded model wins', { model: 'eleven_v4' }, 'eleven_flash_v2_5', 'eleven_v4'],
+      ['no record falls back', null, 'eleven_flash_v2_5', 'eleven_flash_v2_5']
     ] as const)('P1 run model on resume: %s', (_name, settings, fallback, expected) => {
       expect(runModelFor(settings, fallback)).toBe(expected);
     });
@@ -418,7 +412,7 @@ describe('job store', () => {
     // P0 (a paid redo is confirmed knowing it replaces the audio, with the recorded settings it will use).
     it('P0 the redo confirmation names the scene and shows the recorded settings read-only', () => {
       expect(replaceLine(2)).toBe('This replaces the current audio for scene 2.');
-      expect(settingsLine({ voice: 'Leda', model: 'gemini-3.8-flash-tts' })).toBe('Voice: Leda, Gemini standard');
+      expect(settingsLine({ voice: 'Leda', model: 'eleven_v4' })).toBe('Voice: Leda, ElevenLabs highest quality');
       expect(settingsLine({ voice: null, model: 'unknown-model' })).toBe('Voice: unknown-model');
     });
   });

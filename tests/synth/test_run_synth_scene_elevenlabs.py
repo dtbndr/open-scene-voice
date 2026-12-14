@@ -80,7 +80,7 @@ def test_missing_record_gives_note_and_writes_entry_two_with_alignment(env, caps
     assert code == 0 and err.splitlines()[0] == NO_RECORD
     entries = records(out)
     assert [e["ordinal"] for e in entries] == [2]
-    assert entries[0]["alignment"]["characters"] and entries[0]["language"] is None
+    assert entries[0]["alignment"]["characters"] and "language" not in entries[0]
 
 
 def test_unencodable_alignment_character_keeps_wav_and_old_record(env, capsys):

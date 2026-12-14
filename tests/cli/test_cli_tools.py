@@ -1,17 +1,12 @@
 """`scenevoice tools` through `main`. PATH is always a tmp folder: no real tool is detected or run."""
 
 import json
-import os
-import stat
-import sys
 from pathlib import Path
 
 import pytest
-from tools_helper import fake_tool, fake_whisper_tools
 
 from scenevoice.cli.main import main
-
-WHISPER = "SCENEVOICE_WHISPER_MODEL"
+from scenevoice.tools.settings import LOCAL_HTTP_ASR_URL, LOCAL_HTTP_URL
 
 
 @pytest.fixture
@@ -26,8 +21,8 @@ def report(capsys) -> dict:
     return json.loads(capsys.readouterr().out)
 
 
-def whisper_report(capsys) -> dict:
-    return {tool["name"]: tool for tool in report(capsys)["tools"]}["whisper-cli"]
+def local_http_report(capsys) -> dict:
+    return {tool["name"]: tool for tool in report(capsys)["tools"]}["local-http"]
 
 
 def test_security_write_outside_workspace_tools_set_and_remove_touch_only_the_tools_file(
@@ -38,72 +33,41 @@ def test_security_write_outside_workspace_tools_set_and_remove_touch_only_the_to
     monkeypatch.chdir(cwd)
     monkeypatch.setenv("SCENEVOICE_TOOLS_FILE", str(tmp_path / "config" / "tools.env"))
     before = set(tmp_path.rglob("*"))
-    value = str(tmp_path / "models" / "it's.bin")
-    assert main(["tools", "set", WHISPER, value]) == 0
+    value = "http://127.0.0.1:8000"
+    assert main(["tools", "set", LOCAL_HTTP_URL, value]) == 0
     added = {tmp_path / "config", tmp_path / "config" / "tools.env"}
     assert set(tmp_path.rglob("*")) - before == added
     capsys.readouterr()
     assert main(["tools", "status"]) == 0
     saved = {s["name"]: (s["value"], s["source"]) for s in report(capsys)["settings"]}
-    assert saved[WHISPER] == (value, "tools file")
-    assert main(["tools", "remove", WHISPER]) == 0
+    assert saved[LOCAL_HTTP_URL] == (value, "tools file")
+    assert main(["tools", "remove", LOCAL_HTTP_URL]) == 0
     assert set(tmp_path.rglob("*")) - before == added
     assert (tmp_path / "config" / "tools.env").read_text() == ""
 
 
-def test_p1_tools_set_refuses_a_relative_path_and_writes_nothing(tmp_path, monkeypatch, user_bin):
+def test_p1_tools_set_refuses_invalid_url_and_writes_nothing(tmp_path, monkeypatch, user_bin):
     # P1: wiring for the shared value check.
     path = tmp_path / "config" / "tools.env"
     monkeypatch.setenv("SCENEVOICE_TOOLS_FILE", str(path))
-    assert main(["tools", "set", WHISPER, "models/ggml.bin"]) == 1
+    assert main(["tools", "set", LOCAL_HTTP_URL, "https://example.com"]) == 1
     assert not path.exists()
 
 
-def test_p1_tools_status_reports_presence_without_running_anything(tmp_path, monkeypatch, user_bin, capsys):
-    # P1: status is the cheap look; only check runs a tool.
+def test_p1_tools_status_reports_presence_without_running_anything(monkeypatch, user_bin, capsys):
+    # P1: status is the cheap look; only check probes the server.
     assert main(["tools", "status"]) == 0
-    assert whisper_report(capsys)["available"] is False
-    model = tmp_path / "ggml-fake.bin"
-    model.write_bytes(b"model")
-    monkeypatch.setenv(WHISPER, str(model))
-    fake_tool(user_bin, "whisper-cli", f"open({str(tmp_path / 'ran')!r}, 'w').close()")
+    assert local_http_report(capsys)["available"] is False
+    monkeypatch.setenv(LOCAL_HTTP_URL, "http://127.0.0.1:1")
     assert main(["tools", "status"]) == 0
-    assert whisper_report(capsys)["available"] is True
-    assert not (tmp_path / "ran").exists()
+    assert local_http_report(capsys)["available"] is True
 
 
-@pytest.mark.parametrize(("written", "available"), [(b'{"transcription": []}', True), (b"not json", False)])
-def test_p1_whisper_is_available_only_after_a_run_that_wrote_readable_json(
-    tmp_path, monkeypatch, capsys, written, available
-):
-    # P1: a broken whisper-cli is never shown as usable; silence heard as no words still passes.
-    # security: the smoke run's folder is private and removed.
-    for name, value in fake_whisper_tools(tmp_path, written).items():
-        monkeypatch.setenv(name, value)
-    record = tmp_path / "record.json"
-    whisper = Path(tmp_path / "user-bin" / ("whisper-cli.cmd" if sys.platform == "win32" else "whisper-cli"))
-    whisper.write_text(
-        whisper.read_text(encoding="utf-8")
-        + f"\nimport json\nopen({str(record)!r}, 'w').write(json.dumps({{'cwd': os.getcwd(), 'mode': os.stat('.').st_mode}}))\n",
-        encoding="utf-8",
-    )
-    assert main(["tools", "check"]) == 0
-    tool = whisper_report(capsys)
-    assert tool["available"] is available and os.path.normcase(tool["path"]) == os.path.normcase(str(whisper))
-    seen = json.loads(record.read_text())
-    if sys.platform != "win32":
-        assert stat.S_IMODE(seen["mode"]) == 0o700
-    assert not Path(seen["cwd"]).exists()
-
-
-def test_p1_tools_check_with_tool_runs_only_that_tool(tmp_path, monkeypatch, capsys):
-    # P1: per-tool check lets the web server run each tool with its own timeout and re-check one tool on change.
-    for name, value in fake_whisper_tools(tmp_path, b'{"transcription": []}').items():
-        monkeypatch.setenv(name, value)
-    assert main(["tools", "check", "--tool", "whisper-cli"]) == 0
+def test_p1_tools_status_reports_local_http_only(monkeypatch, user_bin, capsys):
+    # P1: tools status lists scenevoice-local first, then local-http (TTS) and local-http-asr (ASR).
+    assert main(["tools", "status"]) == 0
     tools = report(capsys)["tools"]
-    assert [t["name"] for t in tools] == ["whisper-cli"]
-    assert tools[0]["available"] is True
+    assert [t["name"] for t in tools] == ["scenevoice-local", "local-http", "local-http-asr"]
 
 
 def test_p1_tools_status_and_check_wire_local_http(monkeypatch, user_bin, capsys):
@@ -127,7 +91,7 @@ def test_p1_tools_status_and_check_wire_local_http(monkeypatch, user_bin, capsys
     thread.start()
     try:
         port = server.server_address[1]
-        monkeypatch.setenv("SCENEVOICE_LOCAL_HTTP_URL", f"http://127.0.0.1:{port}/v1")
+        monkeypatch.setenv(LOCAL_HTTP_URL, f"http://127.0.0.1:{port}/v1")
         assert main(["tools", "status"]) == 0
         by_name = {t["name"]: t for t in report(capsys)["tools"]}
         assert by_name["local-http"]["available"] is True
@@ -143,34 +107,117 @@ def test_p1_tools_status_and_check_wire_local_http(monkeypatch, user_bin, capsys
         thread.join(5.0)
 
 
-def test_p1_tools_status_and_check_wire_hf_tts_with_optional_speakers(tmp_path, monkeypatch, user_bin, capsys):
-    # P1: `tools status` reports `scenevoice-hf-tts` without spawning and omits `speakers`;
-    # `tools check --tool scenevoice-hf-tts` runs `--check` and includes `speakers` only for tools that report them.
-    model_dir = tmp_path / "hf-model"
-    model_dir.mkdir()
-    (model_dir / "config.json").write_text('{"model_type": "vits"}', encoding="utf-8")
-    ran_marker = tmp_path / "ran"
-    fake_tool(
-        user_bin,
-        "scenevoice-hf-tts",
-        "import json\n"
-        f"open({str(ran_marker)!r}, 'w').write('ran')\n"
-        "print(json.dumps({'ok': True, 'model': 'local', 'backend': 'transformers', "
-        "'speakers': ['vivian', 'ryan'], 'supports_instructions': True}))",
+def test_p1_tools_status_and_check_wire_local_http_asr(monkeypatch, user_bin, capsys):
+    # P1: local-http-asr falls back to SCENEVOICE_LOCAL_HTTP_URL when ASR URL is unset,
+    # prefers explicit SCENEVOICE_LOCAL_HTTP_ASR_URL, and probes /v1/models on `tools check`.
+    import http.server
+    import threading
+
+    class _Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_GET(self):
+            body = b'{"data": []}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        monkeypatch.setenv(LOCAL_HTTP_URL, f"http://127.0.0.1:{port}/v1")
+        assert main(["tools", "check", "--tool", "local-http-asr"]) == 0
+        checked = report(capsys)["tools"]
+        assert [t["name"] for t in checked] == ["local-http-asr"]
+        assert checked[0]["available"] is True
+        assert checked[0]["path"] == f"http://127.0.0.1:{port}"
+
+        # Invalid ASR URL must NOT fall back to valid LOCAL_HTTP_URL
+        monkeypatch.setenv(LOCAL_HTTP_ASR_URL, "https://example.com")
+        assert main(["tools", "status"]) == 0
+        by_name = {t["name"]: t for t in report(capsys)["tools"]}
+        assert by_name["local-http-asr"]["available"] is False
+        assert LOCAL_HTTP_ASR_URL in (by_name["local-http-asr"]["message"] or "")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(5.0)
+
+
+def test_p1_tools_status_and_check_wire_scenevoice_local(tmp_path, monkeypatch, user_bin, capsys):
+    # P1: `tools status` detects scenevoice-local via PATH only (runs nothing, omits probe metadata);
+    # `tools check --tool scenevoice-local` emits structured starter metadata (models without path,
+    # espeak_ready, asr_ready, custom_model, custom_error) on scenevoice-local only.
+    import os
+    import sys
+
+    ran_marker = tmp_path / "ran.txt"
+    payload = {
+        "ok": True,
+        "data_dir": str(tmp_path / "data"),
+        "espeak_data_dir": str(tmp_path / "data" / "espeak-ng-data"),
+        "espeak_ready": True,
+        "default_tts": "kokoro-en-v0_19",
+        "tts_models": [
+            {
+                "id": "kokoro-en-v0_19",
+                "pack": "kokoro",
+                "path": "/internal/secret/path/kokoro",
+                "model_type": "kokoro",
+                "language": "en",
+                "sample_rate": 24000,
+                "speakers": ["af_heart", "am_adam"],
+                "default_speaker": "af_heart",
+                "supports_instructions": False,
+                "default": True,
+            }
+        ],
+        "asr": {"id": "base.en", "ready": True, "path": "/internal/asr"},
+    }
+    script = tmp_path / "fake_starter.py"
+    script.write_text(
+        f"import json, pathlib\n"
+        f"pathlib.Path({str(ran_marker)!r}).write_text('ran')\n"
+        f"print(json.dumps({payload!r}))\n",
+        encoding="utf-8",
     )
-    monkeypatch.setenv("SCENEVOICE_HF_TTS_MODEL", str(model_dir))
+    if os.name == "nt":
+        exe = user_bin / "scenevoice-local.cmd"
+        exe.write_text(f'@echo off\r\n"{sys.executable}" "{script}" %*\r\n', encoding="utf-8")
+    else:
+        exe = user_bin / "scenevoice-local"
+        exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8")
+        exe.chmod(0o755)
 
     assert main(["tools", "status"]) == 0
-    by_name = {t["name"]: t for t in report(capsys)["tools"]}
-    assert "scenevoice-hf-tts" in by_name
-    assert by_name["scenevoice-hf-tts"]["available"] is True
-    assert "speakers" not in by_name["scenevoice-hf-tts"]
-    assert "speakers" not in by_name["whisper-cli"]
     assert not ran_marker.exists()
+    status_by_name = {t["name"]: t for t in report(capsys)["tools"]}
+    assert status_by_name["scenevoice-local"]["available"] is True
+    assert "models" not in status_by_name["scenevoice-local"]
+    assert "models" not in status_by_name["local-http"]
 
-    assert main(["tools", "check", "--tool", "scenevoice-hf-tts"]) == 0
-    checked = report(capsys)["tools"]
-    assert [t["name"] for t in checked] == ["scenevoice-hf-tts"]
-    assert checked[0]["available"] is True
-    assert checked[0]["speakers"] == ["vivian", "ryan"]
+    assert main(["tools", "check", "--tool", "scenevoice-local"]) == 0
     assert ran_marker.exists()
+    checked = report(capsys)["tools"]
+    assert len(checked) == 1
+    entry = checked[0]
+    assert entry["name"] == "scenevoice-local"
+    assert entry["available"] is True
+    assert entry["espeak_ready"] is True
+    assert entry["asr_ready"] is True
+    assert entry["custom_model"] is None
+    assert entry["custom_error"] is None
+    assert entry["models"] == [
+        {
+            "id": "kokoro-en-v0_19",
+            "pack": "kokoro",
+            "model_type": "kokoro",
+            "speakers": ["af_heart", "am_adam"],
+            "default_speaker": "af_heart",
+        }
+    ]
+    assert "path" not in entry["models"][0]

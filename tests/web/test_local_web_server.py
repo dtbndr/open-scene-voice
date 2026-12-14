@@ -1,12 +1,10 @@
-"""Web server side of local providers (Piper / HF TTS): the catalog's capability and installed fields, and the listen estimate."""
+"""Web server side of local providers (Local HTTP): the catalog's capability and installed fields, and the listen estimate."""
 
 
 import pytest
 from record_helper import (
     eleven_entry,
-    gemini_entry,
-    hf_tts_entry,
-    piper_entry,
+    local_http_entry,
     write_record,
 )
 
@@ -30,12 +28,8 @@ def estimate(tmp_path, entries):
     return listen_scenes(scenes(), read_record(tmp_path, None), {n: sha(WAVS[n]) for n in BODIES})
 
 
-def piper(n, **options):
-    return piper_entry(n, WAVS[n], **options)
-
-
-def gemini(n):
-    return gemini_entry(n, WAVS[n])
+def local_http(n, **options):
+    return local_http_entry(n, WAVS[n], **options)
 
 
 def eleven(n):
@@ -47,11 +41,11 @@ def eleven(n):
 @pytest.mark.parametrize(
     ("name", "entries", "expected"),
     [
-        ("all-local-no-characters-counts-every-scene", [piper(n) for n in BODIES], 3),
-        ("local-sha-mismatch-keeps-the-upper-bound", [piper(1), piper(2, sha256="f" * 64), piper(3)], 3),
-        ("local-missing-entry-keeps-the-upper-bound", [piper(1), piper(3)], 3),
-        ("mixed-local-and-gemini-counts-every-scene", [piper(1), gemini(2), piper(3)], 3),
-        ("mixed-local-and-elevenlabs-counts-only-the-local-scenes", [piper(1), eleven(2), piper(3)], 2),
+        ("all-local-no-characters-counts-every-scene", [local_http(n) for n in BODIES], 3),
+        ("local-sha-mismatch-keeps-the-upper-bound", [local_http(1), local_http(2, sha256="f" * 64), local_http(3)], 3),
+        ("local-missing-entry-keeps-the-upper-bound", [local_http(1), local_http(3)], 3),
+        ("local-http-all-scenes", [local_http(1), local_http(2), local_http(3)], 3),
+        ("mixed-local-and-elevenlabs-counts-only-the-local-scenes", [local_http(1), eleven(2), local_http(3)], 2),
     ],
 )
 def test_paid_call_without_confirm_listen_scenes_follows_route_record_for_local(tmp_path, name, entries, expected):
@@ -65,7 +59,7 @@ def test_paid_call_without_confirm_listen_scenes_follows_route_record_for_local(
 
 def test_paid_call_without_confirm_an_unmatched_local_record_counts_every_scene(tmp_path):
     # route_record takes the all-None route when no entry matches a plan ordinal, so every scene may reach OpenRouter.
-    assert estimate(tmp_path, [piper_entry(7, b"x"), piper_entry(8, b"y")]) == 3
+    assert estimate(tmp_path, [local_http_entry(7, b"x"), local_http_entry(8, b"y")]) == 3
     routed = route_record(
         [PlanScene(n, f"T{n}", body) for n, body in BODIES.items()], [SceneWav(WAVS[n], 1) for n in BODIES], tmp_path
     )
@@ -85,22 +79,13 @@ def test_the_catalog_lists_local_providers_keyless_with_voices_capabilities_and_
     providers = catalog(
         {
             "SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env"),
-            "HF_HUB_CACHE": str(tmp_path / "hf"),
             "HOME": str(tmp_path),
         }
     )
-    assert list(providers) == ["vertex", "elevenlabs", "piper", "hf_tts", "local_http"]
-    piper_spec = providers["piper"]
-    assert piper_spec["env_names"] == [] and piper_spec["voices"] == []
-    assert (piper_spec["accepts_language"], piper_spec["accepts_instruction"]) == (False, False)
-    assert piper_spec["installed"] == {"piper": False}  # P1: per model
-    assert providers["hf_tts"]["installed"] == {"hf-tts": False} and providers["hf_tts"]["voices"] is None
+    assert list(providers) == ["openrouter", "deepgram", "elevenlabs", "local", "local_http"]
+    local_spec = providers["local_http"]
+    assert local_spec["env_names"] == [] and local_spec["voices"] is None
+    assert "accepts_language" not in local_spec and local_spec["accepts_instruction"] is True
+    assert local_spec["installed"] == {"local-http": False}  # P1: per model
     assert {key: spec["id"] for key, spec in providers.items()} == {key: key for key in providers}  # P1: the UI identifies providers by id
-    assert providers["vertex"]["accepts_language"] is True and providers["vertex"]["installed"] is None
-    assert providers["elevenlabs"]["accepts_language"] is False and providers["elevenlabs"]["installed"] is None
-
-
-def test_paid_call_without_confirm_an_hf_tts_record_is_listened_like_any_voice(tmp_path):
-    # HF TTS scenes count for an explicit hosted aligner, same as Piper
-    assert estimate(tmp_path, [hf_tts_entry(n, WAVS[n]) for n in BODIES]) == 3
-    assert estimate(tmp_path, [hf_tts_entry(1, WAVS[1]), gemini(2), hf_tts_entry(3, WAVS[3])]) == 3
+    assert "accepts_language" not in providers["elevenlabs"] and providers["elevenlabs"]["installed"] is None

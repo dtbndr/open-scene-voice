@@ -21,19 +21,16 @@ from scenevoice.align import TranscriptionError
 from scenevoice.cli.main import main
 from scenevoice.openrouter import ChatError
 from scenevoice.plan import serialize_plan
-from scenevoice.synth import ENV_NAMES
+from scenevoice.synth import ELEVENLABS_ENV_NAMES
 from scenevoice.synth.provider import ProviderError
 from scenevoice.validation import load_scenes
 
 OTHER = "made-up-key-for-tests-0001"
 OR_KEY = "OPENROUTER_API_KEY"
-VX_KEY = "VERTEX_AUTHORIZATION_KEY"
+EL_KEY = "ELEVENLABS_API_KEY"
 GOOD = {"scenes": [{"scene": 1, "beats": [{"first": 1, "last": 1, "note": "wide"}]}]}
 OR_MISSING = f'Missing: {OR_KEY}. Add it with "scenevoice keys set {OR_KEY}", or put it in {{path}}.'
-VX_MISSING = (
-    "Missing: GOOGLE_CLOUD_LOCATION, VERTEX_AUTHORIZATION_KEY. "
-    'Add them with "scenevoice keys set GOOGLE_CLOUD_LOCATION", or put them in {path}.'
-)
+EL_MISSING = f'Missing: {EL_KEY}. Add it with "scenevoice keys set {EL_KEY}", or put it in {{path}}.'
 
 
 def chat_factory(seen: list, outcome):
@@ -71,12 +68,12 @@ def run_synth(tmp_path: Path, fail: bool):
     seen: list = []
 
     def factory(env, model):
-        seen.append(env[VX_KEY])
+        seen.append(env[EL_KEY])
         if fail:
             raise ProviderError(f"HTTP 401 for key {CANARY}")
         return lambda request: wav_audio(5)
 
-    argv = ["synth", "plan.json", "--out", str(tmp_path / "out"), "--voice", "Charon", "--model", "gemini-3.8-flash-tts"]
+    argv = ["synth", "plan.json", "--out", str(tmp_path / "out"), "--voice", "voice-id", "--model", "eleven_flash_v2_5"]
     return main(argv, provider_factory=factory), seen
 
 
@@ -99,14 +96,14 @@ def _or(value: str) -> str:
     return f"{OR_KEY}={value}\n"
 
 
-def _vx(value: str) -> str:
-    return f"GOOGLE_CLOUD_PROJECT=proj\nGOOGLE_CLOUD_LOCATION=us\n{VX_KEY}={value}\n"
+def _el(value: str) -> str:
+    return f"{EL_KEY}={value}\n"
 
 
 CMDS = [
     Cmd("align", OR_KEY, _or, None, OR_MISSING, run_align),
     Cmd("beats", OR_KEY, _or, None, OR_MISSING, run_beats),
-    Cmd("synth", VX_KEY, _vx, "GOOGLE_CLOUD_PROJECT=only-this\n", VX_MISSING, run_synth, escapes=False),
+    Cmd("synth", EL_KEY, _el, None, EL_MISSING, run_synth, escapes=False),
 ]
 
 
@@ -117,7 +114,7 @@ def cmd(request) -> Cmd:
 
 @pytest.fixture
 def bare(clean_env, monkeypatch):
-    for name in (*ENV_NAMES, "ELEVENLABS_API_KEY"):
+    for name in ELEVENLABS_ENV_NAMES:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(sys, "stdin", NoTerminal())
 

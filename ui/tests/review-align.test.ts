@@ -5,8 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { estimateLine } from '../src/lib/align/estimate';
 import { ALIGN_WORDS, statusLine } from '../src/lib/align/words';
 import { alignEnd } from '../src/lib/align/settle';
-import { showLocalRetime } from '../src/lib/align/rules';
-import { alignFingerprint, reviewAlignRules, shouldAutoStart } from '../src/lib/align/rules';
+import { alignFingerprint, defaultAligner, freezeConfirm, reviewAlignRules, shouldAutoStart, showLocalRetime } from '../src/lib/align/rules';
 import { ApiError } from '../src/lib/api/errors';
 import type { Aligner } from '../src/lib/pack/rules';
 import type { CurrentJob, ProjectDetail, StartBody } from '../src/lib/api/types';
@@ -22,6 +21,8 @@ interface Over {
   listen?: number;
   ready?: boolean;
   checking?: boolean;
+  httpReady?: boolean;
+  httpChecking?: boolean;
   align?: boolean;
   hash?: string;
   stale?: number[];
@@ -29,14 +30,28 @@ interface Over {
   price?: number | null;
 }
 function detailOf(over: Over = {}): ProjectDetail {
-  const { state = 'stale', listen = 2, ready = true, checking = false, align = true, hash = 'h1', stale = [1, 2], seconds = null, price = null } = over;
+  const {
+    state = 'stale',
+    listen = 2,
+    ready = true,
+    checking = false,
+    httpReady = false,
+    httpChecking = false,
+    align = true,
+    hash = 'h1',
+    stale = [1, 2],
+    seconds = null,
+    price = null
+  } = over;
   return {
     script: { revision: REVISION, scenes: [{ ordinal: 1, characters: 10 }], total_characters: 10 },
-    audio: { scenes: [{ ordinal: 1, voiced: true, sha256: hash }], extra_ordinals: [], record: null, settings: { model: 'piper' } },
+    audio: { scenes: [{ ordinal: 1, voiced: true, sha256: hash }], extra_ordinals: [], record: null, settings: { model: 'local-http' } },
     can: { align, synth_scene: true, pack: true },
     line_markers: { state, stale_scenes: stale, listen_scenes: listen, audio_seconds: seconds, hosted_price_usd_per_second: price },
     aligner_ready: ready,
-    aligner_checking: checking
+    aligner_checking: checking,
+    local_http_aligner_ready: httpReady,
+    local_http_aligner_checking: httpChecking
   } as unknown as ProjectDetail;
 }
 const trigger = (detail: ProjectDetail, over: { picked?: Aligner | null; jobActive?: boolean; attempted?: string | null } = {}) =>
@@ -81,8 +96,9 @@ describe('review align trigger and default rule', () => {
     const rules = reviewAlignRules(detail, picked);
     expect(rules.choice).toBe(choice);
     expect(rules.localNotReady).toBe(notReady);
-    expect(rules.options.map((option) => option.value)).toEqual(['local', 'openrouter']);
+    expect(rules.options.map((option) => option.value)).toEqual(['local', 'local-http', 'openrouter']);
     expect(rules.options.find((option) => option.value === 'local')?.disabled).toBe(notReady);
+    expect(rules.options.find((option) => option.value === 'local-http')?.disabled).toBe(true);
     expect(rules.options.find((option) => option.value === 'openrouter')?.disabled).toBe(false);
   });
 });
@@ -127,7 +143,7 @@ function harness(detail: ProjectDetail, over: { keySaved?: boolean; start?: (bod
     return over.start ? over.start(body) : runningJob();
   });
   const deps = {
-    api: { project, catalog: async () => ({ providers: {}, default_language: 'en-GB' }), keys, startJob, cancelJob: vi.fn(), getJobByRun: async () => runningJob('done') },
+    api: { project, catalog: async () => ({ providers: {} }), keys, startJob, cancelJob: vi.fn(), getJobByRun: async () => runningJob('done') },
     jobs: {
       get active() {
         return state.active;
@@ -444,9 +460,9 @@ describe('review align job end and status', () => {
             catalogCalls += 1;
             const stillChecking = catalogCalls < 3;
             if (!stillChecking) own.project.mockResolvedValue(readyDetail);
-            return { providers: {}, default_language: 'en-GB', aligner_checking: stillChecking };
+            return { providers: {}, aligner_checking: stillChecking };
           }),
-          keys: vi.fn(async () => ({ path: '', keys: {}, suggested_region: '', ignored_environment: [] })),
+          keys: vi.fn(async () => ({ path: '', keys: {}, ignored_environment: [] })),
           startJob: startSpy,
           cancelJob: vi.fn(async () => ({ cancelling: true })),
           getJobByRun: vi.fn(async () => ({ state: 'idle' as const, job: null }))
@@ -481,6 +497,123 @@ describe('review align job end and status', () => {
       // Polling stopped
       await vi.advanceTimersByTimeAsync(2000);
       expect(catalogCalls).toBe(3);
+      cleanup();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('3-way aligner and dual checking (WS70 slice D2)', () => {
+  // P0 paid call without confirm: choosing 'local-http' in ReviewAlignDialog posts { aligner: 'local-http' } with scenes: 0 and NEVER falls through to paid 'openrouter'.
+  it('P0 paid call without confirm: choosing local-http in ReviewAlignDialog posts aligner local-http (0 scenes), never openrouter', async () => {
+    const { ctl, posts, state } = harness(detailOf({ state: 'fresh', ready: false, httpReady: true, listen: 3 }));
+    state.keySaved = true;
+    await ctl.align.retime();
+    expect(ctl.align.phase).toBe('confirming');
+    expect(ctl.align.dialogChoice).toBe('openrouter');
+
+    ctl.align.choose('local-http' as Aligner);
+    expect(ctl.align.dialogChoice).toBe('local-http');
+    expect(ctl.align.snapshot).toMatchObject({ aligner: 'local-http', scenes: 0 });
+    await ctl.align.confirm();
+    expect(posts).toEqual([{ kind: 'align', aligner: 'local-http', confirm: { scenes: 0, revision: REVISION } }]);
+  });
+
+  // P0 paid call without confirm: shouldAutoStart auto-starts local-http when only local-http is ready, and NEVER auto-starts openrouter.
+  it('P0 paid call without confirm: local-http auto-starts as free echo; openrouter never auto-starts', async () => {
+    const httpOnly = detailOf({ state: 'stale', ready: false, httpReady: true, listen: 2 });
+    expect(trigger(httpOnly)).toBe(true);
+    expect(trigger(httpOnly, { picked: 'openrouter' })).toBe(false);
+
+    const { ctl, posts, keys } = harness(httpOnly);
+    await ctl.align.maybeAutoStart();
+    expect(posts).toEqual([{ kind: 'align', aligner: 'local-http', confirm: { scenes: 0, revision: REVISION } }]);
+    expect(keys).not.toHaveBeenCalled();
+  });
+
+  // P1 3-way routing: defaultAligner, freezeConfirm, showLocalRetime, and retimeLocal support local, local-http, and openrouter.
+  it('P1 3-way rules: defaultAligner, freezeConfirm, showLocalRetime, and retimeLocal handle local-http cleanly', async () => {
+    const both = detailOf({ ready: true, httpReady: true, listen: 2 });
+    const httpOnly = detailOf({ ready: false, httpReady: true, listen: 2 });
+    const recordOnly = detailOf({ ready: false, httpReady: false, listen: 0 });
+    const none = detailOf({ ready: false, httpReady: false, listen: 2 });
+
+    expect(defaultAligner(both)).toBe('local');
+    expect(defaultAligner(httpOnly)).toBe('local-http');
+    expect(defaultAligner(recordOnly)).toBe('local');
+    expect(defaultAligner(none)).toBe('openrouter');
+
+    const frozen = freezeConfirm(httpOnly) as unknown as {
+      snapshots: { local: unknown; 'local-http': { aligner: string; scenes: number } | null; openrouter: { aligner: string; scenes: number } };
+    };
+    expect(frozen.snapshots.local).toBeNull();
+    expect(frozen.snapshots['local-http']).toMatchObject({ aligner: 'local-http', scenes: 0 });
+    expect(frozen.snapshots.openrouter).toMatchObject({ aligner: 'openrouter', scenes: 2 });
+
+    expect(showLocalRetime(httpOnly)).toBe(true);
+    expect(showLocalRetime(recordOnly)).toBe(false);
+
+    const { ctl, posts, keys } = harness(detailOf({ state: 'fresh', ready: false, httpReady: true, listen: 2 }));
+    await ctl.align.retimeLocal();
+    expect(posts).toEqual([{ kind: 'align', aligner: 'local-http', confirm: { scenes: 0, revision: REVISION } }]);
+    expect(keys).not.toHaveBeenCalled();
+  });
+
+  // P1 dual checking poll: ReviewController polls when local_http_aligner_checking is true even if aligner_checking is false.
+  it('P1 dual checking poll: polls catalog while local_http_aligner_checking is true, then re-reads detail and auto-starts local-http', async () => {
+    vi.useFakeTimers();
+    try {
+      const checkingDetail = detailOf({ ready: false, checking: false, httpReady: false, httpChecking: true, listen: 2 });
+      const readyDetail = detailOf({ ready: false, checking: false, httpReady: true, httpChecking: false, listen: 2 });
+      const own = harness(checkingDetail);
+      let catalogCalls = 0;
+      const startSpy = vi.fn(async (_id: string, body: StartBody) => {
+        own.posts.push(body);
+        return runningJob();
+      });
+      own.ctl = new ReviewController(() => 'p', {
+        api: {
+          project: own.project,
+          catalog: vi.fn(async () => {
+            catalogCalls += 1;
+            const stillChecking = catalogCalls < 3;
+            if (!stillChecking) own.project.mockResolvedValue(readyDetail);
+            return {
+              providers: {},
+              aligner_checking: false,
+              local_http_aligner_checking: stillChecking
+            };
+          }),
+          keys: vi.fn(async () => ({ path: '', keys: {}, ignored_environment: [] })),
+          startJob: startSpy,
+          cancelJob: vi.fn(async () => ({ cancelling: true })),
+          getJobByRun: vi.fn(async () => ({ state: 'idle' as const, job: null }))
+        },
+        jobs: {
+          view: own.state,
+          active: false,
+          counts: null,
+          refresh: vi.fn(async () => ({ state: 'idle', job: null })),
+          listen: vi.fn((fn) => {
+            own.listeners.push(fn);
+            return () => undefined;
+          })
+        } as unknown as ReviewDeps['jobs']
+      });
+      const cleanup = own.ctl.mount();
+      own.ctl.follow('p');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(own.project).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(800);
+      expect(catalogCalls).toBe(2);
+      expect(own.project).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(800);
+      expect(catalogCalls).toBe(3);
+      expect(own.project).toHaveBeenCalledTimes(2);
+      expect(own.posts).toEqual([{ kind: 'align', aligner: 'local-http', confirm: { scenes: 0, revision: REVISION } }]);
       cleanup();
     } finally {
       vi.useRealTimers();

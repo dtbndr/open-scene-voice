@@ -8,6 +8,7 @@ from scenevoice.synth import (
     RECORD_NAME,
     PlanScene,
     SceneWav,
+    WordAlignment,
     check_record_path,
     load_record,
     routes_local,
@@ -60,7 +61,12 @@ def route_record(
             local.append(scene.ordinal)
             continue
         assert entry.alignment is not None
-        if "".join(entry.alignment.characters) != scene.body:
+        if isinstance(entry.alignment, WordAlignment):
+            if entry.alignment.text != scene.body:
+                routes.append(None)
+                mismatched.append(scene.ordinal)
+                continue
+        elif "".join(entry.alignment.characters) != scene.body:
             routes.append(None)
             mismatched.append(scene.ordinal)
             continue

@@ -1,6 +1,9 @@
+import re
+
 import pytest
 from paths_helper import REPO_ROOT as ROOT
 
+from scenevoice.validation.load_scenes import load_scenes
 from scenevoice.validation.parse_scenes import parse_scenes
 from scenevoice.validation.scene import Scene
 from scenevoice.validation.violation import Violation
@@ -96,6 +99,20 @@ def test_sample_script_long():
     assert isinstance(scenes, list)
     assert [s.ordinal for s in scenes] == [1, 2, 3, 4, 5, 6, 7, 8]
     assert scenes[4].title == "The Great Cannon"
+
+
+def test_ui_sample_script_passes_load_scenes():
+    # P1 cross-layer validator alignment: UI sample starter parses cleanly through load_scenes into 3 scenes.
+    source = (ROOT / "ui/src/lib/script/sample.ts").read_text(encoding="utf-8")
+    match = re.search(r"export const SAMPLE_SCRIPT\s*=\s*`([^`\\]*)`;", source)
+    assert match is not None, "Expected plain backtick template literal for SAMPLE_SCRIPT with no backslash escapes"
+    raw = match.group(1)
+    assert "${" not in raw, "SAMPLE_SCRIPT must not contain template interpolations"
+
+    scenes = load_scenes(raw.encode("utf-8"))
+    assert isinstance(scenes, list), f"Expected list[Scene], got {scenes!r}"
+    assert len(scenes) == 3
+    assert all(isinstance(s, Scene) and s.body.strip() for s in scenes)
 
 
 def _violation(text):

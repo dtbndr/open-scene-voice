@@ -1,25 +1,53 @@
 <script lang="ts">
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import type { KeyName } from '$lib/api/types';
   import type { KeysModel } from '$lib/keys.svelte';
+  import { saveKeyWithCallback } from '$lib/onboarding';
   import { KEY_FIELDS, PANEL } from '$lib/shell/surfaces';
   import KeyStatus from '$lib/components/KeyStatus.svelte';
 
-  let { model, name, label, note = '' }: { model: KeysModel; name: KeyName; label: string; note?: string } = $props();
+  let {
+    model,
+    name,
+    label,
+    note = '',
+    onsaved,
+    primary = true
+  }: {
+    model: KeysModel;
+    name: KeyName;
+    label: string;
+    note?: string;
+    onsaved?: () => void;
+    primary?: boolean;
+  } = $props();
 
   const uid = $props.id();
   const field = $derived(model.fields[name]);
   const failure = $derived(model.error?.name === name ? model.error.message : null);
   let justSaved = $state(false);
+  let saving = $state(false);
+  let removing = $state(false);
 
   async function save() {
     justSaved = false;
-    const result = await model.save([name]);
-    justSaved = result.ok;
+    saving = true;
+    try {
+      const result = await saveKeyWithCallback(model, name, onsaved);
+      justSaved = result.ok && result.saved.length > 0;
+    } finally {
+      saving = false;
+    }
   }
 
   async function remove() {
     justSaved = false;
-    await model.remove(name);
+    removing = true;
+    try {
+      await model.remove(name);
+    } finally {
+      removing = false;
+    }
   }
 </script>
 
@@ -42,9 +70,23 @@
       bind:value={field.input}
     />
     <div class="col-start-2 flex items-center gap-2">
-      <button type="button" class="btn {field.input.trim() !== '' ? 'preset-filled-primary-500' : 'preset-tonal'}" onclick={save} disabled={model.busy || field.input.trim() === ''}>Save</button>
+      {#if saving}
+        <button type="button" class="btn {primary && field.input.trim() !== '' ? 'preset-filled-primary-500' : 'preset-tonal'}" onclick={save} disabled={model.busy || field.input.trim() === ''}>
+          <LoaderCircle size={16} class="animate-spin shrink-0" aria-hidden="true" />
+          Saving...
+        </button>
+      {:else}
+        <button type="button" class="btn {primary && field.input.trim() !== '' ? 'preset-filled-primary-500' : 'preset-tonal'}" onclick={save} disabled={model.busy || field.input.trim() === ''}>Save</button>
+      {/if}
       {#if field.saved}
-        <button type="button" class="btn preset-tonal" onclick={remove} disabled={model.busy}>Remove</button>
+        {#if removing}
+          <button type="button" class="btn preset-tonal" onclick={remove} disabled={model.busy}>
+            <LoaderCircle size={16} class="animate-spin shrink-0" aria-hidden="true" />
+            Removing...
+          </button>
+        {:else}
+          <button type="button" class="btn preset-tonal" onclick={remove} disabled={model.busy}>Remove</button>
+        {/if}
       {/if}
       <p class="ml-2 text-success-950-50" role="status">{justSaved ? 'Saved.' : ''}</p>
     </div>

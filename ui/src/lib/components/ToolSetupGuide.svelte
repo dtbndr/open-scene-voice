@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SegmentedControl } from '@skeletonlabs/skeleton-svelte';
   import type { ToolPlatform } from '$lib/api/types';
   import { FOCUS_RING } from '$lib/shell/surfaces';
   import {
@@ -14,11 +15,15 @@
   let {
     toolName,
     platform = null,
-    version = ''
+    version = '',
+    open = false,
+    summaryLabel = ''
   }: {
     toolName: string;
     platform?: ToolPlatform | null;
     version?: string;
+    open?: boolean;
+    summaryLabel?: string;
   } = $props();
 
   const recipe = $derived(recipeForTool(toolName));
@@ -43,56 +48,64 @@
 </script>
 
 {#if recipe && resolved}
-  <details class="mt-3 border-t border-surface-200-800 pt-3">
+  <details class="mt-3 border-t border-surface-200-800 pt-3" {open}>
     <summary class="cursor-pointer text-sm font-medium select-none {FOCUS_RING} rounded">
-      {TOOLS_WORDS.setupGuide}
+      {summaryLabel || TOOLS_WORDS.setupGuide}
     </summary>
 
     <div class="mt-3 space-y-3 text-sm">
       <p class="opacity-85">{resolveVersion(recipe.summary, version)}</p>
 
-      <div class="space-y-1.5">
-        <p class="text-xs font-medium uppercase tracking-wide opacity-70">{TOOLS_WORDS.osLabel}</p>
-        <div class="flex flex-wrap gap-1.5" role="group" aria-label={TOOLS_WORDS.osLabel}>
-          {#each OS_OPTIONS as opt (opt.key)}
-            <button
-              type="button"
-              class="btn btn-sm {activeOs === opt.key ? 'preset-filled-primary-500' : 'preset-tonal'} {FOCUS_RING}"
-              aria-pressed={activeOs === opt.key}
-              onclick={() => {
-                chosenOs = opt.key;
-                copiedKey = null;
-              }}
-            >
-              {opt.label}
-            </button>
-          {/each}
-        </div>
-      </div>
-
       {#if recipe.variants && recipe.variants.length > 0}
         <div class="space-y-1.5">
-          <p class="text-xs font-medium uppercase tracking-wide opacity-70">{TOOLS_WORDS.modelLabel}</p>
-          <div class="flex flex-wrap gap-1.5" role="group" aria-label={TOOLS_WORDS.modelLabel}>
-            {#each recipe.variants as item (item.id)}
-              <button
-                type="button"
-                class="btn btn-sm {resolved.variant?.id === item.id ? 'preset-filled-primary-500' : 'preset-tonal'} {FOCUS_RING}"
-                aria-pressed={resolved.variant?.id === item.id}
-                onclick={() => {
-                  chosenVariant = item.id;
-                  copiedKey = null;
-                }}
-              >
-                {item.label}
-              </button>
-            {/each}
-          </div>
+          <SegmentedControl
+            value={resolved.variant?.id ?? ''}
+            onValueChange={(details) => {
+              if (details.value) {
+                chosenVariant = details.value;
+                copiedKey = null;
+              }
+            }}
+          >
+            <SegmentedControl.Label class="text-xs font-medium uppercase tracking-wide opacity-70">{TOOLS_WORDS.modelLabel}</SegmentedControl.Label>
+            <SegmentedControl.Control class="flex-wrap">
+              <SegmentedControl.Indicator />
+              {#each recipe.variants as item (item.id)}
+                <SegmentedControl.Item value={item.id} class="btn-sm">
+                  <SegmentedControl.ItemText>{item.label}</SegmentedControl.ItemText>
+                  <SegmentedControl.ItemHiddenInput />
+                </SegmentedControl.Item>
+              {/each}
+            </SegmentedControl.Control>
+          </SegmentedControl>
           {#if resolved.variant?.summary}
             <p class="opacity-80">{resolveVersion(resolved.variant.summary, version)}</p>
           {/if}
         </div>
       {/if}
+
+      <div class="space-y-1.5">
+        <SegmentedControl
+          value={activeOs}
+          onValueChange={(details) => {
+            if (details.value) {
+              chosenOs = details.value as OsKey;
+              copiedKey = null;
+            }
+          }}
+        >
+          <SegmentedControl.Label class="text-xs font-medium uppercase tracking-wide opacity-70">{TOOLS_WORDS.osLabel}</SegmentedControl.Label>
+          <SegmentedControl.Control class="flex-wrap">
+            <SegmentedControl.Indicator />
+            {#each OS_OPTIONS as opt (opt.key)}
+              <SegmentedControl.Item value={opt.key} class="btn-sm">
+                <SegmentedControl.ItemText>{opt.label}</SegmentedControl.ItemText>
+                <SegmentedControl.ItemHiddenInput />
+              </SegmentedControl.Item>
+            {/each}
+          </SegmentedControl.Control>
+        </SegmentedControl>
+      </div>
 
       <ol class="list-decimal space-y-3 pl-5">
         {#each resolved.osRecipe.steps as step, index (index)}
@@ -114,9 +127,11 @@
             {/if}
           </li>
         {/each}
-        <li>
-          <p>{resolveVersion(resolved.osRecipe.webSaveHint, version)}</p>
-        </li>
+        {#if resolved.osRecipe.webSaveHint}
+          <li>
+            <p>{resolveVersion(resolved.osRecipe.webSaveHint, version)}</p>
+          </li>
+        {/if}
       </ol>
 
       {#if recipe.note}

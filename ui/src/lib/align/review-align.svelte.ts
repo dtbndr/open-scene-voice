@@ -7,7 +7,7 @@ import { HeldRun } from '$lib/jobs/held-run.svelte';
 import { missingKeys } from '$lib/keys.svelte';
 import type { AlignFailureShown } from '$lib/pack/failure';
 import { NO_JOB, cancelRun, settleRun, words } from '$lib/pack/job';
-import { updatePlan, type Aligner } from '$lib/pack/rules';
+import { isLocalAligner, updatePlan, type Aligner } from '$lib/pack/rules';
 import { ownership } from '$lib/voice/guard';
 import { currentJob, type AlignHost, type AlignPhase } from './host';
 import { alignEnd } from './settle';
@@ -45,9 +45,11 @@ export class ReviewAlign {
     this.#host = host;
   }
 
-  /** The aligner the confirmation shows: `local` only when picked there and offered by the frozen read. */
+  /** The aligner the confirmation shows: `local` or `local-http` when picked there and offered by the frozen read, else `openrouter`. */
   get dialogChoice(): Aligner {
-    return this.picked === 'local' && this.frozen?.snapshots.local ? 'local' : 'openrouter';
+    if (this.picked === 'local' && this.frozen?.snapshots.local) return 'local';
+    if (this.picked === 'local-http' && this.frozen?.snapshots['local-http']) return 'local-http';
+    return 'openrouter';
   }
   get snapshot(): Snapshot | null {
     return this.frozen ? (this.frozen.snapshots[this.dialogChoice] ?? null) : null;
@@ -105,7 +107,8 @@ export class ReviewAlign {
     if (!shouldAutoStart({ detail, picked: this.picked, jobActive: this.#host.deps.jobs.active, attempted })) return;
     this.#attempted = alignFingerprint(detail);
     try {
-      const snapshot = snapshotFor('align', null, detail, undefined, undefined, { aligner: 'local' });
+      const choice = reviewAlignRules(detail, this.picked).choice;
+      const snapshot = snapshotFor('align', null, detail, undefined, undefined, { aligner: choice });
       await this.#post(startBody(snapshot));
     } catch {
       this.#attempted = null; // the snapshot could not be built (no revision yet): nothing was attempted
@@ -133,7 +136,7 @@ export class ReviewAlign {
       // Explicit "Re-time with OpenRouter…" (picked === 'openrouter') still works.
       if (localChecking(fresh) && this.picked !== 'openrouter') return;
       const choice = reviewAlignRules(fresh, this.picked).choice;
-      if (localOnly && choice !== 'local') return; // never a silent paid fallback from a free button
+      if (localOnly && !isLocalAligner(choice)) return; // never a silent paid fallback from a free button
       if (choice === 'openrouter' && updatePlan(fresh) === 'paid') {
         const missing = missingKeys(OPENROUTER, await this.#host.deps.api.keys());
         if (this.#host.stale(visit, mine)) return;
@@ -169,13 +172,20 @@ export class ReviewAlign {
     else if (was && this.phase === 'idle') this.unverified = true; // nothing opened: the unverified view stays
   }
 
-  /** "Re-time locally": the free aligner on fresh markers. Same guards as `retime`; after the fresh read local must still be
+  /** "Re-time locally": the free aligner on fresh markers. Same guards as `retime`; after the fresh read a local aligner must still be
    * offered, else nothing happens (`start` would fall back to the paid key check and confirmation). */
   async retimeLocal(): Promise<void> {
     if (this.phase === 'running' || this.#starting) return;
     const mine = this.#host.id();
     const visit = this.#host.visit();
-    this.picked = 'local';
+    const detail = this.#host.detail();
+    const pickedEnabled =
+      detail !== null &&
+      isLocalAligner(this.picked) &&
+      reviewAlignRules(detail, this.picked).options.find((option) => option.value === this.picked)?.disabled === false;
+    if (!pickedEnabled) {
+      this.picked = detail?.aligner_ready === true ? 'local' : 'local-http';
+    }
     await this.start(true);
     if (this.#host.stale(visit, mine)) return;
     if (!this.running) this.picked = null; // nothing was posted, or the post failed before running
@@ -222,7 +232,7 @@ export class ReviewAlign {
     const visit = this.#host.visit();
     this.held.clear();
     this.#fromUnverified = false;
-    this.#free = body.aligner === 'local' || body.confirm?.scenes === 0;
+    this.#free = isLocalAligner(body.aligner) || body.confirm?.scenes === 0;
     this.retiming = retimedScenes(this.#host.detail());
     this.failure = null;
     this.unverified = false;

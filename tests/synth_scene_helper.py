@@ -2,19 +2,17 @@ import io
 import json
 from collections import namedtuple
 
-from wav_helper import wav_audio
+from wav_helper import make_wav
 
-from scenevoice.synth import run_synth
+from scenevoice.synth import Alignment, ProviderAudio, run_synth
 
 ENV = {
-    "GOOGLE_CLOUD_PROJECT": "proj",
-    "GOOGLE_CLOUD_LOCATION": "loc",
-    "VERTEX_AUTHORIZATION_KEY": "SeCrEt-key-0123456789",
+    "ELEVENLABS_API_KEY": "SeCrEt-key-0123456789",
 }
 PREFIX = "scenevoice synth: "
 OLD = b"OLD-BYTES-DISTINGUISHABLE"
-NEW_AUDIO = wav_audio(frames=20)
-Call = namedtuple("Call", "body voice language style")
+NEW_AUDIO = ProviderAudio("audio/wav", make_wav(frames=20), Alignment(("a",), (0.0,), (0.1,)))
+Call = namedtuple("Call", "body voice style")
 
 
 class Rec:
@@ -29,9 +27,8 @@ class Rec:
         def provider(request):
             body = request.body
             voice = request.voice
-            language = request.language
             style = request.instruction
-            self.calls.append(Call(body, voice, language, style))
+            self.calls.append(Call(body, voice, style))
             if self.impl is not None:
                 return self.impl()
             return NEW_AUDIO
@@ -65,10 +62,9 @@ def run(tmp_path, rec, scene=2, plan=None, env=ENV, **kw):
         process_env=env,
         dotenv_path=tmp_path / "missing.env",
         out_dir=tmp_path / "out",
-        voice="Callirrhoe",
-        model="gemini-3.8-flash-tts",
-        language="en-GB",
-        instruction="calm",
+        voice="voice-id",
+        model="eleven_flash_v2_5",
+        instruction=None,
         provider_factory=rec.factory,
         stderr=stderr,
         scene=scene,

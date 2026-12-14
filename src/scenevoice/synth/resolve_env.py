@@ -4,7 +4,7 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 from scenevoice.keys import read_key_file
-from scenevoice.synth.env_names import ENV_NAMES
+from scenevoice.synth.env_names import ELEVENLABS_ENV_NAMES
 from scenevoice.synth.is_text_blank import is_text_blank
 from scenevoice.validation import Violation
 
@@ -18,7 +18,7 @@ def _usable(value: str | None) -> bool:
 def resolve_env(
     process_env: Mapping[str, str],
     dotenv_path: str | Path,
-    names: Sequence[str] = ENV_NAMES,
+    names: Sequence[str] = ELEVENLABS_ENV_NAMES,
     *,
     key_file: str | Path | None = None,
     warn: Callable[[str], None] | None = None,

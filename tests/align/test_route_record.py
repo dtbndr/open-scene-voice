@@ -4,7 +4,7 @@ import pytest
 from record_helper import (
     RECORD_FILE,
     eleven_entry,
-    gemini_entry,
+    local_http_entry,
     per_char_alignment,
     sha_of,
     write_record,
@@ -85,7 +85,7 @@ def test_malformed_record_fails_without_synth_hint(tmp_path: Path, text: str) ->
 
 def test_unknown_model_is_malformed(tmp_path: Path) -> None:
     wavs = _wavs()
-    entry = gemini_entry(1, wavs[0].data)
+    entry = local_http_entry(1, wavs[0].data)
     entry["model"] = "no-such-model"
     write_record(tmp_path, entry)
     message = _fail(_route(tmp_path))
@@ -93,38 +93,11 @@ def test_unknown_model_is_malformed(tmp_path: Path) -> None:
     assert "--scene" not in message
 
 
-def test_gemini_pack_transcribes_all_without_notes(tmp_path: Path) -> None:
-    wavs = _wavs()
-    # a wrong sha256 and a missing entry (scene 3) are irrelevant in a Gemini pack
-    write_record(
-        tmp_path,
-        gemini_entry(1, wavs[0].data),
-        gemini_entry(2, wavs[1].data, sha256="0" * 64),
-    )
-    routing = _routing(_route(tmp_path))
-    _all_transcribe(routing)
-    assert routing.no_file is False
-    assert routing.mismatched == ()
-
-
-def test_empty_record_is_a_gemini_pack(tmp_path: Path) -> None:
+def test_empty_record_transcribes_all(tmp_path: Path) -> None:
     write_record(tmp_path)
     routing = _routing(_route(tmp_path))
     _all_transcribe(routing)
     assert routing.no_file is False
-
-
-def test_out_of_plan_eleven_entry_with_gemini_in_plan_is_gemini_pack(
-    tmp_path: Path,
-) -> None:
-    wavs = _wavs(2)
-    write_record(
-        tmp_path,
-        gemini_entry(1, wavs[0].data),
-        eleven_entry(9, b"x", "Nine."),
-    )
-    routing = _routing(_route(tmp_path, 2))
-    _all_transcribe(routing, 2)
     assert routing.no_file is False
 
 
@@ -273,3 +246,40 @@ def test_missing_entry_never_reaches_hash_comparison(tmp_path: Path) -> None:
     wavs = _wavs()
     write_record(tmp_path, _eleven(wavs, 1), _eleven(wavs, 3))
     assert "scene 2" in _fail(_route(tmp_path))
+
+
+def _openrouter_word_entry(ordinal: int, wav_bytes: bytes, text: str, words: list[dict]) -> dict:
+    return {
+        "ordinal": ordinal,
+        "sha256": sha_of(wav_bytes),
+        "voice": "fish-voice-1",
+        "model": "fish-audio/s3-pro:free",
+        "instruction": None,
+        "alignment": {"text": text, "words": words},
+    }
+
+
+def test_p0_route_record_openrouter_word_alignment_fresh_and_stale(tmp_path: Path) -> None:
+    # P0: fresh OpenRouter WordAlignment routes to from_record (SceneTimings); stale script routes to mismatched.
+    wavs = _wavs(2)
+    write_record(
+        tmp_path,
+        _openrouter_word_entry(
+            1,
+            wavs[0].data,
+            BODIES[1],
+            [{"text": "Hello", "start": 0.1, "end": 0.3}, {"text": "there", "start": 0.3, "end": 0.6}],
+        ),
+        _openrouter_word_entry(
+            2,
+            wavs[1].data,
+            BODIES[2] + " edited",
+            [{"text": "Second", "start": 1e306, "end": 1e306}],
+        ),
+    )
+    routing = _routing(_route(tmp_path, 2))
+    assert routing.no_file is False
+    assert isinstance(routing.routes[0], SceneTimings)
+    assert [line.start_ms for line in routing.routes[0].lines] == [100]
+    assert routing.routes[1] is None
+    assert routing.mismatched == (2,)

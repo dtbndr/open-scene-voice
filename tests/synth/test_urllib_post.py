@@ -50,7 +50,7 @@ def test_http_error_body_read_failure_gives_code_only():
 def test_other_failures_are_classified_one_line(exc, name):
     error = _map_error(exc)
     assert isinstance(error, ProviderError)
-    assert str(error).startswith("Vertex request failed: " + name)
+    assert str(error).startswith("Provider request failed: " + name)
     assert "\n" not in str(error)
 
 
@@ -98,19 +98,19 @@ def test_post_with_maps_opener_failures():
 def test_urlerror_reason_is_appended():
     reason = "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed"
     error = _map_error(urllib.error.URLError(reason))
-    assert str(error) == f"Vertex request failed: URLError: {reason}"
+    assert str(error) == f"Provider request failed: URLError: {reason}"
 
 
 def test_urlerror_reason_newlines_are_collapsed():
     error = _map_error(urllib.error.URLError("a\r\n\nb\nc"))
-    assert str(error) == "Vertex request failed: URLError: a b c"
+    assert str(error) == "Provider request failed: URLError: a b c"
 
 
 @pytest.mark.parametrize(
     ("exc", "text"),
     [
-        (TimeoutError("timed out"), "Vertex request failed: TimeoutError: timed out"),
-        (ConnectionResetError("reset\nby peer"), "Vertex request failed: ConnectionResetError: reset by peer"),
+        (TimeoutError("timed out"), "Provider request failed: TimeoutError: timed out"),
+        (ConnectionResetError("reset\nby peer"), "Provider request failed: ConnectionResetError: reset by peer"),
     ],
 )
 def test_other_oserror_text_is_appended_on_one_line(exc, text):
@@ -119,7 +119,7 @@ def test_other_oserror_text_is_appended_on_one_line(exc, text):
 
 def test_http_exception_stays_class_name_only():
     error = _map_error(http.client.HTTPException("secret-key-123"))
-    assert str(error) == "Vertex request failed: HTTPException"
+    assert str(error) == "Provider request failed: HTTPException"
 
 
 _KEY = "CANARY-key-0123456789"

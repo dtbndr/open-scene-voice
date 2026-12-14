@@ -10,7 +10,7 @@ from .project_facts import ProjectFacts
 from .response import Response
 
 CHANGED = "The script or settings changed since you confirmed. Check the numbers and confirm again."
-_SETTINGS = ("voice", "model", "language", "instruction")
+_SETTINGS = ("voice", "model", "instruction")
 
 
 def job_refusal(request: JobRequest, plan: PlanRun, data: bytes, facts: ProjectFacts) -> Response | None:

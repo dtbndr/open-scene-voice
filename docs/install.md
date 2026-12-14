@@ -30,10 +30,11 @@ When it finishes, close the terminal (or PowerShell) and open it again.
 
 ## Step 2: Install SceneVoice (once)
 
+<!-- UNVERIFIED: the v0.6.0 release URL on this page does not exist until version 0.6.0 is published. -->
 Paste this line and press Enter:
 
 ```
-uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.5.1/scenevoice-0.5.1-py3-none-any.whl
+uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice-0.6.0-py3-none-any.whl
 ```
 
 The line says `--python 3.12` because SceneVoice has only been tested with Python 3.12, and without it uv would pick the newest Python it finds.
@@ -74,17 +75,89 @@ The page has a "Copy the command" button that copies `scenevoice web` so you can
 
 Your scripts are not lost. Start SceneVoice again with `scenevoice web` and open the new link it prints.
 
-## Optional: voice and line timings on this computer
+## Optional: voice and line timing on this computer
 
-SceneVoice does not install or download local voice or alignment tools. If you install them yourself, SceneVoice detects them and shows them as available (run `scenevoice tools status` or `scenevoice tools check`, or open **Local tools** in the web app):
+SceneVoice itself installs no ML packages and downloads no models (each release publishes two separate wheels: `scenevoice-0.6.0-py3-none-any.whl` for SceneVoice, and the optional companion `scenevoice_local-0.6.0-py3-none-any.whl`). If you want offline voices and line timing on this computer with no API keys, install the local starter companion in one paste:
 
-- **`whisper-cli`** (`whisper.cpp` + `SCENEVOICE_WHISPER_MODEL`) for local line timing (`scenevoice align --aligner local`, or on the Review screen; only English with `base.en` has been measured).
-- **`piper`** (`SCENEVOICE_PIPER_VOICES_DIR`) for fast CPU-only English voices (`--model piper`).
-- **Hugging Face TTS (`--model hf-tts`)** via the zero-dependency `scenevoice-hf-tts` companion wrapper and `SCENEVOICE_HF_TTS_MODEL` for cached offline models (such as Kokoro-82M or Qwen3-TTS CustomVoice).
-- **Local HTTP TTS server (`--model local-http`)** via `SCENEVOICE_LOCAL_HTTP_URL` (and optional `SCENEVOICE_LOCAL_HTTP_MODEL`) for your own loopback OpenAI-compatible speech server.
+On Mac or Linux:
 
-For step-by-step OS setup recipes and starter Hugging Face models, see the [local tools setup guide](local-tools.md) (also available as a collapsible **Setup guide** inside **Local tools** in the web app). See the [CLI reference](cli.md) for all options.
+```bash
+uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
+```
+
+On Windows (PowerShell):
+
+```powershell
+uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack kokoro }
+```
+
+Once installed, SceneVoice detects `scenevoice-local` automatically (run `scenevoice tools check --tool scenevoice-local` or click **Check again** on **Local tools** in the web app) and starts it on demand for local voices (`--model local-kokoro`, `local-kitten`, `local-piper`, `local-custom`) and offline line timing (`--aligner local`).
+
+For advanced setups with your own loopback OpenAI-compatible server:
+
+- **Local HTTP TTS server (`--model local-http`)** via `SCENEVOICE_LOCAL_HTTP_URL` (and optional `SCENEVOICE_LOCAL_HTTP_MODEL`) for `POST /v1/audio/speech`.
+- **Local HTTP ASR server (`--aligner local-http`)** via `SCENEVOICE_LOCAL_HTTP_ASR_URL` (optional; falls back to `SCENEVOICE_LOCAL_HTTP_URL` when unset) and optional `SCENEVOICE_LOCAL_HTTP_ASR_MODEL` (default `whisper-1`) for `POST /v1/audio/transcriptions`.
+
+For all voice packs (`kokoro`, `kitten`, `piper`, custom ONNX) and OS notes, see the [local tools setup guide](local-tools.md) (also available inside **Local tools** in the web app). See the [CLI reference](cli.md) for all options.
 
 ## Next
 
 Add your voice-provider keys inside SceneVoice, then follow the screens. The script rules are in the [script guide](script-format.md). What changed in each release is in the [release notes](release-notes.md).
+
+## Uninstall
+
+Follow these steps to remove SceneVoice, the optional local companion, and their files. Steps 1–3 remove the programs, cached models, and settings; Step 4 is optional if you want to keep your projects.
+
+### Step 1: Uninstall the programs
+
+On Mac, Linux, or Windows (PowerShell):
+
+```bash
+uv tool uninstall scenevoice
+uv tool uninstall scenevoice-local
+```
+
+Skip the second line if you never installed the optional `scenevoice-local` companion.
+
+### Step 2: Remove cached local models (if you installed `scenevoice-local`)
+
+On Mac or Linux (default `~/.local/share/scenevoice-local`, or `$XDG_DATA_HOME/scenevoice-local` when `XDG_DATA_HOME` is set):
+
+```bash
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/scenevoice-local"
+```
+
+On Windows (PowerShell) (default `%LOCALAPPDATA%\scenevoice-local`):
+
+```powershell
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\scenevoice-local"
+```
+
+If you set `SCENEVOICE_LOCAL_DATA_DIR` to a custom directory, inspect that directory and remove only the SceneVoice local model files you no longer want.
+
+### Step 3: Remove config, keys, and local tool settings
+
+On Mac or Linux (default `~/.config/scenevoice`, or `$XDG_CONFIG_HOME/scenevoice` when `XDG_CONFIG_HOME` is set):
+
+```bash
+rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/scenevoice"
+```
+
+On Windows (PowerShell) (default `%APPDATA%\scenevoice`):
+
+```powershell
+Remove-Item -Recurse -Force "$env:APPDATA\scenevoice"
+```
+
+If you set `SCENEVOICE_KEYS_FILE` or `SCENEVOICE_TOOLS_FILE` to custom paths, inspect and remove those files yourself.
+
+### Step 4: Optional — remove your project workspace
+
+**Optional:** skip this step if you want to keep your scripts, voiced audio, and packed timelines.
+
+By default, SceneVoice stores projects in:
+
+- Mac or Linux: `~/Documents/SceneVoice`
+- Windows: `%USERPROFILE%\Documents\SceneVoice`
+
+If you set `SCENEVOICE_WORKSPACE`, SceneVoice uses that folder instead (which may be a shared folder such as `~/Documents` that also holds unrelated files). **Do not run a recursive delete command on a custom `SCENEVOICE_WORKSPACE` path.** Open the resolved workspace folder in Finder, your file manager, or File Explorer, back up any projects you want to keep, and remove only the SceneVoice project folders you no longer need (or delete the default `SceneVoice` folder itself if you only used the default location).

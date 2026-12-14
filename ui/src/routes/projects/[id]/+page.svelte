@@ -4,6 +4,7 @@
   import { api } from '$lib/api/client';
   import { ApiError, FIXED_MESSAGE, NetworkError } from '$lib/api/errors';
   import { jobs } from '$lib/app.svelte';
+  import LoadingState from '$lib/components/LoadingState.svelte';
   import NextStep from '$lib/components/NextStep.svelte';
   import ScriptEditor from '$lib/components/ScriptEditor.svelte';
   import { useDetailStore } from '$lib/project-detail.svelte';
@@ -58,12 +59,16 @@
   });
 </script>
 
+<svelte:head>
+  <title>{id ? `${id} · ` : ''}Script — SceneVoice</title>
+</svelte:head>
+
 {#if problem}
   <p class="text-error-950-50" role="alert">{problem}</p>
 {:else if script?.loadError}
   <p class="text-error-950-50" role="alert">{script.loadError}</p>
 {:else if !script || !script.loaded || !detail}
-  <p class="opacity-70">Loading...</p>
+  <LoadingState />
 {:else}
   <ScriptEditor model={script} />
   {#if !script.dirty && states?.voice.available}

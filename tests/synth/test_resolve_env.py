@@ -7,7 +7,8 @@ from scenevoice.keys import loose_permission_problem, read_key_file
 from scenevoice.synth import resolve_env
 from scenevoice.validation import Violation
 
-P, L, K = "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "VERTEX_AUTHORIZATION_KEY"
+P, L, K = "ELEVENLABS_API_KEY", "OPENROUTER_API_KEY", "THIRD_KEY"
+NAMES = (P, L, K)
 
 
 def _env(tmp_path, text: str | bytes | None):
@@ -21,41 +22,41 @@ def _env(tmp_path, text: str | bytes | None):
 
 def test_all_present_in_process(tmp_path):
     proc = {P: "p", L: "l", K: "k"}
-    assert resolve_env(proc, _env(tmp_path, None)) == proc
+    assert resolve_env(proc, _env(tmp_path, None), NAMES) == proc
 
 
 def test_process_wins_over_dotenv(tmp_path):
     path = _env(tmp_path, f"{P}=other\n{L}=l2\n{K}=k2\n")
-    assert resolve_env({P: "p", L: "l", K: "k"}, path) == {P: "p", L: "l", K: "k"}
+    assert resolve_env({P: "p", L: "l", K: "k"}, path, NAMES) == {P: "p", L: "l", K: "k"}
 
 
 def test_missing_name_falls_back_to_dotenv(tmp_path):
     path = _env(tmp_path, f"{L}=l2\n")
-    assert resolve_env({P: "p", K: "k"}, path) == {P: "p", L: "l2", K: "k"}
+    assert resolve_env({P: "p", K: "k"}, path, NAMES) == {P: "p", L: "l2", K: "k"}
 
 
 @pytest.mark.parametrize("blank", [" \t\n"])
 def test_blank_process_value_falls_back(tmp_path, blank):
     path = _env(tmp_path, f"{P}=fromfile\n")
-    result = resolve_env({P: blank, L: "l", K: "k"}, path)
+    result = resolve_env({P: blank, L: "l", K: "k"}, path, NAMES)
     assert result == {P: "fromfile", L: "l", K: "k"}
 
 
 def test_missing_list_in_fixed_order(tmp_path):
     path = _env(tmp_path, None)
-    assert resolve_env({}, path) == [P, L, K]
-    assert resolve_env({L: "l"}, path) == [P, K]
-    assert resolve_env({P: "p"}, path) == [L, K]
-    assert resolve_env({K: "k"}, path) == [P, L]
+    assert resolve_env({}, path, NAMES) == [P, L, K]
+    assert resolve_env({L: "l"}, path, NAMES) == [P, K]
+    assert resolve_env({P: "p"}, path, NAMES) == [L, K]
+    assert resolve_env({K: "k"}, path, NAMES) == [P, L]
 
 
 def test_missing_dotenv_file_is_empty(tmp_path):
-    assert resolve_env({P: "p", L: "l"}, tmp_path / "nope" / ".env") == [K]
+    assert resolve_env({P: "p", L: "l"}, tmp_path / "nope" / ".env", NAMES) == [K]
 
 
 def test_quoted_and_export_values_resolve(tmp_path):
     path = _env(tmp_path, f'{P}="my proj"\nexport {L}=us-central1\n{K}=\'k 1\'\n')
-    assert resolve_env({}, path) == {P: "my proj", L: "us-central1", K: "k 1"}
+    assert resolve_env({}, path, NAMES) == {P: "my proj", L: "us-central1", K: "k 1"}
 
 
 @pytest.mark.skipif(
@@ -65,7 +66,7 @@ def test_unreadable_dotenv_is_violation(tmp_path):
     path = _env(tmp_path, f"{P}=topsecret\n")
     path.chmod(0)
     try:
-        result = resolve_env({}, path)
+        result = resolve_env({}, path, NAMES)
     finally:
         path.chmod(0o600)
     assert isinstance(result, Violation)
@@ -77,7 +78,7 @@ def test_environ_unchanged_and_no_values_leak(tmp_path, monkeypatch):
     monkeypatch.setenv(P, "env-secret-value")
     before = dict(os.environ)
     path = _env(tmp_path, f"{L}=file-secret-value\n")
-    result = resolve_env({}, path)
+    result = resolve_env({}, path, NAMES)
     assert dict(os.environ) == before
     assert result == [P, K]
     assert "secret" not in repr(result)
@@ -89,9 +90,6 @@ def test_names_argument_limits_which_names_are_resolved_and_reported(tmp_path):
     assert resolve_env({"OPENROUTER_API_KEY": "k"}, _env(tmp_path, None), only) == {
         "OPENROUTER_API_KEY": "k"
     }
-
-
-P, L, K = "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "VERTEX_AUTHORIZATION_KEY"
 
 
 def _write(tmp_path, name, text, mode=0o600):
@@ -112,7 +110,7 @@ def _keys(tmp_path, text, mode=0o600):
 def test_process_beats_key_file_beats_dotenv_mixed(tmp_path):
     keys = _keys(tmp_path, f"{P}=kf-p\n{L}=kf-l\n")
     env = _key_env(tmp_path, f"{P}=env-p\n{L}=env-l\n{K}=env-k\n")
-    assert resolve_env({P: "proc-p"}, env, key_file=keys) == {P: "proc-p", L: "kf-l", K: "env-k"}
+    assert resolve_env({P: "proc-p"}, env, NAMES, key_file=keys) == {P: "proc-p", L: "kf-l", K: "env-k"}
 
 
 def test_blank_process_value_falls_to_key_file(tmp_path):
@@ -126,7 +124,7 @@ def test_missing_names_listed_when_nothing_supplies(tmp_path):
 
 def test_broken_key_file_fails_even_when_process_supplies_everything(tmp_path):
     keys = _keys(tmp_path, f"this is not a binding {CANARY}\n")
-    result = resolve_env({P: "p", L: "l", K: "k"}, _key_env(tmp_path), key_file=keys)
+    result = resolve_env({P: "p", L: "l", K: "k"}, _key_env(tmp_path), NAMES, key_file=keys)
     assert isinstance(result, Violation)
     assert result == read_key_file(keys, None)
     assert CANARY not in result.message
@@ -153,6 +151,6 @@ def test_loose_permission_warning_emitted_even_when_not_needed(tmp_path):
 
 def test_canary_values_never_in_violation_messages(tmp_path):
     keys = _keys(tmp_path, f"{P}={CANARY}\nbroken {CANARY}\n")
-    result = resolve_env({K: CANARY}, _key_env(tmp_path, f"{L}={CANARY}\n"), key_file=keys)
+    result = resolve_env({K: CANARY}, _key_env(tmp_path, f"{L}={CANARY}\n"), NAMES, key_file=keys)
     assert isinstance(result, Violation)
     assert CANARY not in result.message

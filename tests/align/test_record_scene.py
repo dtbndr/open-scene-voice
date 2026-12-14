@@ -1,6 +1,6 @@
 from scenevoice.align import SceneTimings, record_scene, split_sentences
 from scenevoice.pack import LineTiming
-from scenevoice.synth import Alignment, PlanScene
+from scenevoice.synth import Alignment, PlanScene, WordAlignment, WordTiming
 
 SHA = "ab" * 32
 
@@ -97,3 +97,41 @@ def test_lines_text_matches_split_sentences() -> None:
     body = "Dr. Smith arrived. He sat down."
     result = _timings(record_scene(_scene(body), SHA, _per_char(body)))
     assert [line.text for line in result.lines] == split_sentences(body)
+
+
+def test_p0_record_scene_word_alignment_matches_sentences_and_first_word_unheard() -> None:
+    # P0: WordAlignment aligns sentences via word_tokens + match_scene, preserving (start_ms, first_word_unheard).
+    body = "Hello there. Alpha beta gamma."
+    wa = WordAlignment(
+        text=body,
+        words=(
+            WordTiming("Hello", 0.25, 0.5),
+            WordTiming("there", 0.5, 0.8),
+            # Omit "Alpha" so sentence 2 matches 2/3 words (>= threshold) with first_word_unheard=True.
+            WordTiming("beta", 1.2344, 1.5),
+            WordTiming("gamma", 1.5, 1.8),
+        ),
+    )
+    result = _timings(record_scene(_scene(body, ordinal=2), SHA, wa))
+    assert result.ordinal == 2
+    assert result.sha256 == SHA
+    assert result.lines == [
+        LineTiming("Hello there.", 250, False),
+        LineTiming("Alpha beta gamma.", 1234, True),
+    ]
+
+
+def test_p0_record_scene_word_alignment_overflow_returns_one_line_reason() -> None:
+    # P0: WordAlignment with start time not representable in ms returns a one-line overflow reason string.
+    body = "Hello there."
+    wa = WordAlignment(
+        text=body,
+        words=(
+            WordTiming("Hello", 0.0, 0.2),
+            WordTiming("there", 1e306, 1e306),
+        ),
+    )
+    result = record_scene(_scene(body), SHA, wa)
+    assert isinstance(result, str)
+    assert "\n" not in result
+    assert not result.startswith("FAIL ")

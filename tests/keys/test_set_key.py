@@ -54,9 +54,9 @@ def test_set_bad_value_is_refused_file_unchanged(tmp_path: Path, value: str, mes
 
 def test_set_drops_blank_values_already_in_the_file(tmp_path: Path) -> None:
     path = tmp_path / "keys.env"
-    seed(path, "OPENROUTER_API_KEY=''\nGOOGLE_CLOUD_PROJECT='p'\nELEVENLABS_API_KEY=\n")
-    assert set_key(path, "VERTEX_AUTHORIZATION_KEY", "v", None) is None
-    assert path.read_text() == "GOOGLE_CLOUD_PROJECT='p'\nVERTEX_AUTHORIZATION_KEY='v'\n"
+    seed(path, "OPENROUTER_API_KEY=''\nELEVENLABS_API_KEY=\n")
+    assert set_key(path, "OPENROUTER_API_KEY", "v", None) is None
+    assert path.read_text() == "OPENROUTER_API_KEY='v'\n"
 
 
 def test_set_unreadable_file_fails_and_is_not_overwritten(tmp_path: Path) -> None:

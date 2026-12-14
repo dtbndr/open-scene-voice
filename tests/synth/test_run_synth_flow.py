@@ -73,8 +73,8 @@ def test_write_failure_on_scene_two_keeps_scene_one(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(
     "plan_text",
-    [plan_json(1).replace("body 1", "x" * 8001), plan_json(1000)],
-    ids=["over-8000-bytes", "1000-scenes"],
+    [plan_json(1).replace("body 1", "x" * 40001), plan_json(1000)],
+    ids=["over-40000-chars", "1000-scenes"],
 )
 def test_over_limit_plan_is_rejected_before_any_io(tmp_path, plan_text):
     path = tmp_path / "plan.json"
@@ -99,13 +99,11 @@ def test_factory_is_called_once_with_the_resolved_env_before_any_provider_call(t
 
 def test_dotenv_only_configuration_reaches_the_factory(tmp_path):
     dotenv = tmp_path / ".env"
-    dotenv.write_text("GOOGLE_CLOUD_PROJECT=p2\nGOOGLE_CLOUD_LOCATION=l2\nVERTEX_AUTHORIZATION_KEY=k2\n")
+    dotenv.write_text("ELEVENLABS_API_KEY=k2\n")
     rec = Recorder()
     code, _ = run(tmp_path, rec, env={}, dotenv_path=dotenv)
     assert code == 0
-    assert rec.envs == [
-        {"GOOGLE_CLOUD_PROJECT": "p2", "GOOGLE_CLOUD_LOCATION": "l2", "VERTEX_AUTHORIZATION_KEY": "k2"}
-    ]
+    assert rec.envs == [{"ELEVENLABS_API_KEY": "k2"}]
 
 
 def failing_setups(tmp_path):

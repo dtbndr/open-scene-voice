@@ -1,0 +1,244 @@
+"""Offline-testable core for `scenevoice speak`: validate inputs, synthesize one WAV, write atomically."""
+
+import os
+import stat
+import tempfile
+from collections.abc import Mapping
+from pathlib import Path
+
+from scenevoice.keys.missing_key_message import missing_key_message
+from scenevoice.progress import Failure, failure_kind
+from scenevoice.synth.check_elevenlabs_options import check_unsupported_options
+from scenevoice.synth.check_instruction import check_instruction
+from scenevoice.synth.check_model import check_model
+from scenevoice.synth.check_voice import check_voice
+from scenevoice.synth.is_text_blank import is_text_blank
+from scenevoice.synth.limits import SPEAK_MAX_CHARS
+from scenevoice.synth.make_synth_say import make_synth_say
+from scenevoice.synth.models import MODELS
+from scenevoice.synth.plan_scene import PlanScene
+from scenevoice.synth.provider import (
+    Provider,
+    ProviderError,
+    ProviderFactory,
+    ProviderRequest,
+)
+from scenevoice.synth.provider_registry import provider_for_model
+from scenevoice.synth.resolve_env import resolve_env
+from scenevoice.synth.run_synth import _keyless_factory_env
+from scenevoice.synth.validate_audio import validate_audio
+from scenevoice.synth.write_wav import _current_umask
+from scenevoice.tools.local_starter import probe_local_starter
+from scenevoice.tools.settings import LOCAL_TTS_MODEL
+from scenevoice.tools.stop_signals import StopSignals
+from scenevoice.validation import Violation
+
+_STDIN_MAX_BYTES = (SPEAK_MAX_CHARS + 1) * 4
+
+
+def _check_speak_target(
+    out_path: str | Path, key_file_path: str | Path | None
+) -> Path | Violation:
+    """Validate --out: parent must be an existing dir; target must be absent or regular; never the active key file."""
+    raw = str(out_path)
+    if is_text_blank(raw):
+        return Violation("out-path", "--out path must not be blank")
+    out = Path(out_path)
+    if not out.parent.is_dir():
+        return Violation("out-path", f"parent directory does not exist: {out.parent}")
+    try:
+        mode = os.lstat(out).st_mode
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return Violation("out-path", f"could not check {out}")
+    else:
+        if not stat.S_ISREG(mode):
+            return Violation("out-path", f"{out} exists and is not a regular file")
+    if key_file_path is not None:
+        key_path = Path(key_file_path)
+        try:
+            if out.resolve() == key_path.resolve():
+                return Violation("out-path", "--out must not target the active key file")
+        except OSError:
+            pass
+        try:
+            if out.exists() and key_path.exists() and os.path.samefile(out, key_path):
+                return Violation("out-path", "--out must not target the active key file")
+        except OSError:
+            pass
+    return out
+
+
+def _read_speak_text(text: str | None, stdin) -> str | Violation:
+    """Resolve and validate speak text from positional argument or bounded UTF-8 stdin read."""
+    if text is None or text == "-":
+        try:
+            interactive = stdin.isatty()
+        except (AttributeError, ValueError):
+            return Violation("speak-text", "no text given and stdin is not readable")
+        if interactive:
+            return Violation("speak-text", "no text given and stdin is a terminal")
+        buf = getattr(stdin, "buffer", None)
+        try:
+            if buf is not None:
+                raw_bytes = buf.read(_STDIN_MAX_BYTES + 1)
+                if len(raw_bytes) > _STDIN_MAX_BYTES:
+                    return Violation("speak-text", f"text must be at most {SPEAK_MAX_CHARS} characters")
+                body = raw_bytes.decode("utf-8")
+            else:
+                body = stdin.read(SPEAK_MAX_CHARS + 1)
+        except UnicodeDecodeError:
+            return Violation("speak-text", "stdin is not valid UTF-8")
+        except OSError:
+            return Violation("speak-text", "could not read text from stdin")
+    else:
+        body = text
+        try:
+            body.encode("utf-8")
+        except UnicodeEncodeError:
+            return Violation("speak-text", "text cannot be encoded as UTF-8")
+    if is_text_blank(body):
+        return Violation("speak-text", "text must not be blank")
+    if len(body) > SPEAK_MAX_CHARS:
+        return Violation("speak-text", f"text must be at most {SPEAK_MAX_CHARS} characters")
+    return body
+
+
+def _write_speak_wav(out: Path, wav: bytes) -> Violation | None:
+    """Atomically write WAV bytes to `out` via a same-directory temp file (never ending .wav) with umask mode."""
+    temp: str | None = None
+    try:
+        fd, temp = tempfile.mkstemp(prefix=".speak-", suffix=".tmp", dir=out.parent)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(wav)
+        os.chmod(temp, 0o666 & ~_current_umask())
+        os.replace(temp, out)
+        return None
+    except OSError:
+        if temp is not None:
+            try:
+                os.remove(temp)
+            except OSError:
+                pass
+        return Violation("out-path", f"could not write {out}")
+
+
+def run_speak(
+    text: str | None,
+    stdin,
+    process_env: Mapping[str, str],
+    dotenv_path: str | Path,
+    out_path: str | Path,
+    voice: str,
+    model: str,
+    instruction: str | None,
+    provider_factory: ProviderFactory,
+    stderr,
+    key_file_path: str | Path | None = None,
+    progress_mode: str = "text",
+) -> int:
+    """Run the offline speak core; returns 0 on success, 1 on any failure. Never writes stdout."""
+    secrets: list[str | None] = []
+    say = make_synth_say(stderr, secrets, progress_mode, command="speak")
+
+    def fail(message: str, kind: str) -> int:
+        if isinstance(message, Failure):
+            fields = dict(
+                kind=message.kind, scene=message.scene, line=message.line, status=message.status
+            )
+        else:
+            fields = dict(kind=kind, scene=None, line=None, status=None)
+        say("FAIL " + message, **fields)
+        return 1
+
+    model_violation = check_model(model)
+    if model_violation is not None:
+        return fail(model_violation.message, "invalid_input")
+    spec = provider_for_model(model)
+    if spec is None:  # unreachable after check_model; narrows the type
+        return fail(f"model must be one of {', '.join(MODELS)}", "invalid_input")
+    secret_name = spec.secret_env_name
+    if secret_name:
+        secrets.append(process_env.get(secret_name))
+
+    if spec.check_ready is not None:
+        not_ready = spec.check_ready(process_env, model)
+        if not_ready is not None:
+            return fail(not_ready, "invalid_input")
+    if model == "local-custom":
+        probe = probe_local_starter(process_env)
+        if probe.custom_model is None:
+            return fail(probe.custom_error or f"{LOCAL_TTS_MODEL} is not ready", "invalid_input")
+
+    voices = spec.voices_for(process_env, model=model)
+    violation = check_voice(voice, voices, spec.voice_error_for(voices))
+    if violation is None and spec.validate_voice is not None:
+        violation = spec.validate_voice(model, voice)
+    if violation is None:
+        violation = check_unsupported_options(spec, instruction)
+    if violation is None and spec.accepts_instruction and instruction is not None:
+        violation = check_instruction(instruction)
+    if violation is not None:
+        return fail(violation.message, "invalid_input")
+
+    target = _check_speak_target(out_path, key_file_path)
+    if isinstance(target, Violation):
+        return fail(target.message, "invalid_input")
+
+    body = _read_speak_text(text, stdin)
+    if isinstance(body, Violation):
+        return fail(body.message, "invalid_input")
+
+    body_limit = spec.check_body_limit([PlanScene(1, "speak", body)], model)
+    if body_limit is not None:
+        return fail(body_limit.message, "invalid_input")
+
+    def note(message: str) -> None:
+        say("NOTE " + message)
+
+    env: dict[str, str] | list[str] | Violation = {}
+    if spec.env_names:
+        env = resolve_env(
+            process_env, dotenv_path, spec.env_names, key_file=key_file_path, warn=note
+        )
+        if isinstance(env, Violation):
+            return fail(env.message, "invalid_input")
+        if isinstance(env, list):
+            return fail(Failure(missing_key_message(env, key_file_path), "missing_key"), "missing_key")
+        if secret_name:
+            secrets.append(env.get(secret_name))
+
+    factory_env = env if spec.env_names else _keyless_factory_env(process_env)
+    provider: Provider | None = None
+    signals = StopSignals()
+    signals.install()
+    try:
+        try:
+            if spec.env_names:
+                provider = provider_factory(factory_env, model)
+            else:
+                provider = provider_factory(factory_env, model, directory=target.parent)
+            request = ProviderRequest(body, None, None, voice, instruction)
+            audio = provider(request)
+        except ProviderError as error:
+            kind = error.kind or failure_kind("tts", error.status, transport=error.transport)
+            return fail(Failure(str(error), kind, status=error.status), "other")
+        bad = validate_audio(audio)
+        if bad is not None:
+            return fail(Failure(bad.message, "other"), "other")
+        write_err = _write_speak_wav(target, audio.wav)
+        if write_err is not None:
+            return fail(Failure(write_err.message, "other"), "other")
+    except KeyboardInterrupt:
+        return fail("interrupted", "other")
+    finally:
+        signals.latch()
+        try:
+            close = getattr(provider, "close", None)
+            if callable(close):
+                close()
+        finally:
+            signals.restore()
+    say(f"OK wrote {target}")
+    return 0

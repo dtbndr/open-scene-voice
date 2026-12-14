@@ -13,7 +13,7 @@ from scenevoice.synth import (
     parse_record,
     serialize_record,
 )
-from scenevoice.synth.alignment import Alignment
+from scenevoice.synth.alignment import Alignment, WordAlignment, WordTiming
 from scenevoice.validation import Violation
 
 MALFORMED = (
@@ -22,16 +22,15 @@ MALFORMED = (
 )
 
 
-GEMINI = "gemini-3.8-flash-tts"
+LOCAL = "local-http"
 
 
 def _entry(ordinal=1, **overrides):
     fields = dict(
         ordinal=ordinal,
         sha256="a" * 64,
-        voice="Algenib",
-        model=GEMINI,
-        language="en-GB",
+        voice="alloy",
+        model=LOCAL,
         instruction=None,
         alignment=None,
     )
@@ -66,6 +65,44 @@ def _assert_malformed(data):
     assert result.line is None
 
 
+def test_p1_parse_record_rejects_legacy_language_field():
+    # P1: synth_record.json rejects legacy "language" key (even null) after clean-cut retirement.
+    doc = {
+        "scenes": [
+            {
+                "ordinal": 1,
+                "sha256": "a" * 64,
+                "voice": "af_heart",
+                "model": "local-kokoro",
+                "language": None,
+                "instruction": None,
+                "alignment": None,
+            }
+        ]
+    }
+    _assert_malformed(_dump(doc))
+
+
+def test_p1_parse_record_accepts_six_field_schema():
+    # P1: synth_record.json accepts the exact 6-field schema (no "language" key).
+    doc = {
+        "scenes": [
+            {
+                "ordinal": 1,
+                "sha256": "a" * 64,
+                "voice": "af_heart",
+                "model": "local-kokoro",
+                "instruction": None,
+                "alignment": None,
+            }
+        ]
+    }
+    result = parse_record(_dump(doc))
+    assert not isinstance(result, Violation)
+    assert len(result) == 1
+    assert result[0].ordinal == 1
+
+
 def test_empty_record_parses_to_empty_tuple():
     assert parse_record(serialize_record(())) == ()
 
@@ -77,13 +114,13 @@ def test_valid_record_parses_in_file_order():
 
 def test_hand_written_record_with_other_whitespace_and_key_order():
     data = (
-        b'\t{ "scenes":[{"alignment":null,"instruction":null,"language":"en-US",'
-        b'"model":"gemini-3.8-flash-tts","voice":"Leda","sha256":"'
+        b'\t{ "scenes":[{"alignment":null,"instruction":null,'
+        b'"model":"local-http","voice":"alloy","sha256":"'
         + b"c" * 64
         + b'","ordinal":3}] }\r\n'
     )
     assert parse_record(data) == (
-        _entry(3, sha256="c" * 64, voice="Leda", language="en-US"),
+        _entry(3, sha256="c" * 64, voice="alloy"),
     )
 
 
@@ -112,7 +149,7 @@ def test_entry_missing_a_key_is_malformed():
     _assert_malformed(_without_key("sha256"))
 
 
-def test_entry_with_eighth_key_is_malformed():
+def test_entry_with_extra_key_is_malformed():
     _assert_malformed(_with_entry(seed=1))
 
 
@@ -144,15 +181,14 @@ def test_bad_model(model):
     _assert_malformed(_with_entry(model=model))
 
 
-def test_bad_language_and_instruction_types():
-    _assert_malformed(_with_entry(language=1))
+def test_bad_instruction_type():
     _assert_malformed(_with_entry(instruction=False))
 
 
-def test_null_language_and_literal_none_instruction_are_valid():
-    result = parse_record(_with_entry(language=None, instruction="(none)"))
+def test_literal_none_instruction_is_valid():
+    result = parse_record(_with_entry(instruction="(none)"))
     assert isinstance(result, tuple)
-    assert (result[0].language, result[0].instruction) == (None, "(none)")
+    assert result[0].instruction == "(none)"
 
 
 def test_ordinal_gaps_are_valid():
@@ -179,7 +215,7 @@ ALIGNMENT = {
 def entry(**changes):
     base = {
         "ordinal": 1, "sha256": SHA, "voice": "EXAVITQu4vr4xnSDxMaL",
-        "model": "eleven_flash_v2_5", "language": None, "instruction": None,
+        "model": "eleven_flash_v2_5", "instruction": None,
         "alignment": copy.deepcopy(ALIGNMENT),
     }
     base.update(changes)
@@ -200,13 +236,13 @@ def test_valid_entry_carries_alignment_as_tuples_of_floats():
     result = parse(entry())
     assert not isinstance(result, Violation)
     assert result[0].alignment == Alignment(("H", "i"), (0.0, 0.08), (0.08, 0.16))
-    assert result[0].language is None and result[0].instruction is None
+    assert result[0].instruction is None
 
 
-def test_contract_example_parses_to_gemini_and_elevenlabs_entries():
+def test_contract_example_parses_to_local_and_elevenlabs_entries():
     result = parse_record(EXAMPLE.read_bytes())
     assert not isinstance(result, Violation)
-    assert [e.model for e in result] == ["gemini-3.8-flash-tts", "eleven_flash_v2_5"]
+    assert [e.model for e in result] == ["local-http", "eleven_flash_v2_5"]
     assert result[0].alignment is None and result[1].alignment is not None
 
 
@@ -237,12 +273,8 @@ def test_bad_alignment_is_malformed(alignment):
     assert is_malformed(parse(entry(alignment=alignment)))
 
 
-def test_language_string_is_malformed():
-    assert is_malformed(parse(entry(language="en-GB")))
-
-
-def test_gemini_entry_with_alignment_is_malformed():
-    assert is_malformed(parse(entry(model="gemini-3.8-flash-tts", language="en-GB")))
+def test_retired_gemini_model_is_malformed():
+    assert is_malformed(parse(entry(model="gemini-3.8-flash-tts", alignment=None)))
 
 
 def test_elevenlabs_model_not_in_registry_is_malformed():
@@ -250,7 +282,7 @@ def test_elevenlabs_model_not_in_registry_is_malformed():
 
 
 def _loaded_entry():
-    return RecordEntry(1, "a" * 64, "Algenib", "gemini-3.8-flash-tts", "en-GB", None, None)
+    return RecordEntry(1, "a" * 64, "alloy", "local-http", None, None)
 
 
 def test_absent_file_returns_none(tmp_path):
@@ -275,18 +307,16 @@ def test_malformed_file_returns_violation(tmp_path):
     [
         pytest.param({"instruction": None}, True, id="null-instruction"),
         pytest.param({"instruction": "Speak warmly."}, True, id="string-instruction"),
-        pytest.param({"language": "en-GB"}, False, id="rejects-language"),
         pytest.param({"alignment": copy.deepcopy(ALIGNMENT)}, False, id="rejects-alignment"),
     ],
 )
 def test_p1_local_http_record_entry_validates_by_capabilities(overrides, parses):
-    # P1: parse_record validates local-http by ProviderSpec capabilities (accepts instruction, rejects language/alignment).
+    # P1: parse_record validates local-http by ProviderSpec capabilities (accepts instruction, rejects alignment).
     item = {
         "ordinal": 1,
         "sha256": SHA,
         "voice": "alloy",
         "model": "local-http",
-        "language": None,
         "instruction": None,
         "alignment": None,
         **overrides,
@@ -295,4 +325,127 @@ def test_p1_local_http_record_entry_validates_by_capabilities(overrides, parses)
     assert isinstance(result, tuple) is parses
     if parses:
         assert result[0].instruction == item["instruction"]
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        pytest.param(
+            {
+                "ordinal": 1, "sha256": SHA, "voice": "en_US-lessac-medium",
+                "model": "piper", "instruction": None, "alignment": None,
+            },
+            id="retired-piper-model",
+        ),
+        pytest.param(
+            {
+                "ordinal": 1, "sha256": SHA, "voice": "af_heart",
+                "model": "hf-tts", "instruction": None,
+                "alignment": None, "model_ref": "hexgrad/Kokoro-82M",
+            },
+            id="retired-hf-tts-model-with-model-ref",
+        ),
+        pytest.param(
+            {
+                "ordinal": 1, "sha256": SHA, "voice": "alloy",
+                "model": "local-http", "instruction": None,
+                "alignment": None, "model_ref": "hexgrad/Kokoro-82M",
+            },
+            id="model-ref-rejected-on-6-key-schema",
+        ),
+    ],
+)
+def test_p1_retired_models_and_model_ref_are_malformed(item):
+    # P1: synth_record.json uses the 6-key schema and rejects retired piper/hf-tts models and model_ref.
+    assert is_malformed(parse(item))
+
+
+WORD_ALIGNMENT = {
+    "text": "Hello probe.",
+    "words": [
+        {"text": "Hello", "start": 0, "end": 0.4},
+        {"text": "probe", "start": 0.4, "end": 1.2},
+    ],
+}
+
+
+def test_p0_parse_record_roundtrips_word_alignment_for_openrouter():
+    # P0: synth_record.json serializes and parses WordAlignment strictly for OpenRouter entries (converts int times to float, no clamp).
+    item = {
+        "ordinal": 1,
+        "sha256": SHA,
+        "voice": "fish-voice-1",
+        "model": "fish-audio/s3-pro:free",
+        "instruction": None,
+        "alignment": copy.deepcopy(WORD_ALIGNMENT),
+    }
+    parsed = parse(item)
+    assert isinstance(parsed, tuple)
+    wa = parsed[0].alignment
+    assert wa == WordAlignment(
+        text="Hello probe.",
+        words=(WordTiming("Hello", 0.0, 0.4), WordTiming("probe", 0.4, 1.2)),
+    )
+    assert all(type(w.start) is float and type(w.end) is float for w in wa.words)
+    assert parse_record(serialize_record(parsed)) == parsed
+
+
+@pytest.mark.parametrize(
+    "bad_alignment",
+    [
+        pytest.param(ALIGNMENT, id="char-alignment-on-openrouter"),
+        pytest.param({**WORD_ALIGNMENT, "extra": 1}, id="extra-top-key"),
+        pytest.param({"text": "Hello."}, id="missing-words-key"),
+        pytest.param({"text": "   ", "words": WORD_ALIGNMENT["words"]}, id="blank-text"),
+        pytest.param({"text": "Hello.", "words": []}, id="empty-words"),
+        pytest.param({"text": "Hello.", "words": [{"text": "Hello", "start": 0.0, "end": 0.4, "extra": 1}]}, id="extra-word-key"),
+        pytest.param({"text": "Hello.", "words": [{"text": "Hello", "start": True, "end": 0.4}]}, id="bool-start"),
+        pytest.param({"text": "Hello.", "words": [{"text": "Hello", "start": -0.1, "end": 0.4}]}, id="negative-start"),
+        pytest.param({"text": "Hello.", "words": [{"text": "Hello", "start": 0.5, "end": 0.4}]}, id="end-before-start"),
+        pytest.param(
+            {
+                "text": "One two.",
+                "words": [
+                    {"text": "One", "start": 0.5, "end": 0.6},
+                    {"text": "two", "start": 0.4, "end": 0.7},
+                ],
+            },
+            id="decreasing-start",
+        ),
+        pytest.param({"text": "Hello.", "words": [{"text": "...", "start": 0.0, "end": 0.4}]}, id="zero-tokens"),
+    ],
+)
+def test_p0_parse_record_rejects_malformed_or_char_alignment_for_openrouter(bad_alignment):
+    # P0: OpenRouter entries reject character Alignment and malformed WordAlignment in synth_record.json.
+    item = {
+        "ordinal": 1,
+        "sha256": SHA,
+        "voice": "Leda",
+        "model": "google/gemini-3.8-flash-tts",
+        "instruction": None,
+        "alignment": copy.deepcopy(bad_alignment),
+    }
+    assert is_malformed(parse(item))
+
+
+@pytest.mark.parametrize(
+    ("model", "voice"),
+    [
+        pytest.param("eleven_flash_v2_5", "EXAVITQu4vr4xnSDxMaL", id="elevenlabs"),
+        pytest.param("deepgram-aura-2", "aura-2-thalia-en", id="deepgram"),
+        pytest.param("local-kokoro", "af_heart", id="local-starter"),
+        pytest.param("local-http", "alloy", id="local-http"),
+    ],
+)
+def test_p0_parse_record_rejects_word_alignment_for_non_openrouter_providers(model, voice):
+    # P0: provider scoping rejects WordAlignment for ELEVENLABS, DEEPGRAM, LOCAL_STARTER, and LOCAL_HTTP.
+    item = {
+        "ordinal": 1,
+        "sha256": SHA,
+        "voice": voice,
+        "model": model,
+        "instruction": None,
+        "alignment": copy.deepcopy(WORD_ALIGNMENT),
+    }
+    assert is_malformed(parse(item))
 

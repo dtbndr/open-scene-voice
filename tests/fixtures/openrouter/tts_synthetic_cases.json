@@ -1,0 +1,10 @@
+{
+  "synthetic": true,
+  "note": "Explicitly synthetic offline fixtures for OpenRouter TTS tests (WS71 Slice B); not a live provider capture.",
+  "errors": {
+    "402": "{\"error\":{\"message\":\"Insufficient credits\",\"code\":402}}",
+    "429": "{\"error\":{\"message\":\"Rate limit exceeded\",\"code\":429}}",
+    "500": "{\"error\":{\"message\":\"Upstream provider error\",\"code\":500}}",
+    "200_json": "{\"error\":{\"message\":\"Unexpected JSON on HTTP 200\"}}"
+  }
+}

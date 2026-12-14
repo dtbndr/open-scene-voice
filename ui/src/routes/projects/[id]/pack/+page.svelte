@@ -4,6 +4,7 @@
   import { page } from '$app/state';
   import { jobs } from '$lib/app.svelte';
   import { useDetailStore } from '$lib/project-detail.svelte';
+  import LoadingState from '$lib/components/LoadingState.svelte';
   import PackFailureView from '$lib/components/PackFailureView.svelte';
   import PackFinished from '$lib/components/PackFinished.svelte';
   import PackMarkers from '$lib/components/PackMarkers.svelte';
@@ -59,10 +60,14 @@
   {/if}
 {/snippet}
 
+<svelte:head>
+  <title>{id ? `${id} · ` : ''}Pack — SceneVoice</title>
+</svelte:head>
+
 {#if ctl.problem}
   <p class="text-error-950-50" role="alert">{ctl.problem}</p>
 {:else if !ctl.detail}
-  <p>Loading...</p>
+  <LoadingState />
 {:else}
   {#if ctl.phase === 'running'}
     <PackProgress title={PACK_WORDS.packing} />

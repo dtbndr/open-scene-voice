@@ -18,7 +18,6 @@ def rest_runs(plan_file: Path, directory: Path, scenes: tuple[PlannedScene, ...]
             directory,
             voice=str(settings["voice"]),
             model=str(settings["model"]),
-            language=settings["language"],
             instruction=settings["instruction"],
             scene=[scene.ordinal for scene in scenes],
         )

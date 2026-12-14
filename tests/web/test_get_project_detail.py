@@ -13,7 +13,6 @@ from detail_helper import (
     sha,
 )
 from line_markers_helper import write_timings
-from tools_helper import fake_whisper_tools
 from web_http_helper import make_request
 
 from scenevoice.web import CliResult, get_project_detail
@@ -40,10 +39,11 @@ def project(tmp_path):
 
 @pytest.fixture
 def detail(project, launch):
-    def call(run=None, *, job_active=False, key_file=None, project_id="p", environ=None):
+    def call(run=None, *, job_active=False, key_file=None, project_id="p", environ=None, tools_cache=None):
+        env = {"SCENEVOICE_TOOLS_FILE": str(project.parent / "tools.env"), **(environ or {})}
         handler = get_project_detail(
             lambda: project.parent, project_id, key_file, run or passing(BODIES), launch, threading.Lock(), lambda: job_active,
-            environ or {},
+            env, tools_cache,
         )
         response = handler(make_request("GET", f"/api/projects/{project_id}"))
         return response, json.loads(response.body)
@@ -67,9 +67,13 @@ def test_line_markers_audio_seconds_sums_voiced_wav_lengths_and_is_null_when_one
 
     voiced_project(project)
     (project / "audio" / "001.wav").write_bytes(wav(2.5))
-    assert detail()[1]["line_markers"]["audio_seconds"] is None  # scene 2 is not a readable WAV
+    partial = detail()[1]
+    assert partial["line_markers"]["audio_seconds"] is None  # scene 2 is not a readable WAV
+    assert [s["duration_ms"] for s in partial["audio"]["scenes"]] == [2500, None]
     (project / "audio" / "002.wav").write_bytes(wav(1.5))
-    assert detail()[1]["line_markers"]["audio_seconds"] == 4.0
+    both = detail()[1]
+    assert both["line_markers"]["audio_seconds"] == 4.0
+    assert [s["duration_ms"] for s in both["audio"]["scenes"]] == [2500, 1500]
 
 
 EMPTY = {
@@ -99,16 +103,148 @@ def test_an_empty_project_is_the_whole_shape_with_nothing_set_and_no_plan_run(de
     response, body = detail(run)
     assert body.pop("aligner_ready") is False  # an empty environment: no tool on PATH
     assert body.pop("aligner_checking") is False
+    assert body.pop("local_http_aligner_ready") is False
+    assert body.pop("local_http_aligner_checking") is False
     assert (response.status, response.no_store, body) == (200, True, EMPTY)
     assert run.calls == []
 
 
-def test_aligner_ready_is_whisper_presence_in_the_servers_environment_p1(detail, tmp_path):
-    # P1 (wiring): the free line timing is offered when whisper-cli and its model are present, and not
-    # otherwise (the web then asks for the paid aligner behind its confirmation)
-    environ = fake_whisper_tools(tmp_path, b"{}")
-    assert detail(environ=environ)[1]["aligner_ready"] is True
-    assert detail(environ={**environ, "SCENEVOICE_WHISPER_MODEL": str(tmp_path / "gone.bin")})[1]["aligner_ready"] is False
+def test_p1_legacy_whisper_cli_does_not_mark_aligner_ready(detail, tmp_path):
+    # P1 (wiring): legacy whisper-cli binary and model path are ignored; aligner_ready and aligner_checking stay False.
+    from tools_helper import fake_tool, tool_env
+
+    user_bin = tmp_path / "user-bin"
+    fake_tool(user_bin, "whisper-cli", "pass")
+    model = tmp_path / "ggml-fake.bin"
+    model.write_bytes(b"model")
+    environ = tool_env(
+        {
+            "PATH": str(user_bin),
+            "SCENEVOICE_WHISPER_MODEL": str(model),
+            "SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env"),
+        }
+    )
+    body = detail(environ=environ)[1]
+    assert body["aligner_ready"] is False
+    assert body["aligner_checking"] is False
+
+
+def test_p1_aligner_ready_follows_tools_cache_or_presence_fallback(tmp_path):
+    # P1 (Review readiness): aligner_ready follows scenevoice-local asr_ready (or PATH presence when uncached);
+    # local_http_aligner_ready follows local-http-asr cache state (or find_local_http_asr presence when uncached).
+    from tools_helper import fake_tool, tool_env
+
+    from scenevoice.web.aligner_ready import aligner_ready, local_http_aligner_ready
+    from scenevoice.web.tools_cache import CachedTool, ToolsCache
+
+    user_bin = tmp_path / "user-bin"
+    fake_tool(user_bin, "scenevoice-local", "pass")
+    base_env = {"PATH": str(tmp_path / "empty"), "SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env")}
+    starter_env = tool_env({"PATH": str(user_bin), "SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env")})
+    asr_env = {**base_env, "SCENEVOICE_LOCAL_HTTP_ASR_URL": "http://127.0.0.1:8001"}
+    bad_env = {**base_env, "SCENEVOICE_LOCAL_HTTP_ASR_URL": "http://example.com:8001"}
+
+    assert aligner_ready(base_env) is False
+    assert aligner_ready(starter_env) is True
+    assert aligner_ready(asr_env) is False
+    assert local_http_aligner_ready(base_env) is False
+    assert local_http_aligner_ready(asr_env) is True
+    assert local_http_aligner_ready(bad_env) is False
+
+    cache = ToolsCache(cwd=tmp_path, env=base_env)
+    assert aligner_ready(starter_env, cache) is False  # cache not_ready overrides PATH presence
+    assert local_http_aligner_ready(asr_env, cache) is False  # cache not_ready overrides env presence
+    with cache._lock:
+        cache._tools["scenevoice-local"] = CachedTool("checking")
+        cache._tools["local-http-asr"] = CachedTool("checking")
+    assert aligner_ready(starter_env, cache) is False
+    assert local_http_aligner_ready(asr_env, cache) is False
+    with cache._lock:
+        cache._tools["scenevoice-local"] = CachedTool("ready", path="/bin/scenevoice-local", asr_ready=True, espeak_ready=False)
+        cache._tools["local-http-asr"] = CachedTool("ready", path="http://127.0.0.1:8001")
+    assert aligner_ready(base_env, cache) is True
+    assert local_http_aligner_ready(base_env, cache) is True
+
+
+def test_p1_aligner_checking_follows_local_http_asr_cache_state(tmp_path):
+    # P1 (Review readiness): aligner_checking follows scenevoice-local; local_http_aligner_checking follows local-http-asr.
+    from scenevoice.web.aligner_ready import (
+        aligner_checking,
+        local_http_aligner_checking,
+    )
+    from scenevoice.web.tools_cache import CachedTool, ToolsCache
+
+    assert aligner_checking(None) is False
+    assert local_http_aligner_checking(None) is False
+    cache = ToolsCache(cwd=tmp_path, env={"SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env")})
+    assert aligner_checking(cache) is False
+    assert local_http_aligner_checking(cache) is False
+    with cache._lock:
+        cache._tools["scenevoice-local"] = CachedTool("checking")
+    assert aligner_checking(cache) is True
+    assert local_http_aligner_checking(cache) is False
+    with cache._lock:
+        cache._tools["scenevoice-local"] = CachedTool("ready", path="/bin/scenevoice-local", asr_ready=True)
+        cache._tools["local-http-asr"] = CachedTool("checking")
+    assert aligner_checking(cache) is False
+    assert local_http_aligner_checking(cache) is True
+    with cache._lock:
+        cache._tools["local-http-asr"] = CachedTool("ready", path="http://127.0.0.1:8001")
+    assert local_http_aligner_checking(cache) is False
+
+
+def test_p1_project_detail_reflects_aligner_ready_and_checking_states(detail, tmp_path):
+    # P1 (Review readiness): GET /api/projects/{id} surfaces both starter and local-http aligner ready/checking states.
+    from tools_helper import fake_tool, tool_env
+
+    from scenevoice.web.tools_cache import CachedTool, ToolsCache
+
+    cache = ToolsCache(cwd=tmp_path, env={"SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env")})
+    body_not_ready = detail(tools_cache=cache)[1]
+    assert (
+        body_not_ready["aligner_ready"],
+        body_not_ready["aligner_checking"],
+        body_not_ready["local_http_aligner_ready"],
+        body_not_ready["local_http_aligner_checking"],
+    ) == (False, False, False, False)
+
+    with cache._lock:
+        cache._tools["scenevoice-local"] = CachedTool("checking")
+        cache._tools["local-http-asr"] = CachedTool("checking")
+    body_checking = detail(tools_cache=cache)[1]
+    assert (
+        body_checking["aligner_ready"],
+        body_checking["aligner_checking"],
+        body_checking["local_http_aligner_ready"],
+        body_checking["local_http_aligner_checking"],
+    ) == (False, True, False, True)
+
+    with cache._lock:
+        cache._tools["scenevoice-local"] = CachedTool("ready", path="/bin/scenevoice-local", asr_ready=True)
+        cache._tools["local-http-asr"] = CachedTool("ready", path="http://127.0.0.1:8001")
+    body_ready = detail(tools_cache=cache)[1]
+    assert (
+        body_ready["aligner_ready"],
+        body_ready["aligner_checking"],
+        body_ready["local_http_aligner_ready"],
+        body_ready["local_http_aligner_checking"],
+    ) == (True, False, True, False)
+
+    user_bin = tmp_path / "user-bin"
+    fake_tool(user_bin, "scenevoice-local", "pass")
+    fallback_env = tool_env(
+        {
+            "PATH": str(user_bin),
+            "SCENEVOICE_LOCAL_HTTP_ASR_URL": "http://127.0.0.1:8001",
+        }
+    )
+    body_fallback = detail(environ=fallback_env)[1]
+    assert (
+        body_fallback["aligner_ready"],
+        body_fallback["aligner_checking"],
+        body_fallback["local_http_aligner_ready"],
+        body_fallback["local_http_aligner_checking"],
+    ) == (True, False, True, False)
 
 
 def test_a_saved_script_gives_scenes_with_code_point_characters_total_and_revision(detail, project):
@@ -179,13 +315,13 @@ def test_a_voiced_gemini_project_reports_each_scene_and_the_common_settings(deta
     _, body = detail()
     assert body["audio"] == {
         "scenes": [
-            {"ordinal": 1, "voiced": True, "sha256": sha(WAVS[1]), "recorded": True, "wav_matches_record": True, "text_matches": None,
+            {"ordinal": 1, "voiced": True, "sha256": sha(WAVS[1]), "duration_ms": None, "recorded": True, "wav_matches_record": True, "text_matches": None,
              "voiced_text": BODIES[0]},  # no witness yet (line_timings.json comes at Pack): the plan body, not an error
-            {"ordinal": 2, "voiced": True, "sha256": sha(WAVS[2]), "recorded": True, "wav_matches_record": True, "text_matches": None,
+            {"ordinal": 2, "voiced": True, "sha256": sha(WAVS[2]), "duration_ms": None, "recorded": True, "wav_matches_record": True, "text_matches": None,
              "voiced_text": BODIES[1]},
         ],
         "extra_ordinals": [], "record": "ok",
-        "settings": {"voice": "Leda", "model": "gemini-3.8-flash-tts", "language": "en-GB", "instruction": None},
+        "settings": {"voice": "alloy", "model": "local-http", "instruction": None},
     }
     (project / "audio" / "002.wav").unlink()
     assert [s["voiced_text"] for s in detail()[1]["audio"]["scenes"]] == [BODIES[0], None]  # unvoiced: no text

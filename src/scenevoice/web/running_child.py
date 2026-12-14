@@ -1,4 +1,3 @@
-import ctypes
 import os
 import signal
 import subprocess
@@ -6,26 +5,15 @@ import sys
 import threading
 import time
 
+from scenevoice.tools.win_job import (
+    close_handle as _close_handle,
+)
+from scenevoice.tools.win_job import (
+    terminate_job as _terminate_job,
+)
+
 _POLL_SECONDS = 0.005
 _SIGKILL: int | None = getattr(signal, "SIGKILL", None)
-
-
-def _terminate_job(job_handle: int) -> bool:
-    if sys.platform != "win32":
-        return False
-    kernel32 = ctypes.windll.kernel32
-    kernel32.TerminateJobObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
-    kernel32.TerminateJobObject.restype = ctypes.c_int
-    return bool(kernel32.TerminateJobObject(ctypes.c_void_p(job_handle), 1))
-
-
-def _close_handle(handle: int) -> None:
-    if sys.platform != "win32":
-        return
-    kernel32 = ctypes.windll.kernel32
-    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
-    kernel32.CloseHandle.restype = ctypes.c_int
-    kernel32.CloseHandle(ctypes.c_void_p(handle))
 
 
 class RunningChild:

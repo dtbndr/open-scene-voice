@@ -18,22 +18,20 @@ from align_run_helper import (
 )
 from record_helper import (
     eleven_entry,
-    gemini_entry,
-    hf_tts_entry,
-    piper_entry,
+    local_http_entry,
     write_record,
 )
 
 from scenevoice.align import split_sentences
+from scenevoice.align.local_aligner import AlignerUnavailable
 from scenevoice.align.run_align import run_align
 from scenevoice.align.scene_timings import SceneTimings
-from scenevoice.align.whisper_line_timer import AlignerUnavailable
 from scenevoice.pack import LineTiming
+from scenevoice.tools.settings import LOCAL_HTTP_ASR_URL
 
 PREFIX = "scenevoice align: "
-MISSING = "`whisper-cli` was not found on PATH"
-PIPER_NOT_READY = f"This pack uses Piper, so line markers are found on your computer, and {MISSING}"
-HF_TTS_NOT_READY = f"This pack uses Hugging Face TTS, so line markers are found on your computer, and {MISSING}"
+MISSING = "the local aligner is not installed"
+LOCAL_HTTP_NOT_READY = f"This pack uses Local HTTP, so line markers are found on your computer, and {MISSING}"
 
 
 class LocalFake:
@@ -63,7 +61,7 @@ def poisoned_env(monkeypatch):
 
 def local_pack(tmp_path, bodies=BODIES, entries=None):
     plan, out, wavs = pack_dir(tmp_path, bodies)
-    made = entries(wavs) if entries else [piper_entry(n, w) for n, w in enumerate(wavs, 1)]
+    made = entries(wavs) if entries else [local_http_entry(n, w) for n, w in enumerate(wavs, 1)]
     write_record(out, *made)
     return plan, out
 
@@ -100,16 +98,76 @@ def test_local_pack_aligns_locally_without_flag_key_or_env_read(tmp_path, poison
     assert "transcribed" not in err and (out / "line_timings.json").exists()
 
 
-@pytest.mark.parametrize("aligner", [None, "local"])
-def test_local_pack_with_aligner_missing_fails_with_fetch_hint_paid_call_without_confirm(
+@pytest.mark.parametrize("aligner", [None, "local-http"])
+def test_default_local_aligner_fails_with_unconfigured_asr_hint_without_keys_or_openrouter(
     tmp_path, poisoned_env, aligner
 ):
-    # security criterion: paid call without confirm; never a fallback to hosted OpenRouter
+    # security criterion: paid call without confirm + key leak; unconfigured local-http ASR fails with
+    # actionable setup hint without reading keys or calling OpenRouter; _LOCAL_VOICE_NOT_READY wraps only implicit aligner=None.
+    plan, out = local_pack(tmp_path)
+    err = io.StringIO()
+    process_env = {
+        "OPENROUTER_API_KEY": KEY,
+        "SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env"),
+    }
+    code = run_align(
+        plan, NoTerminal(), process_env, tmp_path / ".env", out, poisoned_transcriber, err,
+        key_file_path=tmp_path / "keys.env", progress_mode="json", aligner=aligner, local_aligner_factory=None,
+    )
+    events = [json.loads(x) for x in err.getvalue().splitlines()]
+    assert code == 1 and len(events) == 1
+    assert events[0]["kind"] == "other"
+    if aligner is None:
+        assert events[0]["message"].startswith(
+            "This pack uses Local HTTP, so line markers are found on your computer, and "
+        )
+    else:
+        assert not events[0]["message"].startswith("This pack uses ")
+    assert LOCAL_HTTP_ASR_URL in events[0]["message"]
+    assert "scenevoice tools set" in events[0]["message"]
+    assert not (out / "line_timings.json").exists()
+
+
+def test_default_local_aligner_wires_make_local_http_aligner_without_keys_or_openrouter(
+    tmp_path, poisoned_env, monkeypatch
+):
+    # P0 + security (key leak, paid call without confirm): default local_aligner_factory=None invokes
+    # make_local_http_aligner without touching resolve_env or OpenRouter.
+    plan, out = local_pack(tmp_path)
+    responses = iter([body(SCENE1), body(SCENE2_FULL)])
+    monkeypatch.setattr(
+        "scenevoice.align.local_aligner.transcribe_local_http",
+        lambda base_url, model, wav: next(responses),
+    )
+    err = io.StringIO()
+    process_env = {
+        "OPENROUTER_API_KEY": KEY,
+        "SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env"),
+        LOCAL_HTTP_ASR_URL: "http://127.0.0.1:8123",
+    }
+    code = run_align(
+        plan, NoTerminal(), process_env, tmp_path / ".env", out, poisoned_transcriber, err,
+        key_file_path=tmp_path / "keys.env", progress_mode="text", aligner=None, local_aligner_factory=None,
+    )
+    assert code == 0, err.getvalue()
+    assert err.getvalue().splitlines()[-1].endswith("0 from synth record, 2 aligned locally")
+    assert (out / "line_timings.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("aligner", "expected_message"),
+    [(None, LOCAL_HTTP_NOT_READY), ("local", MISSING), ("local-http", MISSING)],
+)
+def test_local_pack_with_aligner_missing_fails_with_fetch_hint_paid_call_without_confirm(
+    tmp_path, poisoned_env, aligner, expected_message
+):
+    # security criterion: paid call without confirm; never a fallback to hosted OpenRouter;
+    # _LOCAL_VOICE_NOT_READY wraps only implicit aligner=None.
     plan, out = local_pack(tmp_path)
     code, err, _ = go(tmp_path, plan, out, AlignerUnavailable(MISSING), aligner=aligner, json_mode=True)
     events = [json.loads(x) for x in err.splitlines()]
     assert code == 1 and len(events) == 1
-    assert events[0]["kind"] == "other" and events[0]["message"] == PIPER_NOT_READY
+    assert events[0]["kind"] == "other" and events[0]["message"] == expected_message
     assert not (out / "line_timings.json").exists()
 
 
@@ -130,56 +188,22 @@ def test_explicit_openrouter_flag_sends_local_voice_scenes_to_the_hosted_transcr
 def test_local_scene_with_sha_mismatch_asks_to_rerun_synth(tmp_path):
     # P1/P0 by output: a wrong marker corrupts delivered output
     plan, out = local_pack(
-        tmp_path, entries=lambda w: [piper_entry(1, w[0]), piper_entry(2, w[1], sha256="0" * 64)]
+        tmp_path, entries=lambda w: [local_http_entry(1, w[0]), local_http_entry(2, w[1], sha256="0" * 64)]
     )
     code, err, built = go(tmp_path, plan, out, LocalFake())
     assert code == 1 and built == []
     assert err.strip() == PREFIX + "FAIL synth_record.json sha256 differs from the WAV for scene 2, re-run synth --scene 2"
 
 
-def test_local_scene_aligns_locally_while_gemini_scene_is_transcribed(tmp_path):
-    # rule: per-scene routing in a mixed pack (unsupported but defined); default --aligner openrouter
-    plan, out = local_pack(
-        tmp_path, entries=lambda w: [piper_entry(1, w[0]), gemini_entry(2, w[1])]
-    )
-    local = LocalFake()
-    words = [(" Keep", 0.1), (" it", 0.2), (" simple.", 0.3), (" See", 1.0), (" you", 1.1), (" next", 1.2), (" time.", 1.3)]
-    body = json.dumps(
-        {"text": "x", "words": [{"word": w, "start": s, "end": s + 0.1} for w, s in words]}
-    ).encode()
-    fake = Fake([body])
-    code, err, _ = go(tmp_path, plan, out, local, factory=lambda key: fake, env={"OPENROUTER_API_KEY": KEY})
-    assert code == 0 and local.seen == [1] and len(fake.received) == 1
-    assert err.splitlines()[-1].endswith("0 from synth record, 1 aligned locally, 1 transcribed")
-
-
 @pytest.mark.parametrize(
     "model, expected",
-    [("piper", True), ("hf-tts", True), ("eleven_flash_v2_5", False), ("gemini-3.8-flash-tts", False), ("nope", False)],
+    [("local-http", True), ("eleven_flash_v2_5", False), ("gemini-3.8-flash-tts", False), ("piper", False), ("hf-tts", False), ("nope", False)],
 )
 def test_routes_local_predicate_is_the_provider_capability_paid_call_without_confirm(model, expected):
     # the one shared predicate (align route_record and web listen_scenes): only a local-alignment provider
     from scenevoice.synth import routes_local
 
     assert routes_local(model) is expected
-
-
-def hf_tts_pack(tmp_path):
-    plan, out, wavs = pack_dir(tmp_path, BODIES)
-    write_record(out, *[hf_tts_entry(n, w) for n, w in enumerate(wavs, 1)])
-    return plan, out
-
-
-def test_hf_tts_pack_aligns_locally_and_names_hf_tts_in_the_aligner_not_ready_text(tmp_path, poisoned_env):
-    # security criterion: paid call without confirm (an hf-tts scene never reaches OpenRouter without the flag);
-    # P1: the first sentence a user sees names their provider
-    plan, out = hf_tts_pack(tmp_path)
-    local = LocalFake()
-    code, err, _ = go(tmp_path, plan, out, local)
-    assert code == 0 and local.seen == [1, 2] and "transcribed" not in err
-    code, err, _ = go(tmp_path, plan, out, AlignerUnavailable(MISSING), json_mode=True)
-    events = [json.loads(x) for x in err.splitlines()]
-    assert code == 1 and len(events) == 1 and events[0]["message"] == HF_TTS_NOT_READY
 
 
 def test_paid_call_without_confirm_mismatched_elevenlabs_scene_stops_without_flag(tmp_path, poisoned_env):

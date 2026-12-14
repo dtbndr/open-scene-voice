@@ -34,9 +34,8 @@ def _entry(**overrides):
     fields = dict(
         ordinal=1,
         sha256="a" * 64,
-        voice="Algenib",
-        model="gemini-3.8-flash-tts",
-        language="en-GB",
+        voice="alloy",
+        model="local-http",
         instruction=None,
         alignment=None,
     )
@@ -52,7 +51,6 @@ def _contract_entries():
             sha256="b" * 64,
             voice="EXAVITQu4vr4xnSDxMaL",
             model="eleven_flash_v2_5",
-            language=None,
             alignment=ALIGNMENT,
         ),
     ]
@@ -116,12 +114,12 @@ def test_missing_directory_returns_message_not_raises(tmp_path):
 HEAD = "scene 2 settings differ from synth_record.json: "
 
 
-def entry(voice="V", model="M", language="en-GB", instruction=None):
-    return RecordEntry(2, "0" * 64, voice, model, language, instruction, None)
+def entry(voice="V", model="M", instruction=None):
+    return RecordEntry(2, "0" * 64, voice, model, instruction, None)
 
 
-def passed(voice="V", model="M", language="en-GB", instruction=None):
-    return RecordSettings(voice, model, language, instruction)
+def passed(voice="V", model="M", instruction=None):
+    return RecordSettings(voice, model, instruction)
 
 
 def test_all_equal_is_none():
@@ -133,15 +131,15 @@ def test_voice_only():
     assert got == HEAD + 'voice recorded "Callirrhoe", passed "Charon"'
 
 
-def test_all_four_in_order():
+def test_all_three_in_order():
     got = settings_mismatch(
         2,
-        entry("A", "C", "en-GB", "x"),
-        passed("B", "D", "en-US", "y"),
+        entry("A", "C", "x"),
+        passed("B", "D", "y"),
     )
     assert got == HEAD + (
         'voice recorded "A", passed "B"; model recorded "C", passed "D"; '
-        'language recorded "en-GB", passed "en-US"; instruction recorded "x", passed "y"'
+        'instruction recorded "x", passed "y"'
     )
 
 
@@ -169,7 +167,7 @@ def test_note_texts():
     )
 
 
-SETTINGS = RecordSettings("Kore", "gemini-3.8-flash-tts", "en-GB", None)
+SETTINGS = RecordSettings("alloy", "local-http", None)
 
 
 EL_FIXTURES = paths_helper.FIXTURES / "elevenlabs"
@@ -180,7 +178,7 @@ def read(tmp_path):
 
 
 def seed(n, sha="aa"):
-    return RecordEntry(n, sha, "V", "M", None, "seed", None)
+    return RecordEntry(n, sha, "V", "M", "seed", None)
 
 
 def test_two_scenes_in_order_with_hashes_and_settings(tmp_path):
@@ -192,8 +190,8 @@ def test_two_scenes_in_order_with_hashes_and_settings(tmp_path):
     assert [s["ordinal"] for s in scenes] == [1, 2]
     assert [s["sha256"] for s in scenes] == [hashlib.sha256(w).hexdigest() for w in (wav1, wav2)]
     for s in scenes:
-        assert (s["voice"], s["model"], s["language"], s["instruction"], s["alignment"]) == (
-            "Kore", "gemini-3.8-flash-tts", "en-GB", None, None)
+        assert (s["voice"], s["model"], s["instruction"], s["alignment"]) == (
+            "alloy", "local-http", None, None)
 
 
 def test_alignment_written_as_object(tmp_path):
@@ -239,7 +237,7 @@ def test_write_failure_returns_message(tmp_path, monkeypatch):
 FAILURE = "could not write synth_record.json"
 
 
-EL_SETTINGS = RecordSettings("EXAVITQu4vr4xnSDxMaL", "eleven_flash_v2_5", None, None)
+EL_SETTINGS = RecordSettings("EXAVITQu4vr4xnSDxMaL", "eleven_flash_v2_5", None)
 
 
 GOOD = Alignment(("a", "b"), (0.0, 0.08), (0.08, 0.16))

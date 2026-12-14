@@ -7,7 +7,7 @@ import pytest
 from synth_scene_helper import PREFIX, Rec, run
 from wav_helper import make_wav
 
-from scenevoice.synth import ProviderAudio
+from scenevoice.synth import Alignment, ProviderAudio
 from scenevoice.synth.regen_notes import missing_entry_note, missing_record_note
 
 NO_RECORD = PREFIX + "NOTE " + missing_record_note(2)
@@ -16,7 +16,7 @@ NO_ENTRY = PREFIX + "NOTE " + missing_entry_note(2)
 
 def varying():
     counter = iter(range(10, 1000))
-    return Rec(impl=lambda: ProviderAudio("audio/wav", make_wav(next(counter))))
+    return Rec(impl=lambda: ProviderAudio("audio/wav", make_wav(next(counter)), Alignment(("a",), (0.0,), (0.1,))))
 
 
 def full_run(tmp_path):
@@ -52,7 +52,7 @@ def test_voice_mismatch_refused_with_nothing_changed(tmp_path, capsys):
     code, err = run(tmp_path, rec, scene=2, voice="Charon")
     assert code == 1
     assert err.startswith(PREFIX + "FAIL scene 2 settings differ from synth_record.json: ")
-    assert 'voice recorded "Callirrhoe", passed "Charon"' in err
+    assert 'voice recorded "voice-id", passed "Charon"' in err
     assert rec.factory_calls == 0
     assert (out / "audio" / "002.wav").read_bytes() == wav
     assert (out / "synth_record.json").read_bytes() == rec_bytes

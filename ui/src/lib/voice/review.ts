@@ -1,7 +1,7 @@
 // The review screen's pure rules: the scene notes, the Redo state, Prev and Next, and the redo wording.
 // Wording approved by the owner 2026-11-21 (WS47); "Redo this scene" and the replace sentence come from the spec.
 import type { AudioScene, AudioSettings, Catalog, ProjectDetail } from '../api/types';
-import { PROGRESS_WORDS, SHORT_LABELS, isLocal, providerOf } from './flow';
+import { PROGRESS_WORDS, isLocal, modelLabel, providerOf } from './flow';
 
 export const REVIEW_WORDS = {
   title: 'Review',
@@ -36,9 +36,16 @@ export function replaceLine(ordinal: number): string {
   return `This replaces the current audio for scene ${ordinal}.`;
 }
 
-/** "Voice: Leda, Gemini standard" from the recorded settings; a part the record lacks is left out. */
-export function settingsLine(settings: AudioSettings | null | undefined): string {
-  const parts = [settings?.voice, settings?.model ? (SHORT_LABELS[settings.model] ?? settings.model) : null].filter(Boolean);
+/** "Voice: af_heart, Local — Kokoro" from the recorded settings; a part the record lacks is left out. */
+export function settingsLine(settings: AudioSettings | null | undefined, catalog?: Catalog | null): string {
+  const dynamic = settings?.model && catalog ? providerOf(catalog, settings.model)?.model_labels?.[settings.model] : undefined;
+  const model = !settings?.model
+    ? null
+    : dynamic ??
+      (settings.model === 'local-custom' && settings.custom_model
+        ? `Local — Custom (${settings.custom_model})`
+        : modelLabel(catalog, settings.model, true));
+  const parts = [settings?.voice, model].filter(Boolean);
   return `Voice: ${parts.join(', ')}`;
 }
 
@@ -89,6 +96,13 @@ export function redoState(can: ProjectDetail['can'], foreignBusy: boolean, ownAl
 /** The scene after (+1) or before (-1) the current one in the script's own numbers; null at either end. */
 export function stepScene(ordinals: readonly number[], current: number, step: 1 | -1): number | null {
   return ordinals[ordinals.indexOf(current) + step] ?? null;
+}
+
+/** Format milliseconds as M:SS for the review player clock; negative or non-finite values clamp to 0:00. */
+export function formatClock(ms: number): string {
+  const safe = Number.isFinite(ms) && ms > 0 ? ms : 0;
+  const totalSeconds = Math.floor(safe / 1000);
+  return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`;
 }
 
 /**

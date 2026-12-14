@@ -5,7 +5,7 @@ import pytest
 from wav_helper import wav_audio
 
 from scenevoice.cli.main import main
-from scenevoice.synth import ENV_NAMES
+from scenevoice.synth import ELEVENLABS_ENV_NAMES
 
 SCRIPT = "# Two scenes\n\n## Opening\nHello there.\n\n## Closing\nGoodbye now.\n"
 AUDIO = wav_audio(24000)  # one second of silence
@@ -27,7 +27,7 @@ class FakeProvider:
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    for name in ENV_NAMES:
+    for name in ELEVENLABS_ENV_NAMES:
         monkeypatch.setenv(name, "dummy-value")
     return tmp_path
 
@@ -44,8 +44,8 @@ def test_plan_synth_pack_run_end_to_end_on_the_audio_layout(env, capsys):
     assert len(json.loads(plan_stdout)["scenes"]) == 2
 
     fake = FakeProvider()
-    synth = ["synth", str(plan_file), "--out", str(out), "--voice", "Charon",
-             "--model", "gemini-3.8-flash-tts"]
+    synth = ["synth", str(plan_file), "--out", str(out), "--voice", "voice-id",
+             "--model", "eleven_flash_v2_5"]
     assert main(synth, provider_factory=fake.factory) == 0
     captured = capsys.readouterr()
     assert captured.out == ""

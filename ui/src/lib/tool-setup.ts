@@ -16,7 +16,8 @@ export interface RecipeStep {
 
 export interface OsRecipe {
   steps: readonly RecipeStep[];
-  webSaveHint: string;
+  webSaveHint?: string;
+  cliLabel?: string;
   cliCommands: readonly string[];
 }
 
@@ -29,6 +30,7 @@ export interface ToolRecipeVariant {
 
 export interface ToolRecipe {
   title: string;
+  section?: 'starter' | 'advanced';
   summary: string;
   setting: string;
   note?: string;
@@ -56,7 +58,7 @@ export function osKeyFromPlatform(platform: ToolPlatform | null | undefined): Os
 }
 
 export function resolveVersion(text: string, version: string): string {
-  const effective = version.trim() || '0.5.1';
+  const effective = version.trim() || '0.6.0';
   return text.replaceAll('{version}', effective);
 }
 

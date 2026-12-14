@@ -67,18 +67,18 @@ DIR_build_synth_argv = Path(os.path.abspath("/ws/my-video"))
 
 
 def argv(**changes):
-    options = {"voice": "Leda", "model": "gem", "language": None, "instruction": None, "scene": None, **changes}
+    options = {"voice": "Leda", "model": "gem", "instruction": None, "scene": None, **changes}
     return build_synth_argv(PLAN_build_synth_argv, DIR_build_synth_argv, **options)
 
 
 def test_the_whole_argument_list_in_order_with_absolute_paths_and_the_equals_form():
-    assert argv(language="en-GB", instruction="Calm", scene=3) == [
+    assert argv(instruction="Calm", scene=3) == [
         "synth", str(PLAN_build_synth_argv), "--out", str(DIR_build_synth_argv), "--voice=Leda", "--model=gem",
-        "--language=en-GB", "--instruction=Calm", "--scene=3", "--progress", "json",
+        "--instruction=Calm", "--scene=3", "--progress", "json",
     ]
 
 
-def test_a_null_language_or_instruction_or_scene_leaves_its_flag_out():
+def test_a_null_instruction_or_scene_leaves_its_flag_out():
     assert argv() == ["synth", str(PLAN_build_synth_argv), "--out", str(DIR_build_synth_argv), "--voice=Leda", "--model=gem", "--progress", "json"]
 
 
@@ -90,7 +90,7 @@ def test_a_value_that_starts_with_a_dash_or_holds_spaces_and_quotes_stays_one_va
 
 
 def test_a_relative_directory_is_made_absolute():
-    relative = build_synth_argv(Path("plan.json"), Path("here"), voice="V", model="m", language=None, instruction=None, scene=None)
+    relative = build_synth_argv(Path("plan.json"), Path("here"), voice="V", model="m", instruction=None, scene=None)
     assert Path(relative[1]).is_absolute() and Path(relative[3]).is_absolute()
 
 
@@ -152,12 +152,12 @@ def test_everything_else_passes_through_and_input_is_not_mutated():
     assert source == before
 
 
-def item(ordinal, voice="V", model="m", language=None, instruction=None):
-    return RecordItem(ordinal, "0" * 64, voice, model, language, instruction, None)
+def item(ordinal, voice="V", model="m", instruction=None):
+    return RecordItem(ordinal, "0" * 64, voice, model, instruction, None)
 
 
 def test_entries_that_agree_give_the_shared_settings_with_nulls_carried():
-    assert common_settings((item(1), item(2))) == {"voice": "V", "model": "m", "language": None, "instruction": None}
+    assert common_settings((item(1), item(2))) == {"voice": "V", "model": "m", "instruction": None}
 
 
 def test_any_disagreement_or_no_entry_gives_none():

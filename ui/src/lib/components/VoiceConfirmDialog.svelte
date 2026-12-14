@@ -4,10 +4,18 @@
   // All strings are in CONFIRM_WORDS (proposed wording).
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import type { Snapshot } from '$lib/api/confirm';
+  import type { Catalog } from '$lib/api/types';
   import { CONFIRM_WORDS, confirmNote, confirmSummary, voiceButton } from '$lib/voice/flow';
   import { DIALOG_ACTIONS, DIALOG_BACKDROP, DIALOG_PANEL, DIALOG_POSITIONER, DIALOG_TITLE, FOCUS_RING } from '$lib/shell/surfaces';
 
-  let { open, snapshot, local = false, onconfirm, ondismiss }: { open: boolean; snapshot: Snapshot | null; local?: boolean; onconfirm: () => void; ondismiss: () => void } = $props();
+  let {
+    open,
+    snapshot,
+    catalog = null,
+    local = false,
+    onconfirm,
+    ondismiss
+  }: { open: boolean; snapshot: Snapshot | null; catalog?: Catalog | null; local?: boolean; onconfirm: () => void; ondismiss: () => void } = $props();
   let back = $state<HTMLButtonElement>();
   const scenes = $derived(snapshot?.scenes ?? 0);
 </script>
@@ -22,7 +30,7 @@
         <Dialog.Title class={DIALOG_TITLE}>{CONFIRM_WORDS.title}</Dialog.Title>
         <Dialog.Description class="space-y-3">
           {#if snapshot}
-            <span class="block">{confirmSummary(scenes, snapshot.characters ?? 0, snapshot.model)}</span>
+            <span class="block">{confirmSummary(scenes, snapshot.characters ?? 0, snapshot.model, catalog)}</span>
           {/if}
           <span class="block">{confirmNote(local, snapshot?.model)}</span>
         </Dialog.Description>

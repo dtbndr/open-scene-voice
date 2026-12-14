@@ -21,6 +21,13 @@ from .zip_admission import ZipAdmission
 _LIVE = (STARTING, RUNNING, CANCELLING)
 
 
+class AuditionAdmission:
+    """One admitted audition; exclusive with jobs, downloads and other auditions."""
+
+    def __init__(self) -> None:
+        self.released = False
+
+
 class JobRunner:
     """The per-server owner of the single job slot, its one child at a time, and the zip admissions beside it.
 
@@ -46,6 +53,9 @@ class JobRunner:
         self._cond = threading.Condition()
         self._handle: SlotHandle | None = None
         self._admissions = 0
+        self._audition: AuditionAdmission | None = None
+        self._audition_child: RunningChild | None = None
+        self._audition_stoppers: list[threading.Thread] = []
         self._closed = False
         self._status = JobStatus()
         self._before_reserve = JobStatus()  # the last result, given back when a reservation never starts
@@ -61,9 +71,9 @@ class JobRunner:
         self._stdout = StdoutCapture(b"", 0)
 
     def reserve(self, kind: str, project: str) -> SlotHandle | None:
-        """A handle for the slot, or None while a job, a reservation, a download or the shutdown holds it."""
+        """A handle for the slot, or None while a job, a reservation, an audition, a download or the shutdown holds it."""
         with self._cond:
-            if self._closed or self._handle is not None or self._admissions:
+            if self._closed or self._handle is not None or self._admissions or self._audition is not None:
                 return None
             self._handle = SlotHandle(kind, project)
             self._before_reserve = self._status
@@ -150,12 +160,18 @@ class JobRunner:
             stopper.start()
 
     def shutdown(self) -> None:
-        """Close the slot, stop the job, and wait (within the bound) for every holder to let go."""
+        """Close the slot, stop the job or audition, and wait (within the bound) for every holder to let go."""
         deadline = time.monotonic() + self._bound
         with self._cond:
             self._closed = True
             self._cancel_locked()
-            while self._handle is not None or self._admissions:
+            if self._audition_child is not None:
+                stopper = threading.Thread(
+                    target=stop_process_group, args=(self._audition_child, self._kill_delay), daemon=True
+                )
+                self._audition_stoppers.append(stopper)
+                stopper.start()
+            while self._handle is not None or self._admissions or self._audition is not None:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     return
@@ -174,6 +190,8 @@ class JobRunner:
                 return "stopping"
             if self._handle is not None:
                 return self._handle.kind
+            if self._audition is not None:
+                return "audition"
             return "download" if self._admissions else None
 
     def note_scene_done(self) -> None:
@@ -184,7 +202,7 @@ class JobRunner:
 
     def admit_zip(self) -> ZipAdmission | None:
         with self._cond:
-            if self._closed or self._handle is not None:
+            if self._closed or self._handle is not None or self._audition is not None:
                 return None
             self._admissions += 1
             return ZipAdmission()
@@ -196,6 +214,48 @@ class JobRunner:
             admission.released = True
             self._admissions -= 1
             self._cond.notify_all()
+
+    @property
+    def kill_delay(self) -> float:
+        return self._kill_delay
+
+    def admit_audition(self) -> AuditionAdmission | None:
+        with self._cond:
+            if self._closed or self._handle is not None or self._admissions or self._audition is not None:
+                return None
+            self._audition = AuditionAdmission()
+            return self._audition
+
+    def release_audition(self, admission: AuditionAdmission) -> None:
+        with self._cond:
+            if admission is not self._audition or admission.released:
+                return
+            admission.released = True
+            self._audition_child = None
+            stoppers = list(self._audition_stoppers)
+            self._audition_stoppers.clear()
+        for stopper in stoppers:
+            stopper.join()
+        with self._cond:
+            if self._audition is admission:
+                self._audition = None
+                self._cond.notify_all()
+
+    def spawn_audition(self, argv: Sequence[str], *, stdin_pipe: bool = True) -> RunningChild | None:
+        with self._cond:
+            if self._closed or self._audition is None:
+                return None
+            prefix = self._prefix if self._prefix is not None else cli_argv_prefix()
+            self._audition_child = spawn_run([*prefix, *argv], cwd=self._cwd, env=self._env, stdin_pipe=stdin_pipe)
+            return self._audition_child
+
+    def end_audition_run(self) -> None:
+        with self._cond:
+            self._audition_child = None
+            stoppers = list(self._audition_stoppers)
+            self._audition_stoppers.clear()
+        for stopper in stoppers:
+            stopper.join()
 
     def stdout(self) -> StdoutCapture:
         """The bounded stdout of the last finished run."""

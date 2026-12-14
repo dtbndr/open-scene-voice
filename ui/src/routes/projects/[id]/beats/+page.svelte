@@ -10,6 +10,7 @@
   import { ownership } from '$lib/voice/guard';
   import { BeatsModel } from '$lib/beats/beats.svelte';
   import { CANCELLED_WORDS, INVALID_BEATS_WORDS, chooseKind, failureWording, type BeatsFailure } from '$lib/beats/flow';
+  import LoadingState from '$lib/components/LoadingState.svelte';
   import BeatsConfirmDialog from '$lib/components/BeatsConfirmDialog.svelte';
   import BeatsFailureView from '$lib/components/BeatsFailureView.svelte';
   import BeatsModelField from '$lib/components/BeatsModelField.svelte';
@@ -258,7 +259,7 @@
 {#if problem}
   <p class="problem" role="alert">{problem}</p>
 {:else if !detail}
-  <p>Loading...</p>
+  <LoadingState />
 {:else}
   {#if beats.notice}
     <p class="problem" role="alert">{beats.notice}</p>
@@ -267,7 +268,7 @@
   {#if phase === 'running'}
     <BeatsProgress {cancelling} canCancel={held.run !== null} oncancel={cancelJob} />
   {:else if phase === 'starting'}
-    <p>Starting...</p>
+    <LoadingState label="Starting..." immediate />
   {:else if failure}
     <BeatsFailureView {failure} ontryagain={tryAgain} onback={() => beats.send({ type: 'back' })} />
   {:else if phase === 'cancelled'}

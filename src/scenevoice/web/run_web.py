@@ -4,6 +4,7 @@ from pathlib import Path
 
 from .absolute_keys_file import absolute_keys_file
 from .absolute_tools_file import absolute_tools_file
+from .audition_routes import register_audition_routes
 from .bind_runner import bind_runner
 from .bind_socket import bind_socket
 from .build_allowlist import build_allowlist
@@ -103,8 +104,20 @@ def run_web(
             environ=child_environment,
             tools_cache=tools_cache,
         )
+        audition = register_audition_routes(
+            runner=runner,
+            launch_dir=launch_dir,
+            workspace=workspace_path,
+            key_file=key_file,
+        )
         handler = chain_routes(
-            chain_routes(chain_routes(chain_routes(routes, tools_routes), jobs), get_catalog(child_environment, tools_cache=tools_cache)),
+            chain_routes(
+                chain_routes(
+                    chain_routes(chain_routes(routes, tools_routes), jobs),
+                    get_catalog(child_environment, tools_cache=tools_cache),
+                ),
+                audition,
+            ),
             projects,
         )
         server = make_server(

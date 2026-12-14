@@ -113,6 +113,14 @@ def test_authorization_yields_full_value_and_bare_bearer_token(name):
     assert secret_header_values({name: "Bearer tok"}) == ["Bearer tok", "tok"]
 
 
+def test_security_key_leak_authorization_yields_full_value_and_bare_token_prefix():
+    # Security (key leak): Deepgram Authorization `Token <key>` yields both the full header and bare token for redaction.
+    assert secret_header_values({"Authorization": "Token dg-secret-123"}) == [
+        "Token dg-secret-123",
+        "dg-secret-123",
+    ]
+
+
 SECRET = "sk-distinct-123\n"
 
 

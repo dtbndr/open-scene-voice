@@ -141,7 +141,7 @@ def test_keys_routes_are_registered_with_their_methods_and_need_the_cookie(loopb
         assert parse_response(server.send("PUT", f"/api/keys/{NAME}", {"value": "a"}, cookie=False)).status == 401
         assert stub.calls() == []
         listing = parse_response(server.send("GET", "/api/keys"))
-        assert (listing.status, listing.json()["suggested_region"]) == (200, "global")
+        assert (listing.status, set(listing.json())) == (200, {"path", "keys", "ignored_environment"})
         saved = parse_response(server.send("PUT", f"/api/keys/{NAME}", {"value": "a"}))
         assert (saved.status, saved.json()["path"]) == (200, "/k/keys.env")
         assert parse_response(server.send("DELETE", f"/api/keys/{NAME}")).status == 200

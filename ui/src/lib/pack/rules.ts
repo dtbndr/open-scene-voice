@@ -1,9 +1,15 @@
 // Shared align and pack decisions (pure): what an align does (free or paid), whether the key popup is needed, whether a download is
 // offered. `can` does not carry busy; the controllers add the active-job check.
-import type { ProjectDetail } from '../api/types';
+import type { Aligner, ProjectDetail } from '../api/types';
 
 export { alignFailureView, packFailureView } from './failure';
 export type { AlignFailureView, PackFailureView, PackButton } from './failure';
+export type { Aligner };
+
+/** True for either free local aligner ('local' starter ASR or 'local-http' external ASR). */
+export function isLocalAligner(aligner: Aligner | null | undefined): boolean {
+  return aligner === 'local' || aligner === 'local-http';
+}
 
 export type UpdatePlan = 'unavailable' | 'free' | 'paid';
 
@@ -23,5 +29,3 @@ export function needsOpenRouterKey(detail: ProjectDetail): boolean {
 export function canDownload(detail: ProjectDetail, jobActive: boolean): boolean {
   return !jobActive && detail.pack?.manifest === true;
 }
-
-export type Aligner = 'local' | 'openrouter';

@@ -195,7 +195,7 @@ def test_a_start_over_http_runs_the_child_with_the_pinned_argv_and_progress_arri
         assert wait_final(server.runner).state == "done"
         synth = stub.calls()[-1]["argv"]
         assert synth == build_synth_argv(
-            Path(synth[1]), project, voice="Leda", model=MODEL, language=None, instruction=None, scene=None
+            Path(synth[1]), project, voice="alloy", model=MODEL, instruction=None, scene=None
         )
         parsed, events = server.stream()
         assert [event["type"] for _, event in events] == ["state", "scene", "scene", "scene", "end"]
@@ -231,7 +231,7 @@ def test_voice_the_rest_over_http_runs_one_stub_call_with_repeatable_scenes_and_
         synth_calls = [call["argv"] for call in stub.calls() if call["argv"][0] == "synth"]
         assert len(synth_calls) == 1
         assert synth_calls[0] == build_synth_argv(
-            Path(synth_calls[0][1]), project, voice="Leda", model=MODEL, language="en-GB", instruction=None, scene=[2, 3]
+            Path(synth_calls[0][1]), project, voice="alloy", model=MODEL, instruction=None, scene=[2, 3]
         )
 
 
@@ -245,7 +245,7 @@ def test_start_again_over_http_sets_the_old_generation_aside_runs_a_full_synth_a
         assert started.status == 202 and started.json()["job"]["mode"] == "restart"
         assert wait_final(server.runner).state == "done"
         synth = stub.calls()[-1]["argv"]
-        assert synth == build_synth_argv(Path(synth[1]), project, voice="Leda", model=MODEL, language=None, instruction=None, scene=None)
+        assert synth == build_synth_argv(Path(synth[1]), project, voice="alloy", model=MODEL, instruction=None, scene=None)
         assert set(old).isdisjoint(snapshot(project)) and not list(project.rglob(".write-restart-*"))
 
 

@@ -56,6 +56,12 @@ def _report(path, *, probe: bool, tool_name: str | None = None) -> int:
         }
         if status.speakers is not None:
             entry["speakers"] = list(status.speakers)
+        if status.models is not None:
+            entry["models"] = list(status.models)
+            entry["espeak_ready"] = bool(status.espeak_ready)
+            entry["asr_ready"] = bool(status.asr_ready)
+            entry["custom_model"] = status.custom_model
+            entry["custom_error"] = status.custom_error
         tools.append(entry)
     settings = [{"name": name, **asdict(resolve_setting(name, os.environ))} for name in SETTING_NAMES]
     print(json.dumps({"path": str(path), "tools": tools, "settings": settings}, ensure_ascii=False))

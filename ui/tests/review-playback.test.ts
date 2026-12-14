@@ -1,12 +1,14 @@
 // WS58 slice C: the shared player, Review's play-through (rule 18) and the line highlight. A fake audio element stands in for
 // the browser's; no provider call. Each test names the P1 rule it pins.
 import { describe, expect, it, vi } from 'vitest';
+import { render } from 'svelte/server';
 import type { CurrentJob, ProjectDetail, ScenesTimings } from '../src/lib/api/types';
+import ReviewScene from '../src/lib/components/ReviewScene.svelte';
 import { emptyView } from '../src/lib/jobs/reduce';
 import { Player, type AudioEventName, type AudioLike } from '../src/lib/player.svelte';
 import { litLine, nextVoiced } from '../src/lib/voice/highlight';
 import { ReviewPlayback } from '../src/lib/voice/review-playback.svelte';
-import { lineBadge } from '../src/lib/voice/review';
+import { formatClock, lineBadge } from '../src/lib/voice/review';
 import { ReviewController, type ReviewDeps } from '../src/lib/voice/review.svelte';
 
 class FakeAudio implements AudioLike {
@@ -194,7 +196,7 @@ function detailOf(state: 'stale' | 'fresh', stale: number[]): ProjectDetail {
       ],
       extra_ordinals: [],
       record: null,
-      settings: { model: 'piper' }
+      settings: { model: 'local-http' }
     },
     can: { align: false, synth_scene: true, pack: true },
     line_markers: { state, stale_scenes: stale, listen_scenes: 0, audio_seconds: null, hosted_price_usd_per_second: null },
@@ -207,7 +209,7 @@ function controller(first: ScenesTimings) {
   const project = vi.fn(async () => state.detail);
   const timings = vi.fn(async () => state.timings);
   const deps = {
-    api: { project, timings, catalog: async () => ({ providers: {}, default_language: 'en-GB' }), keys: vi.fn(), startJob: vi.fn(), cancelJob: vi.fn(), getJobByRun: vi.fn() },
+    api: { project, timings, catalog: async () => ({ providers: {} }), keys: vi.fn(), startJob: vi.fn(), cancelJob: vi.fn(), getJobByRun: vi.fn() },
     jobs: {
       active: false,
       view: { ...emptyView, current: { state: 'idle', job: null } as CurrentJob },
@@ -296,6 +298,36 @@ describe('Review highlight wiring', () => {
     made[1].emit('ended');
     expect(made).toHaveLength(2);
   });
+
+  it('P1 WS76: nextScene stays silent before any play, autoplays next voiced scene after play, and halts on unvoiced scenes', async () => {
+    const { ctl, made } = controller({ scenes: [] });
+    ctl.follow('p');
+    await vi.waitFor(() => expect(ctl.detail).not.toBeNull());
+
+    // Before any play: moving to scene 2 -> 3 stays silent even though scene 3 is voiced
+    ctl.nextScene();
+    expect(ctl.scene).toBe(2);
+    ctl.nextScene();
+    expect(ctl.scene).toBe(3);
+    expect(made).toHaveLength(0);
+
+    // Go back to scene 1 and play via toggle: nextScene onto unvoiced scene 2 halts without autoplay
+    ctl.goto(1);
+    ctl.toggle(1);
+    expect(made).toHaveLength(1);
+    expect(made[0].paused).toBe(false);
+    ctl.nextScene();
+    expect(ctl.scene).toBe(2);
+    expect(made[0].paused).toBe(true);
+    expect(made).toHaveLength(1);
+
+    // Next scene onto voiced scene 3 autoplays because user has already played in this visit
+    ctl.nextScene();
+    expect(ctl.scene).toBe(3);
+    expect(made).toHaveLength(2);
+    expect(made[1].url).toContain('/audio/003.wav');
+    expect(made[1].paused).toBe(false);
+  });
 });
 
 describe('the badge beside a line', () => {
@@ -303,5 +335,45 @@ describe('the badge beside a line', () => {
     expect(lineBadge({ start_ms: null, first_word_unheard: true })).toBe('no marker');
     expect(lineBadge({ start_ms: 300, first_word_unheard: true })).toBe('first word not heard');
     expect(lineBadge({ start_ms: 300 })).toBeNull();
+  });
+
+  it('P1 WS76: formatClock clamps non-finite/negative values to 0:00 and formats M:SS', () => {
+    expect(formatClock(-500)).toBe('0:00');
+    expect(formatClock(Number.NaN)).toBe('0:00');
+    expect(formatClock(0)).toBe('0:00');
+    expect(formatClock(5900)).toBe('0:05');
+    expect(formatClock(65000)).toBe('1:05');
+  });
+
+  it('P1 WS76: ReviewScene shows 0:00 / M:SS duration before playback when duration_ms is known', () => {
+    const html = render(ReviewScene, {
+      props: {
+        ordinal: 1,
+        entry: { ordinal: 1, voiced: true, sha256: 'a', duration_ms: 14000, recorded: true, wav_matches_record: true, text_matches: true, voiced_text: 'Hello.' },
+        settings: { model: 'local-kokoro', voice: 'af_heart' },
+        nonce: 0,
+        scenes: [{ ordinal: 1, state: 'unmarked' }],
+        hasPrevious: false,
+        hasNext: false,
+        redo: 'ready',
+        approved: false,
+        playing: false,
+        position: 3000,
+        duration: 14000,
+        loaded: false,
+        lines: null,
+        lit: null,
+        ontoggle: () => undefined,
+        onseek: () => undefined,
+        onselect: () => undefined,
+        onprevious: () => undefined,
+        onnext: () => undefined,
+        onredo: () => undefined,
+        onapprove: () => undefined
+      }
+    }).body;
+    expect(html).toContain('0:00 / 0:14');
+    expect(html).not.toContain('0:00 / —');
+    expect(html).not.toContain('0:03 / 0:14');
   });
 });

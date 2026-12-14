@@ -1,0 +1,29 @@
+{
+  "observed_date": "2026-12-11",
+  "synthetic_audio_payload": true,
+  "note": "Sanitized live observation of Deepgram Flux /v2/speak on 2026-12-11. Recorded separately from Aura-2 /v1/speak (aura2_v1_synthetic.json). Offline tests use synthetic PCM bytes from tts_synthetic_24k_mono.pcm.",
+  "request": {
+    "method": "POST",
+    "url": "https://api.deepgram.com/v2/speak?model=flux-haley-en&encoding=linear16&container=none&sample_rate=24000",
+    "content_type": "application/json",
+    "text": "Hello from SceneVoice. This is a quick Flux audio check.",
+    "char_count": 56
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "audio/l16;rate=24000",
+      "dg-char-count": "56",
+      "dg-model-name": "haley"
+    },
+    "pcm_bytes": 176640,
+    "even_bytes": true,
+    "starts_with_riff": false,
+    "wav_frames": 88320,
+    "duration_seconds": 3.68,
+    "peak": 27509,
+    "rms_dbfs": -17.26,
+    "validate_audio": null,
+    "owner_listening_verdict": "speech is clear and intelligible"
+  }
+}

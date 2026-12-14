@@ -4,7 +4,7 @@ import json
 import pytest
 from detail_helper import sha
 from job_events_helper import status_of
-from record_helper import eleven_entry, gemini_entry, write_record
+from record_helper import eleven_entry, local_http_entry, write_record
 
 from scenevoice.align.route_record import route_record
 from scenevoice.synth import PlanScene, SceneWav
@@ -37,9 +37,14 @@ def parsed(**changes):
     return parse_job_request({key: value for key, value in body.items() if value is not ...})
 
 
+def test_p1_parse_job_request_rejects_retired_language_key():
+    # P1: parse_job_request rejects retired "language" field as an unknown key.
+    assert parsed(language="en-GB") is None
+
+
 def test_a_synth_all_request_with_every_field_is_read_whole():
-    request = parsed(language="en-GB", instruction="Calm")
-    assert request == JobRequest("synth", "all", None, "V", "m", "en-GB", "Calm", CONFIRM)
+    request = parsed(instruction="Calm")
+    assert request == JobRequest("synth", "all", None, "V", "m", "Calm", CONFIRM)
 
 
 @pytest.mark.parametrize(
@@ -183,10 +188,10 @@ def eleven(n, **options):
 
 FIXTURES = {
     "record-absent": None,
-    "gemini-record": [gemini_entry(n, WAVS[n]) for n in BODIES],
+    "local-http-record": [local_http_entry(n, WAVS[n]) for n in BODIES],
     "elevenlabs-record": [eleven(n) for n in BODIES],
     "body-mismatch": [eleven(1), eleven(2, alignment={"characters": list("Other text."), "character_start_times_seconds": [0.0] * 11, "character_end_times_seconds": [0.1] * 11}), eleven(3)],
-    "gemini-scene-among-elevenlabs": [eleven(1), gemini_entry(2, WAVS[2]), eleven(3)],
+    "local-scene-among-elevenlabs": [eleven(1), local_http_entry(2, WAVS[2]), eleven(3)],
     "missing-entry": [eleven(1), eleven(3)],
     "hash-mismatch": [eleven(1), eleven(2, sha256="f" * 64), eleven(3)],
 }
@@ -207,7 +212,7 @@ def test_the_estimate_equals_the_number_of_scenes_align_routes_to_transcription_
         assert name in {"missing-entry", "hash-mismatch"} and estimate == len(BODIES)
     else:
         assert estimate == sum(route is None for route in routed.routes)
-    assert estimate == {"elevenlabs-record": 0, "body-mismatch": 1, "gemini-scene-among-elevenlabs": 1}.get(name, 3)
+    assert estimate == {"elevenlabs-record": 0, "body-mismatch": 1, "local-scene-among-elevenlabs": 1}.get(name, 3)
 
 
 def test_an_unreadable_record_counts_every_scene_as_listened(tmp_path):

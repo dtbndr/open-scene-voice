@@ -79,7 +79,7 @@ def test_p1_catalog_lists_local_http_capabilities_and_follows_tools_cache(tmp_pa
         "models": ["local-http"],
         "env_names": [],
         "voices": None,
-        "accepts_language": False,
+        "accepts_custom_model": False,
         "accepts_instruction": True,
         "installed": {"local-http": False},
         "checking": False,
@@ -171,3 +171,60 @@ def test_security_local_http_web_rejects_non_loopback_url_with_400_bad_request(t
         assert not tools_file.exists()
     finally:
         cache.shutdown()
+
+
+def test_p1_catalog_aligner_checking_follows_local_http_asr_cache_state(tmp_path):
+    # P1 (Review readiness): GET /api/catalog reflects local_http_aligner_checking from ToolsCache's local-http-asr state.
+    cache = ToolsCache(cwd=tmp_path, env={"SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env")})
+    handler = get_catalog({}, tools_cache=cache)["/api/catalog"]["GET"]
+
+    assert json.loads(handler(Request("GET", "/api/catalog")).body)["local_http_aligner_checking"] is False
+    with cache._lock:
+        cache._tools["local-http-asr"] = CachedTool("checking")
+    cat = json.loads(handler(Request("GET", "/api/catalog")).body)
+    assert cat["local_http_aligner_checking"] is True
+    assert cat["aligner_checking"] is False
+    with cache._lock:
+        cache._tools["local-http-asr"] = CachedTool("ready", path="http://127.0.0.1:8001")
+    assert json.loads(handler(Request("GET", "/api/catalog")).body)["local_http_aligner_checking"] is False
+
+
+def test_p1_asr_only_config_marks_aligner_ready_without_marking_tts_installed(tmp_path):
+    # P1 (Review readiness): setting SCENEVOICE_LOCAL_HTTP_ASR_URL without SCENEVOICE_LOCAL_HTTP_URL marks
+    # local-http-asr ready (local_http_aligner_ready=True) while keeping local-http TTS installed={"local-http": False}.
+    from scenevoice.web.get_project_detail import get_project_detail
+
+    ws = tmp_path / "ws"
+    (ws / "p").mkdir(parents=True)
+    launch = tmp_path / "launch"
+    launch.mkdir(mode=0o700)
+    tools_file = tmp_path / "cfg" / "tools.env"
+    keys_file = tmp_path / "cfg" / "keys.env"
+    env = _child_env(tools_file, keys_file)
+
+    with _loopback_models_stub() as url:
+        cache = ToolsCache(cwd=tmp_path, env=env)
+        try:
+            routes = register_tools_routes(cwd=tmp_path, environ=env, cache=cache)
+            resp = routes["/api/tools/SCENEVOICE_LOCAL_HTTP_ASR_URL"]["PUT"](
+                Request("PUT", "/api/tools/SCENEVOICE_LOCAL_HTTP_ASR_URL", json_body={"value": url})
+            )
+            assert resp.status == 200
+            assert _wait_until(lambda: cache.tool_state("local-http-asr") == "ready", timeout=10.0)
+            assert cache.tool_state("local-http") == "not_ready"
+
+            catalog_body = json.loads(
+                get_catalog(env, tools_cache=cache)["/api/catalog"]["GET"](Request("GET", "/api/catalog")).body
+            )
+            assert catalog_body["providers"]["local_http"]["installed"] == {"local-http": False}
+            assert catalog_body["local_http_aligner_checking"] is False
+
+            detail_handler = get_project_detail(
+                lambda: ws, "p", None, lambda *a, **k: None, launch, threading.Lock(), lambda: False, env, cache
+            )
+            detail_body = json.loads(detail_handler(Request("GET", "/api/projects/p")).body)
+            assert detail_body["local_http_aligner_ready"] is True
+            assert detail_body["local_http_aligner_checking"] is False
+            assert detail_body["aligner_ready"] is False
+        finally:
+            cache.shutdown()

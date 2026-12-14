@@ -34,17 +34,19 @@ def add_tools_parser(subparsers) -> None:
         "set",
         allow_abbrev=False,
         help="save one tool setting",
-        description="Saves one setting in the per-user tools file. Paths must be absolute; "
-        "SCENEVOICE_HF_TTS_MODEL accepts an absolute path, "
-        "https://huggingface.co/org/name, or org/name; SCENEVOICE_LOCAL_HTTP_URL must be a "
-        "loopback http:// URL and SCENEVOICE_LOCAL_HTTP_MODEL is a model name.",
+        description="Saves one setting in the per-user tools file. "
+        "SCENEVOICE_LOCAL_TTS_MODEL is a local folder path for --model local-custom; "
+        "SCENEVOICE_LOCAL_HTTP_URL and SCENEVOICE_LOCAL_HTTP_ASR_URL must be "
+        "loopback http:// URLs; SCENEVOICE_LOCAL_HTTP_MODEL and "
+        "SCENEVOICE_LOCAL_HTTP_ASR_MODEL are model names.",
     )
     set_parser.add_argument("name", metavar="NAME", choices=SETTING_NAMES, help="one of: " + ", ".join(SETTING_NAMES))
     set_parser.add_argument(
         "value",
         metavar="VALUE",
-        help="an absolute path, an HF TTS repository id / Hugging Face URL, "
-        "a loopback http:// URL (SCENEVOICE_LOCAL_HTTP_URL), or a model name (SCENEVOICE_LOCAL_HTTP_MODEL)",
+        help="a local folder path (SCENEVOICE_LOCAL_TTS_MODEL), a loopback http:// URL "
+        "(SCENEVOICE_LOCAL_HTTP_URL, SCENEVOICE_LOCAL_HTTP_ASR_URL), "
+        "or a model name (SCENEVOICE_LOCAL_HTTP_MODEL, SCENEVOICE_LOCAL_HTTP_ASR_MODEL)",
     )
     remove_parser = commands.add_parser(
         "remove",

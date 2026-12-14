@@ -28,13 +28,13 @@ function makeDetail() {
       ],
       extra_ordinals: [] as number[],
       record: null,
-      settings: { voice: 'Leda', model: 'recorded-model', language: 'en-GB', instruction: 'calm' }
+      settings: { voice: 'Leda', model: 'recorded-model', instruction: 'calm' }
     },
     line_markers: { state: 'stale' as const, stale_scenes: [], listen_scenes: 2 }
   };
 }
 
-const INPUTS = { voice: 'Leda', language: 'en-GB', instruction: 'warm' };
+const INPUTS = { voice: 'Leda', instruction: 'warm' };
 
 describe('confirm body', () => {
   it('P0 row 1: the body copies scenes, characters, model and revision exactly from the snapshot', () => {
@@ -58,13 +58,13 @@ describe('confirm body', () => {
     noRevision.script.revision = null as unknown as string;
     expect(() => snapshotFor('beats', null, noRevision, undefined, 'm')).toThrow();
     expect(() => snapshotFor('beats', null, makeDetail())).toThrow(); // no model
-    expect(() => snapshotFor('synth', 'all', makeDetail(), undefined, 'm', { language: 'en-GB' })).toThrow(); // no voice
+    expect(() => snapshotFor('synth', 'all', makeDetail(), undefined, 'm', { instruction: 'warm' })).toThrow(); // no voice
     expect(() => snapshotFor('synth-scene', null, makeDetail(), 9)).toThrow(); // scene not in the script
     expect(() => snapshotFor('align', null, { script: { revision: REVISION, scenes: [], total_characters: 0 } })).toThrow();
   });
 
   describe('P0 row 4: request shape per kind', () => {
-    it('synth all and restart: mode, voice, model, language, instruction and the full confirm', () => {
+    it('synth all and restart: mode, voice, model, instruction and the full confirm', () => {
       for (const mode of ['all', 'restart'] as const) {
         const body = startBody(snapshotFor('synth', mode, makeDetail(), undefined, 'model-x', INPUTS));
         expect(body).toEqual({
@@ -72,7 +72,6 @@ describe('confirm body', () => {
           mode,
           voice: 'Leda',
           model: 'model-x',
-          language: 'en-GB',
           instruction: 'warm',
           confirm: { scenes: 3, characters: 60, model: 'model-x', revision: REVISION }
         });
@@ -216,5 +215,17 @@ describe('confirm body', () => {
     }
     expect(voiceTransition({ phase: 'popup' }, { type: 'popupDone' }).phase).toBe('confirming');
     expect(voiceTransition(failed, { type: 'tryAgain' }).phase).toBe('confirming');
+  });
+
+  it('P0 language retired: snapshotFor and startBody emit no language field while preserving instruction', () => {
+    const snapshot = snapshotFor('synth', 'all', makeDetail(), undefined, 'eleven_v4', {
+      voice: 'Leda',
+      language: 'en-GB',
+      instruction: 'warm'
+    } as never);
+    const body = startBody(snapshot);
+    expect('language' in snapshot).toBe(false);
+    expect('language' in body).toBe(false);
+    expect(body.instruction).toBe('warm');
   });
 });

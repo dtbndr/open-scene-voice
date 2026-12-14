@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LoadingState from '$lib/components/LoadingState.svelte';
   import PageHeader from '$lib/components/PageHeader.svelte';
   // Screens 5 and 6: the choice view, the confirmation, progress, Cancel, the job-end rule and the failure and foreign-job
   // views. The logic lives in `VoiceController`; this page follows its address and renders.
@@ -45,10 +46,14 @@
   });
   onMount(() => ctl.mount());
 </script>
+<svelte:head>
+  <title>{id ? `${id} · ` : ''}Voice — SceneVoice</title>
+</svelte:head>
+
 {#if ctl.problem}
   <p class="text-error-950-50" role="alert">{ctl.problem}</p>
 {:else if !ctl.detail || !ctl.catalog}
-  <p>Loading...</p>
+  <LoadingState />
 {:else}
   {#if voice.notice}
     <p class="text-error-950-50" role="alert">{voice.notice}</p>
@@ -59,6 +64,7 @@
     <PageHeader title={VOICE_WORDS.title} />
     <VoiceDoneCard
       settings={ctl.detail.audio?.settings ?? null}
+      catalog={ctl.catalog}
       voiced={voicedCount}
       reviewHref={reviewOffered ? reviewHref : null}
       onrestart={ctl.detail.can?.synth?.restart
@@ -69,7 +75,7 @@
         : undefined}
     />
   {:else if ctl.phase === 'starting'}
-    <p>{PROGRESS_WORDS.starting}</p>
+    <LoadingState label={PROGRESS_WORDS.starting} immediate />
   {:else if ctl.phase === 'running'}
     <VoiceProgress
       projectId={id}
@@ -83,7 +89,7 @@
     />
   {:else if ctl.phase === 'showing'}
     <PageHeader title={VOICE_WORDS.title} />
-    <VoiceDoneCard settings={ctl.detail.audio?.settings ?? null} voiced={voicedCount} reviewHref={reviewOffered ? reviewHref : null} />
+    <VoiceDoneCard settings={ctl.detail.audio?.settings ?? null} catalog={ctl.catalog} voiced={voicedCount} reviewHref={reviewOffered ? reviewHref : null} />
   {:else if ctl.phase === 'cancelled'}
     <PageHeader title={VOICE_WORDS.title} />
     <VoiceCancelledView
@@ -105,13 +111,15 @@
       modes={ctl.modes}
       cost={ctl.cost}
       canPress={ctl.canPress}
+      preparing={ctl.preparing}
       busy={jobs.active}
       unavailable={ctl.kind === null}
       onpress={() => ctl.press()}
+      audition={ctl.audition}
     />
   {/if}
   {#if ctl.phase === 'popup'}
     <MissingKeyPopup missing={ctl.popupMissing} onsaved={() => ctl.afterPopup()} oncancel={() => voice.send({ type: 'popupCancel' })} />
   {/if}
-  <VoiceConfirmDialog open={ctl.phase === 'confirming'} snapshot={ctl.snapshot} local={ctl.local} onconfirm={() => ctl.confirm()} ondismiss={() => ctl.dismissConfirmation()} />
+  <VoiceConfirmDialog open={ctl.phase === 'confirming'} snapshot={ctl.snapshot} catalog={ctl.catalog} local={ctl.local} onconfirm={() => ctl.confirm()} ondismiss={() => ctl.dismissConfirmation()} />
 {/if}

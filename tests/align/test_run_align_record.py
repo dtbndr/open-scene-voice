@@ -21,7 +21,7 @@ from align_run_helper import (
     worked_record,
 )
 from paths_helper import FIXTURES
-from record_helper import eleven_entry, gemini_entry, write_record
+from record_helper import eleven_entry, write_record
 
 from scenevoice.align.run_align import run_align
 from scenevoice.cli.main import main
@@ -130,7 +130,7 @@ def test_f_variant_without_the_key_fails_before_any_call(tmp_path):
     assert not (out / "line_timings.json").exists()
 
 
-def test_gemini_pack_with_an_empty_record_transcribes_every_scene_without_a_note(tmp_path):
+def test_empty_record_transcribes_every_scene_without_a_note(tmp_path):
     texts = ["Hello there.", "Hello there.", "Hello there."]
     plan_path, out, _ = pack_dir(tmp_path, texts)
     write_record(out)
@@ -139,15 +139,6 @@ def test_gemini_pack_with_an_empty_record_transcribes_every_scene_without_a_note
     assert code == 0
     assert len(fake.received) == 3 and keys == [KEY]
     assert err == PREFIX + "OK 3 scenes, 3 lines, 0 unmatched, 0 from synth record, 3 transcribed\n"
-
-
-def test_gemini_entries_transcribe_every_scene_without_a_routing_note(tmp_path):
-    plan_path, out, wavs = pack_dir(tmp_path, ["Hello there.", "Hello there."])
-    write_record(out, gemini_entry(1, wavs[0]), gemini_entry(2, wavs[1]))
-    fake = Fake([body(HELLO)] * 2)
-    code, err, _ = go(plan_path, out, fake, tmp_path)
-    assert code == 0 and len(fake.received) == 2
-    assert err == PREFIX + "OK 2 scenes, 2 lines, 0 unmatched, 0 from synth record, 2 transcribed\n"
 
 
 def test_record_path_zero_token_sentence_is_unmatched_with_a_line_note(tmp_path):
@@ -162,3 +153,70 @@ def test_record_path_zero_token_sentence_is_unmatched_with_a_line_note(tmp_path)
     )
     data = json.loads((out / "line_timings.json").read_text())
     assert data["scenes"][0]["lines"][1] == {"text": "...", "start_ms": None}
+
+
+def test_p0_run_align_reuses_openrouter_word_alignment_with_zero_transcriber_calls(tmp_path):
+    # P0: fresh OpenRouter WordAlignment produces line_timings.json with 0 transcriber calls and never reads keys/.env.
+    texts = ["Hello from SceneVoice live probe."]
+    plan_path, out, wavs = pack_dir(tmp_path, texts)
+    write_record(
+        out,
+        {
+            "ordinal": 1,
+            "sha256": hashlib.sha256(wavs[0]).hexdigest(),
+            "voice": "fish-voice-1",
+            "model": "fish-audio/s3-pro:free",
+            "instruction": None,
+            "alignment": {
+                "text": texts[0],
+                "words": [
+                    {"text": "Hello", "start": 0.0, "end": 0.4},
+                    {"text": "from", "start": 0.4, "end": 0.64},
+                    {"text": "SceneVoice", "start": 0.64, "end": 1.44},
+                    {"text": "live", "start": 1.44, "end": 1.84},
+                    {"text": "probe", "start": 1.84, "end": 2.24},
+                ],
+            },
+        },
+    )
+    dotenv = tmp_path / "dotenv-dir"
+    dotenv.mkdir()
+    err = io.StringIO()
+    code = run_align(plan_path, NoTerminal(), {}, dotenv, out, fail_if_called, err)
+    assert code == 0, err.getvalue()
+    assert err.getvalue() == (
+        PREFIX + "OK 1 scenes, 1 lines, 0 unmatched, 1 from synth record, 0 transcribed\n"
+    )
+    data = json.loads((out / "line_timings.json").read_text(encoding="utf-8"))
+    assert data["scenes"][0]["lines"] == [{"text": texts[0], "start_ms": 0}]
+
+
+def test_security_paid_call_without_confirm_stale_openrouter_word_alignment_stops_before_key_read(tmp_path):
+    # P0 / Security (paid call without confirm): stale OpenRouter WordAlignment stops bare align before key read or paid call.
+    plan_path, out, wavs = pack_dir(tmp_path, ["Updated script body."])
+    write_record(
+        out,
+        {
+            "ordinal": 1,
+            "sha256": hashlib.sha256(wavs[0]).hexdigest(),
+            "voice": "fish-voice-1",
+            "model": "fish-audio/s3-pro:free",
+            "instruction": None,
+            "alignment": {
+                "text": "Original script body.",
+                "words": [
+                    {"text": "Original", "start": 0.0, "end": 0.4},
+                    {"text": "script", "start": 0.4, "end": 0.8},
+                    {"text": "body", "start": 0.8, "end": 1.2},
+                ],
+            },
+        },
+    )
+    dotenv = tmp_path / "dotenv-dir"
+    dotenv.mkdir()
+    err = io.StringIO()
+    code = run_align(plan_path, NoTerminal(), {}, dotenv, out, fail_if_called, err)
+    assert code == 1
+    assert "FAIL" in err.getvalue()
+    assert "scene 1" in err.getvalue()
+    assert not (out / "line_timings.json").exists()

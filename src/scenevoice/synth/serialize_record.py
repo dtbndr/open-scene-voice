@@ -1,7 +1,30 @@
 import json
 from collections.abc import Sequence
 
+from scenevoice.synth.alignment import WordAlignment
 from scenevoice.synth.record_entry import RecordEntry
+
+
+def _alignment_dict(entry: RecordEntry) -> dict[str, object] | None:
+    if entry.alignment is None:
+        return None
+    if isinstance(entry.alignment, WordAlignment):
+        return {
+            "text": entry.alignment.text,
+            "words": [
+                {"text": word.text, "start": word.start, "end": word.end}
+                for word in entry.alignment.words
+            ],
+        }
+    return {
+        "characters": list(entry.alignment.characters),
+        "character_start_times_seconds": list(
+            entry.alignment.character_start_times_seconds
+        ),
+        "character_end_times_seconds": list(
+            entry.alignment.character_end_times_seconds
+        ),
+    }
 
 
 def _scene_dict(entry: RecordEntry) -> dict[str, object]:
@@ -10,22 +33,11 @@ def _scene_dict(entry: RecordEntry) -> dict[str, object]:
         "sha256": entry.sha256,
         "voice": entry.voice,
         "model": entry.model,
-        "language": entry.language,
         "instruction": entry.instruction,
-        "alignment": None
-        if entry.alignment is None
-        else {
-            "characters": list(entry.alignment.characters),
-            "character_start_times_seconds": list(
-                entry.alignment.character_start_times_seconds
-            ),
-            "character_end_times_seconds": list(
-                entry.alignment.character_end_times_seconds
-            ),
-        },
+        "alignment": _alignment_dict(entry),
     }
-    if entry.model_ref is not None:
-        item["model_ref"] = entry.model_ref
+    if entry.custom_model is not None:
+        item["custom_model"] = entry.custom_model
     return item
 
 

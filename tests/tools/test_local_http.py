@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import email.parser
+import email.policy
 import http.server
 import io
 import json
@@ -19,14 +21,18 @@ from scipy.io import wavfile
 
 import scenevoice.tools.local_http as local_http_mod
 from scenevoice.tools.local_http import (
+    LOCAL_HTTP_DEFAULT_ASR_MODEL,
     LOCAL_HTTP_DEFAULT_MODEL,
     LocalHttp,
+    LocalHttpAsr,
     LocalHttpError,
     find_local_http,
+    find_local_http_asr,
     local_http_url_problem,
     normalize_local_http_url,
     probe_local_http,
     synthesize_local_http,
+    transcribe_local_http,
 )
 
 
@@ -590,3 +596,249 @@ def test_p0_http_error_classification_and_excerpt_truncation(status: int, expect
         prefix = f"HTTP {status}: "
         assert res.message.startswith(prefix)
         assert len(res.message) - len(prefix) <= 300
+
+
+# --- 14. find_local_http_asr (P0: zero network I/O, precedence, defaults) ---
+
+
+def test_p0_find_local_http_asr_explicit_url_overrides_shared_url(no_sockets: None, tmp_path) -> None:
+    # P0: explicit SCENEVOICE_LOCAL_HTTP_ASR_URL wins over SCENEVOICE_LOCAL_HTTP_URL;
+    # ASR model defaults to "whisper-1" independently of SCENEVOICE_LOCAL_HTTP_MODEL.
+    base_env = {"SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env")}
+    found = find_local_http_asr(
+        {
+            **base_env,
+            "SCENEVOICE_LOCAL_HTTP_URL": "http://127.0.0.1:8000",
+            "SCENEVOICE_LOCAL_HTTP_MODEL": "kokoro",
+            "SCENEVOICE_LOCAL_HTTP_ASR_URL": "http://127.0.0.1:8001/v1/",
+        }
+    )
+    assert found == LocalHttpAsr(
+        base_url="http://127.0.0.1:8001",
+        model=LOCAL_HTTP_DEFAULT_ASR_MODEL,
+        model_explicit=False,
+    )
+
+    explicit_model = find_local_http_asr(
+        {
+            **base_env,
+            "SCENEVOICE_LOCAL_HTTP_ASR_URL": "http://127.0.0.1:8001",
+            "SCENEVOICE_LOCAL_HTTP_ASR_MODEL": "Systran/faster-whisper-small",
+        }
+    )
+    assert explicit_model == LocalHttpAsr(
+        base_url="http://127.0.0.1:8001",
+        model="Systran/faster-whisper-small",
+        model_explicit=True,
+    )
+
+
+def test_p0_find_local_http_asr_invalid_asr_url_never_falls_back(no_sockets: None, tmp_path) -> None:
+    # P0 / security (loopback perimeter): invalid SCENEVOICE_LOCAL_HTTP_ASR_URL returns its problem
+    # and NEVER silently falls back to a valid SCENEVOICE_LOCAL_HTTP_URL.
+    base_env = {"SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env")}
+    problem = find_local_http_asr(
+        {
+            **base_env,
+            "SCENEVOICE_LOCAL_HTTP_URL": "http://127.0.0.1:8000",
+            "SCENEVOICE_LOCAL_HTTP_ASR_URL": "https://example.com",
+        }
+    )
+    assert isinstance(problem, str)
+    assert "SCENEVOICE_LOCAL_HTTP_ASR_URL" in problem
+    assert "__stub_unimplemented__" not in problem
+
+
+def test_p0_find_local_http_asr_fallback_and_unconfigured_hint(no_sockets: None, tmp_path) -> None:
+    # P0: unset ASR URL falls back to SCENEVOICE_LOCAL_HTTP_URL; both unset gives actionable tools set hint.
+    base_env = {"SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env")}
+    fallback = find_local_http_asr({**base_env, "SCENEVOICE_LOCAL_HTTP_URL": "http://127.0.0.1:8000/v1"})
+    assert fallback == LocalHttpAsr(
+        base_url="http://127.0.0.1:8000",
+        model=LOCAL_HTTP_DEFAULT_ASR_MODEL,
+        model_explicit=False,
+    )
+
+    missing = find_local_http_asr(base_env)
+    assert isinstance(missing, str)
+    assert "scenevoice tools set" in missing
+
+
+# --- 15. transcribe_local_http (P0 / security: multipart, keyless, bounds, deadline) ---
+
+
+def _parse_multipart(content_type: str, body: bytes) -> dict[str, tuple[dict[str, str], bytes]]:
+    raw = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("ascii") + body
+    msg = email.parser.BytesParser(policy=email.policy.default).parsebytes(raw)
+    assert msg.is_multipart()
+    parts: dict[str, tuple[dict[str, str], bytes]] = {}
+    for part in msg.iter_parts():
+        disp = part.get_content_disposition()
+        assert disp == "form-data"
+        name = part.get_param("name", header="content-disposition")
+        assert isinstance(name, str)
+        meta = {
+            "filename": str(part.get_filename() or ""),
+            "content_type": part.get_content_type(),
+        }
+        payload = part.get_payload(decode=True)
+        assert isinstance(payload, bytes)
+        parts[name] = (meta, payload)
+    return parts
+
+
+def test_p0_transcribe_local_http_multipart_payload_keyless_and_raw_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    # P0 / security (key leak): POST /v1/audio/transcriptions sends OpenAI-compatible multipart form,
+    # omits language, never sends Authorization, and returns raw 200 bytes without parsing JSON.
+    seen: list[tuple[str, str, dict[str, str], bytes]] = []
+    wav = _pcm16_wav(sample_rate=16000, frames=160)
+    raw_reply = b"not-json-raw-bytes-returned-verbatim"
+
+    def handler(method, path, headers, body):
+        seen.append((method, path, {k.lower(): v for k, v in headers.items()}, body))
+        return 200, {"Content-Type": "application/json"}, raw_reply
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-secret-never-send")
+    with _http_stub(handler) as port:
+        res = transcribe_local_http(f"http://127.0.0.1:{port}/v1", "whisper-1", wav)
+
+    assert res == raw_reply
+    assert len(seen) == 1
+    method, path, headers, body = seen[0]
+    assert (method, path) == ("POST", "/v1/audio/transcriptions")
+    assert "authorization" not in headers
+    parts = _parse_multipart(headers["content-type"], body)
+    assert set(parts) == {"file", "model", "response_format", "timestamp_granularities[]"}
+    assert "language" not in parts
+    assert parts["file"] == ({"filename": "scene.wav", "content_type": "audio/wav"}, wav)
+    assert parts["model"][1] == b"whisper-1"
+    assert parts["response_format"][1] == b"verbose_json"
+    assert parts["timestamp_granularities[]"][1] == b"word"
+
+
+def test_p0_transcribe_local_http_boundary_avoids_payload_collision() -> None:
+    # P0: multipart boundary is chosen so arbitrary binary WAV bytes never collide with the delimiter.
+    seen: list[tuple[str, bytes]] = []
+    wav = b"RIFF" + b"\r\n--scenevoice-boundary--\r\n" * 4 + bytes(range(256))
+
+    def handler(method, path, headers, body):
+        ct = {k.lower(): v for k, v in headers.items()}["content-type"]
+        seen.append((ct, body))
+        return 200, {"Content-Type": "application/json"}, b'{"words": []}'
+
+    with _http_stub(handler) as port:
+        res = transcribe_local_http(f"http://127.0.0.1:{port}", "whisper-1", wav)
+
+    assert res == b'{"words": []}'
+    parts = _parse_multipart(seen[0][0], seen[0][1])
+    assert parts["file"][1] == wav
+
+
+def test_p0_transcribe_local_http_rejects_empty_wav_without_socket(no_sockets: None) -> None:
+    # P0: empty WAV fails with invalid_input before opening any socket.
+    res = transcribe_local_http("http://127.0.0.1:8000", "whisper-1", b"")
+    assert isinstance(res, LocalHttpError)
+    assert res.kind == "invalid_input" and res.status is None
+
+
+def test_security_transcribe_local_http_upload_cap_rejects_oversized_wav_before_socket(
+    no_sockets: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # P0 / security (bounded memory): WAV larger than LOCAL_HTTP_ASR_MAX_UPLOAD_BYTES fails before multipart/socket.
+    monkeypatch.setattr(local_http_mod, "LOCAL_HTTP_ASR_MAX_UPLOAD_BYTES", 64)
+    res = transcribe_local_http("http://127.0.0.1:8000", "whisper-1", b"x" * 65)
+    assert isinstance(res, LocalHttpError)
+    assert res.kind == "other" and res.status is None
+    assert "exceeded" in res.message.lower()
+
+
+def test_security_transcribe_local_http_response_cap_enforced(monkeypatch: pytest.MonkeyPatch) -> None:
+    # P0 / security (bounded memory): ASR responses larger than LOCAL_HTTP_ASR_MAX_RESPONSE_BYTES are rejected.
+    payload = b'{"words": [{"word": "hello", "start": 0.0}]}'
+
+    def handler(method, path, headers, body):
+        return 200, {"Content-Type": "application/json"}, payload
+
+    with _http_stub(handler) as port:
+        monkeypatch.setattr(local_http_mod, "LOCAL_HTTP_ASR_MAX_RESPONSE_BYTES", len(payload) - 1)
+        res = transcribe_local_http(f"http://127.0.0.1:{port}", "whisper-1", _pcm16_wav(frames=80))
+        assert isinstance(res, LocalHttpError)
+        assert res.status == 200 and res.kind == "other"
+        assert "exceeded" in res.message.lower()
+
+
+@pytest.mark.parametrize(
+    ("status", "headers", "expected_kind"),
+    [
+        (503, {}, "provider_down"),
+        (400, {}, "other"),
+        (302, {"Location": "http://example.com/evil"}, "other"),
+    ],
+)
+def test_p0_transcribe_local_http_error_classification(
+    status: int, headers: dict[str, str], expected_kind: str
+) -> None:
+    # P0 / security (loopback perimeter): 5xx -> provider_down, 4xx and 3xx redirect -> other.
+    def handler(method, path, req_headers, body):
+        return status, headers, b"err"
+
+    with _http_stub(handler) as port:
+        res = transcribe_local_http(f"http://127.0.0.1:{port}", "whisper-1", _pcm16_wav(frames=80))
+        assert isinstance(res, LocalHttpError)
+        assert res.status == status and res.kind == expected_kind
+
+
+def test_p0_stalled_getaddrinfo_honors_total_timeout_without_socket(monkeypatch: pytest.MonkeyPatch) -> None:
+    # P0: a stalled socket.getaddrinfo for localhost times out within the caller's deadline without opening a socket.
+    release = threading.Event()
+    connect_calls: list[Any] = []
+    real_connect = socket.socket.connect
+
+    def spy_connect(self, address):
+        connect_calls.append(address)
+        return real_connect(self, address)
+
+    def stalled_getaddrinfo(host, port, *args, **kwargs):
+        release.wait(5.0)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", port))]
+
+    monkeypatch.setattr(socket.socket, "connect", spy_connect)
+    monkeypatch.setattr(socket, "getaddrinfo", stalled_getaddrinfo)
+    try:
+        start = time.monotonic()
+        res = transcribe_local_http("http://localhost:8000", "whisper-1", _pcm16_wav(frames=80), timeout=0.2)
+        elapsed = time.monotonic() - start
+    finally:
+        release.set()
+
+    assert isinstance(res, LocalHttpError)
+    assert res.kind == "provider_down" and res.status is None
+    assert "timed out" in res.message.lower()
+    assert elapsed < 1.5
+    assert connect_calls == []
+
+
+def test_p0_getaddrinfo_latency_counts_against_remaining_socket_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    # P0: resolver delay consumes from the same total monotonic deadline as subsequent socket I/O.
+    def slow_drip(conn: socket.socket, stop: threading.Event) -> None:
+        conn.recv(4096)
+        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n")
+        for _ in range(100):
+            if stop.is_set():
+                break
+            conn.sendall(b"a" * 16)
+            time.sleep(0.03)
+
+    with _raw_tcp_stub(slow_drip) as port:
+        def slow_resolve(host, p, *args, **kwargs):
+            time.sleep(0.15)
+            return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", port))]
+
+        monkeypatch.setattr(socket, "getaddrinfo", slow_resolve)
+        start = time.monotonic()
+        res = transcribe_local_http(f"http://localhost:{port}", "whisper-1", _pcm16_wav(frames=80), timeout=0.30)
+        elapsed = time.monotonic() - start
+
+    assert isinstance(res, LocalHttpError)
+    assert res.kind == "provider_down" and res.status is None
+    assert elapsed < 1.5

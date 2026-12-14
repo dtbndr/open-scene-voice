@@ -22,8 +22,8 @@ def _synth_argv(script):
     plan = Path(script).with_name("plan.json")
     plan.write_text(json.dumps({"scenes": [{"ordinal": 1, "title": "A", "body": "hello"}]}))
     return [
-        "synth", str(plan), "--out", "out", "--voice", "Callirrhoe",
-        "--model", "gemini-3.8-flash-tts",
+        "synth", str(plan), "--out", "out", "--voice", "voice-id",
+        "--model", "eleven_flash_v2_5",
     ]
 
 
@@ -49,9 +49,17 @@ def _beats_argv(script):
     return ["beats", script, "--model", "synthetic/model", "--out", str(Path(script).with_name("beats.json"))]
 
 
+def _speak_argv(script):
+    return [
+        "speak", "hello", "--out", str(Path(script).with_name("speak.wav")),
+        "--voice", "voice-id", "--model", "eleven_flash_v2_5",
+    ]
+
+
 # command name -> argv builder given a script path (rows are added per command)
 COMMANDS = {
     "plan": lambda script: ["plan", script], "synth": _synth_argv,
+    "speak": _speak_argv,
     "pack": _pack_argv,
     "align": _align_argv,
     "beats": _beats_argv,
@@ -61,12 +69,7 @@ COMMANDS = {
 @pytest.fixture(autouse=True)
 def fake_synth_provider(clean_env, monkeypatch):
     """No provider call: main() builds its provider through a fake; a key and project are set."""
-    for name, value in (
-        ("GOOGLE_CLOUD_PROJECT", "proj"),
-        ("GOOGLE_CLOUD_LOCATION", "loc"),
-        ("VERTEX_AUTHORIZATION_KEY", "k"),
-    ):
-        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "k")
     def factory(env, model):
         return lambda request: ProviderAudio("audio/wav", make_wav())
 

@@ -8,11 +8,11 @@ from paths_helper import REPO_ROOT
 
 from scenevoice.keys import missing_key_message
 from scenevoice.keys.check_key_value import check_key_value
-from scenevoice.keys.key_names import KEY_NAMES, NON_SECRET_NAMES
+from scenevoice.keys.key_names import KEY_NAMES
 from scenevoice.keys.loose_permission_problem import loose_permission_problem
 from scenevoice.keys.quote_key_value import quote_key_value
 
-NAME = "GOOGLE_CLOUD_PROJECT"
+NAME = "ELEVENLABS_API_KEY"
 
 
 def test_normal_key_is_accepted():
@@ -24,19 +24,19 @@ def test_value_with_inner_spaces_and_symbols_is_accepted():
 
 
 def test_empty_is_refused():
-    assert check_key_value(NAME, "") == "GOOGLE_CLOUD_PROJECT: the value is empty"
+    assert check_key_value(NAME, "") == "ELEVENLABS_API_KEY: the value is empty"
 
 
 @pytest.mark.parametrize("blank", [" ", "   ", "\t", " \t ", " ", " "])
 def test_blank_is_refused(blank):
-    assert check_key_value(NAME, blank) == "GOOGLE_CLOUD_PROJECT: the value is blank"
+    assert check_key_value(NAME, blank) == "ELEVENLABS_API_KEY: the value is blank"
 
 
 @pytest.mark.parametrize("bad", ["\n", "\r\n"])
 def test_line_break_is_refused_even_alone(bad):
     assert (
         check_key_value(NAME, bad)
-        == "GOOGLE_CLOUD_PROJECT: the value must not contain a line break"
+        == "ELEVENLABS_API_KEY: the value must not contain a line break"
     )
 
 
@@ -99,17 +99,17 @@ def test_quote_exact_tokens():
     assert quote_key_value("a\\b") == "'a\\\\b'"
 
 
+def test_p0_key_names_excludes_retired_google_cloud_keys():
+    # P0: Google Cloud / Vertex keys are retired; ElevenLabs, OpenRouter, and Deepgram are registered.
+    assert KEY_NAMES == ("ELEVENLABS_API_KEY", "OPENROUTER_API_KEY", "DEEPGRAM_API_KEY")
+
+
 def test_every_key_name_is_documented_in_env_example():
     # P1: a key name the commands accept is listed in .env.example (it may also list example-only names).
     lines = (REPO_ROOT / ".env.example").read_text().splitlines()
     parsed = {ln.split("=", 1)[0] for ln in lines if ln and not ln.startswith("#")}
     assert set(KEY_NAMES) <= parsed
-    assert len(KEY_NAMES) == 5
-
-
-def test_non_secret_names_are_project_and_location_only():
-    assert NON_SECRET_NAMES == ("GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION")
-    assert all(name in KEY_NAMES for name in NON_SECRET_NAMES)
+    assert len(KEY_NAMES) == 3
 
 
 def test_one_name_with_key_file():

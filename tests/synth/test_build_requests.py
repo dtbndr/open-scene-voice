@@ -3,7 +3,6 @@ import json
 import pytest
 
 from scenevoice.synth import ProviderRequest, build_elevenlabs_request
-from scenevoice.synth.build_vertex_request import build_vertex_request
 
 VOICE = "EXAVITQu4vr4xnSDxMaL"
 
@@ -12,7 +11,7 @@ BASE = f"https://api.elevenlabs.io/v1/text-to-speech/{VOICE}/with-timestamps?out
 
 
 def _req(body="Hello.", previous=None, nxt=None, voice=VOICE):
-    return ProviderRequest(body, previous, nxt, voice, None, None)
+    return ProviderRequest(body, previous, nxt, voice, None)
 
 
 def _body(raw):
@@ -67,112 +66,7 @@ def test_long_neighbours_are_not_truncated():
     assert body["next_text"] == long
 
 
-def test_language_and_instruction_are_never_sent():
-    request = ProviderRequest("Hi", "P", "N", VOICE, "en-US", "calm")
+def test_instruction_is_never_sent():
+    request = ProviderRequest("Hi", "P", "N", VOICE, "calm")
     body = _body(build_elevenlabs_request("k", "eleven_v4", request)[2])
     assert set(body) == {"text", "model_id", "previous_text", "next_text", "seed"}
-
-
-MODELS = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"]
-
-
-def build(
-    project="proj-1",
-    location="global",
-    key="k",
-    body="Hello",
-    voice="Kore",
-    language="en-US",
-    style=None,
-    model="gemini-3.8-flash-tts",
-):
-    return build_vertex_request(project, location, key, body, voice, language, style, model)
-
-
-def payload(**kwargs):
-    _, _, raw = build(**kwargs)
-    return json.loads(raw.decode("utf-8"))
-
-
-def keys_anywhere(node):
-    if isinstance(node, dict):
-        for key, value in node.items():
-            yield key
-            yield from keys_anywhere(value)
-    elif isinstance(node, list):
-        for item in node:
-            yield from keys_anywhere(item)
-
-
-def test_url_matches_template():
-    url, _, _ = build()
-    assert url == (
-        "https://aiplatform.googleapis.com/v1/projects/proj-1/locations/global"
-        "/publishers/google/models/gemini-3.8-flash-tts:generateContent"
-    )
-
-
-def test_project_and_location_are_quoted():
-    url, _, _ = build(project="a/b?c#d e", location="x/y?z#w v")
-    assert url == (
-        "https://aiplatform.googleapis.com/v1/projects/a%2Fb%3Fc%23d%20e"
-        "/locations/x%2Fy%3Fz%23w%20v/publishers/google/models/"
-        "gemini-3.8-flash-tts:generateContent"
-    )
-
-
-def test_headers_carry_key_and_content_type():
-    _, headers, _ = build(key="secret-key")
-    assert headers == {"X-goog-api-key": "secret-key", "Content-Type": "application/json"}
-
-
-def test_body_has_exact_structure_without_style():
-    assert payload(body="Say it", voice="Puck", language="de-DE") == {
-        "contents": [{"role": "user", "parts": [{"text": "Say it"}]}],
-        "generationConfig": {
-            "responseModalities": ["AUDIO"],
-            "speechConfig": {
-                "languageCode": "de-DE",
-                "voiceConfig": {"voice": "Puck"},
-            },
-        },
-    }
-
-
-def test_body_has_exact_structure_with_style():
-    assert payload(body="Say it", voice="Puck", language="de-DE", style="Slowly.") == {
-        "contents": [
-            {"role": "user", "parts": [{"text": "Say it", "speechMetadata": {"style": "Slowly."}}]}
-        ],
-        "generationConfig": {
-            "responseModalities": ["AUDIO"],
-            "speechConfig": {
-                "languageCode": "de-DE",
-                "voiceConfig": {"voice": "Puck"},
-            },
-        },
-    }
-
-
-def test_no_prebuilt_voice_config_or_system_instruction_is_sent():
-    for style in (None, "Slowly."):
-        names = set(keys_anywhere(payload(style=style)))
-        assert "prebuiltVoiceConfig" not in names
-        assert "systemInstruction" not in names  # NOT sent: rejected by the 3.8 model
-
-
-def test_non_ascii_text_round_trips_unescaped():
-    text = "Grüße 日本語 \U0001f600"
-    _, _, raw = build(body=text)
-    assert isinstance(raw, bytes)
-    assert text.encode("utf-8") in raw
-    assert json.loads(raw)["contents"][0]["parts"][0]["text"] == text
-
-
-@pytest.mark.parametrize("model", MODELS)
-def test_url_carries_the_model_in_the_path(model):
-    url, _, _ = build(model=model)
-    assert url == (
-        "https://aiplatform.googleapis.com/v1/projects/proj-1/locations/global"
-        f"/publishers/google/models/{model}:generateContent"
-    )

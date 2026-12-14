@@ -10,10 +10,7 @@ from common_helper import Stdin
 
 from scenevoice.cli.main import main
 from scenevoice.synth import (
-    VERTEX,
     ProviderError,
-    ProviderRequest,
-    make_vertex_provider,
     run_preflight,
     run_synth,
 )
@@ -25,18 +22,35 @@ from scenevoice.synth.limits import CHAR_LIMITS
 from scenevoice.synth.make_elevenlabs_provider import make_elevenlabs_provider
 from scenevoice.synth.make_provider import make_provider
 from scenevoice.synth.plan_scene import PlanScene
-from scenevoice.synth.provider_registry import ELEVENLABS, provider_for_model
+from scenevoice.synth.provider_registry import (
+    DEEPGRAM,
+    ELEVENLABS,
+    LOCAL_HTTP,
+    LOCAL_STARTER,
+    OPENROUTER,
+    PROVIDERS,
+    provider_for_model,
+)
 from scenevoice.validation import Violation
 
-FIVE = (
-    "gemini-3.8-flash-tts",
-    "gemini-3.8-flash-lite-tts",
+ALL_MODELS = (
+    "google/gemini-3.8-flash-tts",
+    "google/gemini-3.8-flash-lite-tts",
+    "deepgram-aura-2",
+    "deepgram-flux",
     "eleven_flash_v2_5",
     "eleven_v4",
-    "piper",
-    "hf-tts",
+    "local-kokoro",
+    "local-kitten",
+    "local-piper",
+    "local-custom",
     "local-http",
 )
+
+
+def test_p0_providers_registry_contains_only_supported_providers():
+    # P0: provider registry exposes OpenRouter, Deepgram, ElevenLabs, Local starter, and Local HTTP (Vertex retired).
+    assert PROVIDERS == (OPENROUTER, DEEPGRAM, ELEVENLABS, LOCAL_STARTER, LOCAL_HTTP)
 
 
 def test_elevenlabs_fields():
@@ -50,10 +64,14 @@ def test_elevenlabs_fields():
 
 def test_char_limits():
     assert CHAR_LIMITS == {
+        "deepgram-aura-2": 2000,
+        "deepgram-flux": 2000,
         "eleven_flash_v2_5": 40000,
         "eleven_v4": 10000,
-        "piper": 5000,
-        "hf-tts": 2500,
+        "local-kokoro": 2500,
+        "local-kitten": 2500,
+        "local-piper": 2500,
+        "local-custom": 2500,
         "local-http": 2500,
     }
 
@@ -61,8 +79,9 @@ def test_char_limits():
 @pytest.mark.parametrize(
     ("model", "spec"),
     [
-        ("gemini-3.8-flash-tts", VERTEX),
         ("eleven_v4", ELEVENLABS),
+        ("local-kokoro", LOCAL_STARTER),
+        ("local-http", LOCAL_HTTP),
     ],
 )
 def test_known_models_resolve_to_their_provider(model, spec):
@@ -71,15 +90,18 @@ def test_known_models_resolve_to_their_provider(model, spec):
 
 @pytest.mark.parametrize(
     "model",
-    ["", "eleven_v3", "kokoro", "qwen3-tts-customvoice"],
+    ["", "gemini-3.8-flash-tts", "eleven_v3", "kokoro", "qwen3-tts-customvoice", "piper", "hf-tts"],
 )
 def test_other_models_resolve_to_none(model):
     assert provider_for_model(model) is None
 
 
-def test_check_model_text_names_five():
+def test_check_model_text_names_all_models():
     violation = check_model("eleven_v3")
-    assert violation == Violation("synth-option", "model must be one of " + ", ".join(FIVE))
+    assert violation == Violation(
+        "synth-option",
+        "model must be one of " + ", ".join(ALL_MODELS) + ", or an OpenRouter author/slug model ID",
+    )
 
 
 def test_check_limits_reports_count_first_then_characters():
@@ -93,55 +115,7 @@ def test_check_limits_reports_count_first_then_characters():
     )
 
 
-ENV = {
-    "GOOGLE_CLOUD_PROJECT": "my-proj",
-    "GOOGLE_CLOUD_LOCATION": "us-central1",
-    "VERTEX_AUTHORIZATION_KEY": "SECRET-KEY-123",
-}
-
-
-MODEL = "gemini-3.8-flash-tts"
-
-
-class FakePost:
-    def __init__(self):
-        self.calls = []
-
-    def __call__(self, url, headers, body, timeout):
-        self.calls.append((url, headers, body, timeout))
-        return json.dumps({"candidates": [{"content": {"parts": [{"inlineData": {
-            "mimeType": "audio/wav", "data": "AAAA"}}]}}]}).encode()
-
-
-def send(request):
-    post = FakePost()
-    provider = make_vertex_provider(ENV, MODEL, post=post)
-    try:
-        provider(request)
-    except Exception:
-        pass
-    assert len(post.calls) == 1
-    return post.calls[0]
-
-
-def test_vertex_ignores_neighbour_fields():
-    bare = send(ProviderRequest("body", None, None, "Kore", "en-US", "Say:"))
-    full = send(ProviderRequest("body", "before", "after", "Kore", "en-US", "Say:"))
-    assert bare == full
-
-
-def test_vertex_sends_body_voice_language_and_style_in_the_body():
-    _, _, payload, _ = send(ProviderRequest("hello body", "p", "n", "Charon", "en-GB", "Calm"))
-    text = payload.decode()
-    for part in ("hello body", "Charon", "en-GB", "Calm"):
-        assert part in text
-    assert "\"p\"" not in text and "\"n\"" not in text
-
-
-def test_vertex_without_language_raises_provider_error():
-    provider = make_vertex_provider(ENV, MODEL, post=FakePost())
-    with pytest.raises(ProviderError, match="Vertex request has no language"):
-        provider(ProviderRequest("b", None, None, "Kore", None, None))
+MODEL = "eleven_flash_v2_5"
 
 
 def test_make_provider_calls_owning_spec_factory(monkeypatch):
@@ -152,7 +126,7 @@ def test_make_provider_calls_owning_spec_factory(monkeypatch):
         calls.append((env, model))
         return sentinel
 
-    stand_in = dataclasses.replace(VERTEX, factory=factory)
+    stand_in = dataclasses.replace(ELEVENLABS, factory=factory)
     module = sys.modules["scenevoice.synth.make_provider"]
     monkeypatch.setattr(module, "provider_for_model", lambda model: stand_in)
     env = {"A": "b"}
@@ -173,16 +147,14 @@ def test_main_synth_defaults_to_make_provider(monkeypatch):
         return 0
 
     monkeypatch.setattr(sys.modules["scenevoice.cli.main"], "run_synth_command", recorder)
-    code = main(["synth", "--voice", "Charon", "--model", "gemini-3.8-flash-tts", "--out", "o"])
+    code = main(["synth", "--voice", "voice-id", "--model", MODEL, "--out", "o"])
     assert seen, "run_synth_command was not called"
     assert code == 0
     assert seen[0] is make_provider
 
 
 WIRING_ENV = {
-    "GOOGLE_CLOUD_PROJECT": "proj",
-    "GOOGLE_CLOUD_LOCATION": "loc",
-    "VERTEX_AUTHORIZATION_KEY": "SeCrEt-key-0123456789",
+    "ELEVENLABS_API_KEY": "SeCrEt-key-0123456789",
 }
 
 
@@ -190,7 +162,7 @@ PLAN = json.dumps({"scenes": [{"ordinal": 1, "title": "t", "body": "hello"}]})
 
 
 def test_preflight_uses_the_spec_key_names(tmp_path):
-    fake = dataclasses.replace(VERTEX, env_names=("FAKE_KEY",))
+    fake = dataclasses.replace(ELEVENLABS, env_names=("FAKE_KEY",))
     result = run_preflight(None, Stdin(PLAN), {}, tmp_path / ".env", tmp_path / "out", spec=fake)
     assert result.startswith("Missing:") and "FAKE_KEY" in result
 
@@ -213,12 +185,12 @@ def test_run_synth_binds_the_model_into_the_body_check(tmp_path, monkeypatch):
         received.append((list(items), model))
         return Violation("x", "stop here")
 
-    stand_in = dataclasses.replace(VERTEX, check_body_limit=check)
+    stand_in = dataclasses.replace(ELEVENLABS, check_body_limit=check)
     monkeypatch.setattr(sys.modules["scenevoice.synth.run_synth"], "provider_for_model", lambda model: stand_in)
     err = io.StringIO()
     code = run_synth(
         None, Stdin(PLAN), WIRING_ENV, tmp_path / ".env", tmp_path / "out",
-        "Charon", MODEL, "en-GB", None, lambda env, model: None, err,
+        "voice-id", MODEL, None, lambda env, model: None, err,
     )  # fmt: skip
     assert code == 1 and err.getvalue() == "scenevoice synth: FAIL stop here\n"
     assert len(received) == 1
@@ -231,7 +203,7 @@ def test_keyless_spec_never_reads_key_file_or_dotenv_key_leak_criterion(tmp_path
 
     from scenevoice.synth import PreflightResult
 
-    keyless = dataclasses.replace(VERTEX, env_names=())
+    keyless = dataclasses.replace(ELEVENLABS, env_names=())
     plan = tmp_path / "plan.json"
     plan.write_bytes(plan_bytes())
     broken_key_file = tmp_path / "keys.env"

@@ -1,6 +1,8 @@
 // The one typed client every screen uses (U6). URLs come only from validated project ids and key-name constants.
 import { ApiError, FIXED_MESSAGE, NetworkError, notifyStaleLink } from './errors';
 import type {
+  AuditionRequest,
+  AuditionResponse,
   Catalog,
   BeatsDocument,
   ScenesTimings,
@@ -88,7 +90,8 @@ export const api = {
   reveal: (id: string) => request<{ ok: boolean }>('POST', projectPath(id, '/reveal')),
   currentJob: () => request<CurrentJob>('GET', '/api/jobs/current'),
   cancelJob: (run: string) => request<{ cancelling: boolean }>('POST', '/api/jobs/current/cancel', { run }),
-  getJobByRun: (run: string) => request<CurrentJob>('GET', `/api/jobs/current?run=${encodeURIComponent(run)}`)
+  getJobByRun: (run: string) => request<CurrentJob>('GET', `/api/jobs/current?run=${encodeURIComponent(run)}`),
+  audition: (body: AuditionRequest) => request<AuditionResponse>('POST', '/api/audition', body)
 };
 
 export const getCatalog = api.catalog;

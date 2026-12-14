@@ -60,10 +60,8 @@ def test_p1_local_http_spec_is_registered_keyless_with_instruction_and_2500_char
     assert spec.voices is None
     assert spec.env_names == () and spec.secret_env_name == ""
     assert spec.accepts_instruction is True
-    assert spec.accepts_language is False
     assert spec.local_alignment is True
     assert spec.unsupported_label == "a Local HTTP model"
-    assert spec.language_hint == "Local HTTP voices use the server's configured model language in this release"
     assert spec.check_ready is local_http_not_ready
     assert spec.factory is make_local_http_provider
     assert CHAR_LIMITS.get(MODEL) == 2500
@@ -87,7 +85,7 @@ def test_p0_make_local_http_provider_refuses_unready_env_and_blank_body(tmp_path
 
     provider = make_local_http_provider(_ready_env(tmp_path), MODEL)
     with pytest.raises(ProviderError) as blank_exc:
-        provider(ProviderRequest("   ", None, None, "alloy", None, None))
+        provider(ProviderRequest("   ", None, None, "alloy", None))
     assert blank_exc.value.kind == "invalid_input"
 
 
@@ -116,7 +114,7 @@ def test_p0_make_local_http_provider_preserves_status_and_strict_kind(tmp_path, 
     monkeypatch.setattr(sys.modules["scenevoice.synth.make_local_http_provider"], "synthesize_local_http", fake_synth, raising=False)
     provider = make_local_http_provider(_ready_env(tmp_path), MODEL)
     with pytest.raises(ProviderError) as exc:
-        provider(ProviderRequest("Hello world.", None, None, "alloy", None, None))
+        provider(ProviderRequest("Hello world.", None, None, "alloy", None))
     assert len(called) == 1
     assert exc.value.status == expected_status
     assert exc.value.kind == expected_kind
@@ -143,7 +141,7 @@ def test_p1_make_local_http_provider_model_hint_on_4xx_5xx_with_default_model(
     monkeypatch.setattr(sys.modules["scenevoice.synth.make_local_http_provider"], "synthesize_local_http", fake_synth, raising=False)
     provider = make_local_http_provider(_ready_env(tmp_path, model=model_env), MODEL)
     with pytest.raises(ProviderError) as exc:
-        provider(ProviderRequest("Hello world.", None, None, "alloy", None, None))
+        provider(ProviderRequest("Hello world.", None, None, "alloy", None))
     assert exc.value.status == err.status
     assert exc.value.kind == err.kind
     hint = "(set SCENEVOICE_LOCAL_HTTP_MODEL if your server requires a specific model name)"
@@ -164,7 +162,7 @@ def test_p0_synth_scenes_never_maps_local_http_401_or_429_to_bad_key_or_quota(tm
     out_dir = tmp_path / "out"
     (out_dir / "audio").mkdir(parents=True)
     scene = PlanScene(1, "Intro", "Hello world.")
-    failure = synth_scenes([scene], None, "alloy", None, out_dir, provider, lambda _t: None, plan=[scene])
+    failure = synth_scenes([scene], None, "alloy", out_dir, provider, lambda _t: None, plan=[scene])
     assert isinstance(failure, Failure)
     assert failure.kind == "other"
     assert failure.status == status
@@ -181,7 +179,7 @@ def test_p1_make_local_http_provider_forwards_instruction_and_returns_wav(tmp_pa
 
     monkeypatch.setattr(sys.modules["scenevoice.synth.make_local_http_provider"], "synthesize_local_http", fake_synth, raising=False)
     provider = make_local_http_provider(_ready_env(tmp_path, model="my-model"), MODEL)
-    audio = provider(ProviderRequest("Hello world.", None, None, "alloy", None, "Speak calmly."))
+    audio = provider(ProviderRequest("Hello world.", None, None, "alloy", "Speak calmly."))
     assert seen == [("http://127.0.0.1:8000", "my-model", "alloy", "Hello world.", "Speak calmly.")]
     assert audio == ProviderAudio("audio/wav", wav)
 
@@ -215,7 +213,6 @@ def test_p1_run_synth_forwards_scenevoice_tools_file_and_withholds_keys_key_leak
         env=env,
         model=MODEL,
         voice="alloy",
-        language=None,
         instruction="Warm narrator.",
         dotenv_path=dotenv,
         key_file_path=keys,
@@ -237,17 +234,17 @@ def test_p1_local_http_scene_redo_checks_instruction_mismatch(tmp_path):
     # P1: --scene N checks --instruction against synth_record.json for local-http.
     env = _ready_env(tmp_path)
     rec = Recorder()
-    code, err = run(tmp_path, rec, env=env, model=MODEL, voice="alloy", language=None, instruction="Warm.")
+    code, err = run(tmp_path, rec, env=env, model=MODEL, voice="alloy", instruction="Warm.")
     assert code == 0, err
 
     # Matching instruction succeeds.
     rec_ok = Recorder()
-    code_ok, err_ok = run(tmp_path, rec_ok, env=env, model=MODEL, voice="alloy", language=None, instruction="Warm.", scene=1)
+    code_ok, err_ok = run(tmp_path, rec_ok, env=env, model=MODEL, voice="alloy", instruction="Warm.", scene=1)
     assert code_ok == 0, err_ok
     assert len(rec_ok.models) == 1
 
     # Mismatched instruction fails before calling provider.
     rec_bad = Recorder()
-    code_bad, err_bad = run(tmp_path, rec_bad, env=env, model=MODEL, voice="alloy", language=None, instruction="Fast.", scene=1)
+    code_bad, err_bad = run(tmp_path, rec_bad, env=env, model=MODEL, voice="alloy", instruction="Fast.", scene=1)
     assert code_bad == 1 and "instruction" in err_bad
     assert rec_bad.models == []

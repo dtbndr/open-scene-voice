@@ -1,19 +1,62 @@
 import os
 from collections.abc import Mapping
+from typing import Any
 
-from scenevoice.synth import DEFAULT_LANGUAGE, PROVIDERS, ProviderSpec
+from scenevoice.synth import PROVIDERS, ProviderSpec
 
+from .aligner_ready import aligner_checking, local_http_aligner_checking
 from .json_response import json_response
 from .request import Request
 from .response import Response
 from .route_table import Handler
-from .tools_cache import PROVIDER_TOOLS, ToolsCache
+from .tools_cache import PROVIDER_TOOLS, CachedStarterModel, ToolsCache
+
+_LOCAL_PACK_MODELS: tuple[tuple[str, str, str], ...] = (
+    ("local-kokoro", "kokoro", "Local \u2014 Kokoro"),
+    ("local-kitten", "kitten", "Local \u2014 Kitten"),
+    ("local-piper", "piper", "Local \u2014 Piper"),
+)
+
+
+def _local_starter_fields(
+    spec: ProviderSpec,
+    tools_cache: ToolsCache | None,
+) -> tuple[dict[str, bool], dict[str, list[str]], dict[str, str], dict[str, str]]:
+    if tools_cache is None:
+        return dict.fromkeys(spec.models, False), {}, {}, {}
+    snap = tools_cache.starter_snapshot()
+    espeak = snap.espeak_ready is True
+    by_pack: dict[str, CachedStarterModel] = {
+        m.pack: m for m in (snap.models or ()) if m.pack is not None
+    }
+    installed: dict[str, bool] = {}
+    voices_by_model: dict[str, list[str]] = {}
+    default_voices_by_model: dict[str, str] = {}
+    model_labels: dict[str, str] = {}
+    for model_id, pack_name, label in _LOCAL_PACK_MODELS:
+        model = by_pack.get(pack_name)
+        installed[model_id] = espeak and model is not None
+        model_labels[model_id] = label
+        if model is not None:
+            voices_by_model[model_id] = list(model.speakers)
+            default_voices_by_model[model_id] = model.default_speaker
+    custom = snap.custom_model
+    installed["local-custom"] = espeak and custom is not None
+    model_labels["local-custom"] = (
+        f"Local \u2014 Custom ({custom.id})" if custom is not None else "Local \u2014 Custom"
+    )
+    if custom is not None:
+        voices_by_model["local-custom"] = list(custom.speakers)
+        default_voices_by_model["local-custom"] = custom.default_speaker
+    return installed, voices_by_model, default_voices_by_model, model_labels
 
 
 def _installed(spec: ProviderSpec, environ: Mapping[str, str], tools_cache: ToolsCache | None) -> dict[str, bool] | None:
     """None for a hosted provider; for a local one, per model: from cached smoke check when available, else presence."""
     if spec.check_ready is None:
         return None
+    if spec.id == "local":
+        return _local_starter_fields(spec, tools_cache)[0]
     if tools_cache is not None and spec.id in PROVIDER_TOOLS:
         ready = tools_cache.tool_state(PROVIDER_TOOLS[spec.id]) == "ready"
         return dict.fromkeys(spec.models, ready)
@@ -27,6 +70,8 @@ def _checking(spec: ProviderSpec, tools_cache: ToolsCache | None) -> bool:
 
 
 def _voices(spec: ProviderSpec, environ: Mapping[str, str], tools_cache: ToolsCache | None) -> list[str] | None:
+    if spec.id == "local":
+        return []
     static = spec.voices_for(environ)
     if static is not None:
         return list(static)
@@ -35,6 +80,39 @@ def _voices(spec: ProviderSpec, environ: Mapping[str, str], tools_cache: ToolsCa
         if discovered:
             return list(discovered)
     return None
+
+
+def _provider_entry(spec: ProviderSpec, env: Mapping[str, str], tools_cache: ToolsCache | None) -> dict[str, Any]:
+    if spec.id == "local":
+        installed, voices_by_model, default_voices_by_model, model_labels = _local_starter_fields(spec, tools_cache)
+        return {
+            "id": spec.id,
+            "models": list(spec.models),
+            "env_names": list(spec.env_names),
+            "voices": [],
+            "accepts_custom_model": spec.matches_model is not None,
+            "accepts_instruction": spec.accepts_instruction,
+            "installed": installed,
+            "checking": _checking(spec, tools_cache),
+            "voices_by_model": voices_by_model,
+            "default_voices_by_model": default_voices_by_model,
+            "model_labels": model_labels,
+        }
+    entry: dict[str, Any] = {
+        "id": spec.id,
+        "models": list(spec.models),
+        "env_names": list(spec.env_names),
+        "voices": _voices(spec, env, tools_cache),
+        "accepts_custom_model": spec.matches_model is not None,
+        "accepts_instruction": spec.accepts_instruction,
+        "installed": _installed(spec, env, tools_cache),
+        "checking": _checking(spec, tools_cache),
+    }
+    if spec.voices_by_model is not None:
+        entry["voices_by_model"] = {model: list(voices) for model, voices in spec.voices_by_model.items()}
+    if spec.default_voices_by_model is not None:
+        entry["default_voices_by_model"] = dict(spec.default_voices_by_model)
+    return entry
 
 
 def get_catalog(
@@ -46,23 +124,14 @@ def get_catalog(
     env = os.environ if environ is None else environ
 
     def handle(request: Request) -> Response:
-        providers = {
-            spec.id: {
-                "id": spec.id,
-                "models": list(spec.models),
-                "env_names": list(spec.env_names),
-                "voices": _voices(spec, env, tools_cache),
-                "accepts_language": spec.accepts_language,
-                "accepts_instruction": spec.accepts_instruction,
-                "installed": _installed(spec, env, tools_cache),
-                "checking": _checking(spec, tools_cache),
-            }
-            for spec in PROVIDERS
-        }
-        aligner_checking = tools_cache is not None and tools_cache.tool_state("whisper-cli") == "checking"
+        providers = {spec.id: _provider_entry(spec, env, tools_cache) for spec in PROVIDERS}
         return json_response(
             200,
-            {"providers": providers, "default_language": DEFAULT_LANGUAGE, "aligner_checking": aligner_checking},
+            {
+                "providers": providers,
+                "aligner_checking": aligner_checking(tools_cache),
+                "local_http_aligner_checking": local_http_aligner_checking(tools_cache),
+            },
         )
 
     return {"/api/catalog": {"GET": handle}}

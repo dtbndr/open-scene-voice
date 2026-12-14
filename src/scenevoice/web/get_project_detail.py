@@ -2,7 +2,12 @@ import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from .aligner_ready import aligner_ready
+from .aligner_ready import (
+    aligner_checking,
+    aligner_ready,
+    local_http_aligner_checking,
+    local_http_aligner_ready,
+)
 from .can_flags import can_flags
 from .check_script import CHECK_FAILED
 from .cli_result import CliResult
@@ -53,7 +58,7 @@ def _read(
     scenes = plan.scenes if isinstance(plan, PlanRun) else ()
     revision = description["revision"]
     assert revision is None or isinstance(revision, str)
-    facts = read_project_facts(directory, key_file, _script_state(script, plan), scenes, revision, environ)
+    facts = read_project_facts(directory, key_file, _script_state(script, plan), scenes, revision)
     return json_response(
         200,
         {
@@ -67,8 +72,10 @@ def _read(
             },
             "kept_backups": None if job_active() else scan_backups(directory),
             "can": can_flags(facts),
-            "aligner_ready": aligner_ready(environ) if tools_cache is None else tools_cache.tool_state("whisper-cli") == "ready",
-            "aligner_checking": False if tools_cache is None else tools_cache.tool_state("whisper-cli") == "checking",
+            "aligner_ready": aligner_ready(environ, tools_cache),
+            "aligner_checking": aligner_checking(tools_cache),
+            "local_http_aligner_ready": local_http_aligner_ready(environ, tools_cache),
+            "local_http_aligner_checking": local_http_aligner_checking(tools_cache),
         },
     )
 

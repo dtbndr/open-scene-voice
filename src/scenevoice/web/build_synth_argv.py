@@ -9,7 +9,6 @@ def build_synth_argv(
     *,
     voice: str,
     model: str,
-    language: str | None,
     instruction: str | None,
     scene: int | Sequence[int] | None,
 ) -> list[str]:
@@ -19,8 +18,6 @@ def build_synth_argv(
     (no shell), and `--progress json` is last so the server reads the child's events.
     """
     argv = ["synth", os.path.abspath(plan_file), "--out", os.path.abspath(directory), f"--voice={voice}", f"--model={model}"]
-    if language is not None:
-        argv.append(f"--language={language}")
     if instruction is not None:
         argv.append(f"--instruction={instruction}")
     if scene is not None:

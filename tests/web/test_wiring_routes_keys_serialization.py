@@ -48,6 +48,17 @@ def settle(stub, starts):
     time.sleep(SETTLE)
 
 
+def test_p1_get_keys_omits_suggested_region(stub_cli, tmp_path):
+    # P1: GET /api/keys drops suggested_region and returns only path, keys, ignored_environment.
+    stub = stub_cli(stdout=STATUS_STDOUT)
+    routes = routes_over(stub, tmp_path)
+    response = call(routes, "GET", "/api/keys")
+    assert response.status == 200
+    body = json.loads(response.body)
+    assert set(body.keys()) == {"path", "keys", "ignored_environment"}
+    assert "suggested_region" not in body
+
+
 def test_two_puts_for_different_names_never_overlap(stub_cli, tmp_path):
     release = tmp_path / "release"
     stub = blocking_stub(stub_cli, release)
@@ -95,7 +106,7 @@ def test_get_is_not_blocked_by_a_running_mutation(stub_cli, tmp_path):
 
 def test_the_lock_is_released_after_a_timeout_and_after_a_failure(stub_cli, tmp_path):
     stub = stub_cli(sleep=5, stdout=STATUS_STDOUT)
-    routes = routes_over(stub, tmp_path, timeout=0.3)
+    routes = routes_over(stub, tmp_path, timeout=2.0)
     assert call(routes, "PUT", f"/api/keys/{NAME}", {"value": "a"}).status == 502
     stub = stub_cli(exit_code=1)
     assert call(routes, "PUT", f"/api/keys/{NAME}", {"value": "a"}).status == 502
@@ -128,7 +139,7 @@ GENERIC = "The key could not be saved."
 
 
 def view(**changes):
-    return {**STATUS, "suggested_region": "global", "ignored_environment": [], **changes}
+    return {**STATUS, "ignored_environment": [], **changes}
 
 
 def error(response):
@@ -221,11 +232,9 @@ def test_unusable_cli_result_is_cli_failed(stub_cli, tmp_path, spec):
 def test_ignored_environment_names_only_non_blank_key_variables():
     environ = {name: "x" for name in KEY_NAMES}
     environ["OPENROUTER_API_KEY"] = "  "
-    environ["GOOGLE_CLOUD_LOCATION"] = ""
     environ["HOME"] = "/h"
     assert ignored_environment(environ) == [
-        "GOOGLE_CLOUD_PROJECT",
-        "VERTEX_AUTHORIZATION_KEY",
         "ELEVENLABS_API_KEY",
+        "DEEPGRAM_API_KEY",
     ]
     assert ignored_environment({"HOME": "/h"}) == []

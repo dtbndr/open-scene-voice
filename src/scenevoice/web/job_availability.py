@@ -18,10 +18,6 @@ KINDS = {"synth": ("all", "rest", "restart"), "synth-scene": (None,), "align": (
 
 def _differs(facts: ProjectFacts, requested: Mapping[str, str | None]) -> bool:
     recorded = common_settings(facts.record.items) or {}
-    if recorded.get("model") == "hf-tts" and (
-        facts.hf_tts_model is None or facts.hf_tts_model != recorded.get("model_ref")
-    ):
-        return True
     return any(recorded.get(name) != value for name, value in requested.items())
 
 
@@ -58,7 +54,7 @@ def job_availability(
 ) -> str | None:
     """None when the job may start, else its J12 not_allowed message: the ONE place that decides, from disk facts.
 
-    `requested` holds the client-supplied settings (`voice`, `model`, `language`, `instruction`) for the rest and
+    `requested` holds the client-supplied settings (`voice`, `model`, `instruction`) for the rest and
     single-scene kinds; a value that differs from the recorded common settings is refused. The detail route's `can`
     flags and the start route both call this, so flags and refusals cannot drift.
     """

@@ -21,7 +21,7 @@ SCENE = PlannedScene(1, "T", "Hello  there.\r\nNext\xa0line.")
 
 
 def item(characters):
-    return RecordItem(1, SHA, "v", "m", None, None, characters)
+    return RecordItem(1, SHA, "v", "m", None, characters)
 
 
 def timings(sha=SHA, text="Hello there. Next line."):
@@ -89,11 +89,11 @@ ALL_DONE = "Every scene is already voiced."
 
 SCENES = tuple(PlannedScene(n, f"T{n}", f"Body {n}.") for n in (1, 2, 3))
 H = {n: chr(96 + n) * 64 for n in range(1, 10)}
-SETTINGS = {"voice": "Leda", "model": "gemini-3.8-flash-tts", "language": "en-GB", "instruction": None}
+SETTINGS = {"voice": "alloy", "model": "local-http", "instruction": None}
 
 
 def entry(n, **changes):
-    return replace(RecordItem(n, H[n], "Leda", "gemini-3.8-flash-tts", "en-GB", None, None), **changes)
+    return replace(RecordItem(n, H[n], "alloy", "local-http", None, None), **changes)
 
 
 def facts(voiced=(), named=None, items=None, record="ok", beats="none", script="ok", scenes=SCENES, timings=None):
@@ -160,7 +160,7 @@ def test_allowed_requests_answer_none_and_restart_needs_only_a_script():
         pytest.param(dict(SETTINGS), None, id="same-settings"),
         pytest.param({"voice": "Zephyr"}, DIFFER, id="other-voice"),
         pytest.param({"model": "eleven_flash_v2_5"}, DIFFER, id="other-model"),
-        pytest.param({"language": None}, DIFFER, id="other-language"),
+        pytest.param({"instruction": "slow"}, DIFFER, id="other-instruction"),
     ],
 )
 @pytest.mark.parametrize(("kind", "mode"), [("synth", "rest"), ("synth-scene", None)])

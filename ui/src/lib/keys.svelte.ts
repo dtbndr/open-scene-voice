@@ -1,29 +1,28 @@
 // The Keys model (U12). `save` is the only place a key value leaves the page: one PUT body per name.
 import { api } from './api/client';
 import { ApiError, FIXED_MESSAGE, NetworkError } from './api/errors';
-import { KEY_NAMES, NON_SECRET_NAMES } from './api/types';
+import { KEY_NAMES } from './api/types';
 import type { KeyName, KeysView } from './api/types';
 
-/** The order a multi-field save sends its PUTs: key, project ID, region, then the single-key providers. */
-export const SEND_ORDER: readonly KeyName[] = [
-  'VERTEX_AUTHORIZATION_KEY',
-  'GOOGLE_CLOUD_PROJECT',
-  'GOOGLE_CLOUD_LOCATION',
-  'ELEVENLABS_API_KEY',
-  'OPENROUTER_API_KEY'
-];
+/** The order a multi-field save sends its PUTs. */
+export const SEND_ORDER: readonly KeyName[] = ['ELEVENLABS_API_KEY', 'OPENROUTER_API_KEY', 'DEEPGRAM_API_KEY'];
+
+/** Row labels for the Keys page and Keys dialog. */
+export const KEY_LABELS: Record<KeyName, string> = {
+  OPENROUTER_API_KEY: 'OpenRouter (Voice, Align, and Beats)',
+  DEEPGRAM_API_KEY: 'Deepgram (Voice)',
+  ELEVENLABS_API_KEY: 'ElevenLabs (Voice)'
+};
 
 export class KeyField {
   readonly name: KeyName;
-  readonly secret: boolean;
+  readonly secret = true;
   /** What the server says is saved; a secret's value is never known to the page. */
   saved = $state(false);
-  savedValue = $state<string | null>(null);
   /** The typed text: the one place a value lives before its PUT. */
   input = $state('');
   constructor(name: KeyName) {
     this.name = name;
-    this.secret = !NON_SECRET_NAMES.includes(name);
   }
 }
 
@@ -49,7 +48,7 @@ export function missingKeys(needed: readonly KeyName[], status: KeysView): KeyNa
 export function afterPartialSave(asked: readonly KeyName[], saved: readonly KeyName[]): { ask: KeyName[]; clear: KeyName[] } {
   return {
     ask: asked.filter((name) => !saved.includes(name)),
-    clear: asked.filter((name) => saved.includes(name) && !NON_SECRET_NAMES.includes(name))
+    clear: asked.filter((name) => saved.includes(name))
   };
 }
 
@@ -64,7 +63,6 @@ export class KeysModel {
   fields = Object.fromEntries(KEY_NAMES.map((name) => [name, new KeyField(name)])) as Record<KeyName, KeyField>;
   loaded = $state(false);
   loadError = $state<string | null>(null);
-  suggestedRegion = $state('');
   ignored = $state<string[]>([]);
   busy = $state(false);
   /** The last failed save, shown by the row it belongs to. Cleared when a new save starts. */
@@ -81,34 +79,13 @@ export class KeysModel {
 
   /** Take the server's status. Typed secrets and unsaved typed text are left alone. */
   private adopt(view: KeysView): void {
-    this.suggestedRegion = view.suggested_region;
     this.ignored = view.ignored_environment;
     for (const name of KEY_NAMES) {
       const field = this.fields[name];
       const status = view.keys[name];
       field.saved = status?.saved === true;
-      if (!field.secret) {
-        const before = field.savedValue;
-        field.savedValue = field.saved ? (status?.value ?? '') : null;
-        // A value the creator is still editing is not overwritten by another row's refreshed status.
-        const untouched = field.input === '' || field.input === before || field.input === this.suggestedRegion;
-        if (field.saved && untouched) field.input = field.savedValue ?? '';      }
     }
-    const region = this.fields.GOOGLE_CLOUD_LOCATION;
-    if (!region.saved && region.input === '') region.input = this.suggestedRegion;
     this.loaded = true;
-  }
-
-  /** Names a Google row Save would send: typed key and project ID, plus the region once it matters. */
-  googleNames(): KeyName[] {
-    const [key, project, region] = SEND_ORDER.slice(0, 3).map((name) => this.fields[name]);
-    const names: KeyName[] = [];
-    if (key.input.trim() !== '') names.push(key.name);
-    if (project.input.trim() !== '' && project.input !== project.savedValue) names.push(project.name);
-    const typed = region.input.trim() !== '' && region.input !== region.savedValue;
-    const edited = region.input !== this.suggestedRegion;
-    if (typed && (names.length > 0 || edited)) names.push(region.name);
-    return names;
   }
 
   /** One PUT per filled name in send order; stops at the first failure and leaves earlier saves in place. */

@@ -11,13 +11,9 @@ from scenevoice.web import Request, Response, register_keys_routes
 
 PATH = "/k/keys.env"
 NAME = "OPENROUTER_API_KEY"
-PROJECT = "my project\u0085x"
 STATUS = {
     "path": PATH,
     "keys": {
-        "GOOGLE_CLOUD_PROJECT": {"saved": True, "value": PROJECT},
-        "GOOGLE_CLOUD_LOCATION": {"saved": False},
-        "VERTEX_AUTHORIZATION_KEY": {"saved": False},
         "ELEVENLABS_API_KEY": {"saved": False},
         "OPENROUTER_API_KEY": {"saved": True},
     },

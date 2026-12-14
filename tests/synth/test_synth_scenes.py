@@ -23,10 +23,9 @@ class Recorder:
     def __call__(self, request):
         body = request.body
         voice = request.voice
-        language = request.language
         style = request.instruction
-        self.calls.append((body, voice, language, style))
-        self.requests.append((body, voice, language, style, request.previous_text, request.next_text))
+        self.calls.append((body, voice, style))
+        self.requests.append((body, voice, style, request.previous_text, request.next_text))
         r = self.responses.get(len(self.calls), GOOD)
         if isinstance(r, Exception):
             raise r
@@ -35,7 +34,7 @@ class Recorder:
 
 def run(tmp_path, provider, progress=None, **kw):
     (tmp_path / "audio").mkdir(exist_ok=True)
-    return synth_scenes(SCENES, "Say:", "Kore", "en-US", tmp_path, provider,
+    return synth_scenes(SCENES, "Say:", "Kore", tmp_path, provider,
                         progress or (lambda m: None), plan=SCENES, **kw)
 
 
@@ -48,7 +47,7 @@ def test_success_calls_in_order_and_writes_valid_wavs(tmp_path):
     (tmp_path / "001.wav").write_bytes(b"flat")  # a flat WAV beside audio/ is never touched
     assert run(tmp_path, rec) is None
     assert (tmp_path / "001.wav").read_bytes() == b"flat"
-    assert rec.calls == [(s.body, "Kore", "en-US", "Say:") for s in SCENES]
+    assert rec.calls == [(s.body, "Kore", "Say:") for s in SCENES]
     assert wavs(tmp_path) == ["001.wav", "002.wav", "003.wav"]
     for name in wavs(tmp_path):
         with wave.open(str(tmp_path / "audio" / name)) as w:
@@ -106,11 +105,11 @@ def test_requests_carry_neighbours_from_the_whole_plan(tmp_path):
     plan = [PlanScene(i, f"t{i}", f"  body {i}\n") for i in (1, 2, 3)]
     full, one = Recorder(), Recorder()
     (tmp_path / "audio").mkdir()
-    assert synth_scenes(plan, None, "Kore", "en-US", tmp_path, full, lambda m: None, plan=plan) is None
-    assert [(r[4], r[5]) for r in full.requests] == [
+    assert synth_scenes(plan, None, "Kore", tmp_path, full, lambda m: None, plan=plan) is None
+    assert [(r[3], r[4]) for r in full.requests] == [
         (None, plan[1].body), (plan[0].body, plan[2].body), (plan[1].body, None)]
-    assert synth_scenes([plan[1]], None, "Kore", "en-US", tmp_path, one, lambda m: None, plan=plan, total=3) is None
-    assert [(r[4], r[5]) for r in one.requests] == [(plan[0].body, plan[2].body)]
+    assert synth_scenes([plan[1]], None, "Kore", tmp_path, one, lambda m: None, plan=plan, total=3) is None
+    assert [(r[3], r[4]) for r in one.requests] == [(plan[0].body, plan[2].body)]
 
 
 def test_hook_runs_after_the_wav_and_before_the_progress_line(tmp_path):

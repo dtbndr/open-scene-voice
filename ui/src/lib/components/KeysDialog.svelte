@@ -1,14 +1,14 @@
 <script lang="ts">
-  // The Keys dialog opened from a failure view: the failed provider's key row(s) on a fresh `KeysModel`. Saving a key is
-  // `model.save` inside GoogleKeys and KeyRow and nothing else here: it never starts or posts a job, and "Try again" stays
+  // The Keys dialog opened from a failure view: the failed provider's key row on a fresh `KeysModel`. Saving a key is
+  // `model.save` inside KeyRow and nothing else here: it never starts or posts a job, and "Try again" stays
   // the failure view's own button. Every close path (Escape, outside click, Close) only clears `open`.
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
-  import GoogleKeys from '$lib/components/GoogleKeys.svelte';
   import KeyRow from '$lib/components/KeyRow.svelte';
-  import { KeysModel } from '$lib/keys.svelte';
+  import LoadingState from '$lib/components/LoadingState.svelte';
+  import { KEY_LABELS, KeysModel } from '$lib/keys.svelte';
   import { DIALOG_ACTIONS, DIALOG_BACKDROP, DIALOG_PANEL, DIALOG_POSITIONER, DIALOG_TITLE } from '$lib/shell/surfaces';
 
-  let { open = $bindable(false), provider }: { open: boolean; provider: 'google' | 'elevenlabs' | 'openrouter' } = $props();
+  let { open = $bindable(false), provider }: { open: boolean; provider: 'openrouter' | 'deepgram' | 'elevenlabs' } = $props();
 
   let model = $state<KeysModel | null>(null);
 
@@ -31,13 +31,13 @@
         {#if model?.loadError}
           <p class="text-error-950-50" role="alert">{model.loadError}</p>
         {:else if !model || !model.loaded}
-          <p>Loading...</p>
-        {:else if provider === 'google'}
-          <GoogleKeys {model} />
+          <LoadingState compact />
         {:else if provider === 'elevenlabs'}
-          <KeyRow {model} name="ELEVENLABS_API_KEY" label="ElevenLabs voices" />
+          <KeyRow {model} name="ELEVENLABS_API_KEY" label={KEY_LABELS.ELEVENLABS_API_KEY} />
+        {:else if provider === 'deepgram'}
+          <KeyRow {model} name="DEEPGRAM_API_KEY" label={KEY_LABELS.DEEPGRAM_API_KEY} />
         {:else}
-          <KeyRow {model} name="OPENROUTER_API_KEY" label="OpenRouter (line timing)" />
+          <KeyRow {model} name="OPENROUTER_API_KEY" label={KEY_LABELS.OPENROUTER_API_KEY} />
         {/if}
         <div class={DIALOG_ACTIONS}>
           <Dialog.CloseTrigger class="btn preset-tonal">Close</Dialog.CloseTrigger>

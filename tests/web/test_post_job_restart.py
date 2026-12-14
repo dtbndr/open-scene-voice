@@ -71,7 +71,7 @@ def test_restart_sets_the_old_generation_aside_only_after_the_echo_check_and_bef
     assert wait_final(bed.runner).state == "done"
     plan_file = bed.children()[0]["argv"][1]
     assert bed.children()[0]["argv"] == build_synth_argv(
-        Path(plan_file), bed.project, voice="Leda", model=MODEL, language=None, instruction=None, scene=None
+        Path(plan_file), bed.project, voice="alloy", model=MODEL, instruction=None, scene=None
     )
     assert snapshot(bed.project) == bed.keep and bed.runner.current().scenes_done == 0
 

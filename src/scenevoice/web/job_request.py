@@ -12,7 +12,6 @@ class JobRequest:
     scene: int | None = None
     voice: str | None = None
     model: str | None = None
-    language: str | None = None
     instruction: str | None = None
     confirm: dict[str, object] | None = None
     aligner: str | None = None

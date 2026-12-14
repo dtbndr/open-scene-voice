@@ -81,7 +81,7 @@ def test_p0_run_synth_calls_provider_close_on_success_and_mid_run_error(tmp_path
     plan.write_text(plan_json(2), encoding="utf-8")
     code_ok = run_synth(
         plan, None, ENV, tmp_path / "missing.env", tmp_path / "out-ok",
-        "Callirrhoe", "gemini-3.8-flash-tts", "en-GB", None, ok_factory, err_ok,
+        "voice-id", "eleven_flash_v2_5", None, ok_factory, err_ok,
     )
     assert code_ok == 0, err_ok.getvalue()
     assert len(providers) == 1 and providers[0].closed == 1
@@ -99,7 +99,7 @@ def test_p0_run_synth_calls_provider_close_on_success_and_mid_run_error(tmp_path
     err_fail = io.StringIO()
     code_fail = run_synth(
         plan, None, ENV, tmp_path / "missing.env", tmp_path / "out-fail",
-        "Callirrhoe", "gemini-3.8-flash-tts", "en-GB", None, failing_factory, err_fail,
+        "voice-id", "eleven_flash_v2_5", None, failing_factory, err_fail,
     )
     assert code_fail == 1
     assert len(providers) == 2 and providers[1].closed == 1
@@ -134,7 +134,7 @@ def test_p0_run_synth_closes_provider_on_interrupt_and_restores_signals(tmp_path
     err = io.StringIO()
     code = run_synth(
         plan, None, ENV, tmp_path / "missing.env", tmp_path / "out",
-        "Callirrhoe", "gemini-3.8-flash-tts", "en-GB", None, factory, err,
+        "voice-id", "eleven_flash_v2_5", None, factory, err,
     )
     assert code == 1
     assert "FAIL interrupted" in err.getvalue()
@@ -161,7 +161,7 @@ def test_p1_run_synth_in_background_thread_skips_signal_install_and_still_closes
             err = io.StringIO()
             code = run_synth(
                 plan, None, ENV, tmp_path / "missing.env", tmp_path / "out",
-                "Callirrhoe", "gemini-3.8-flash-tts", "en-GB", None, factory, err,
+                "voice-id", "eleven_flash_v2_5", None, factory, err,
             )
             outcome["code"] = code
             outcome["err"] = err.getvalue()
@@ -232,7 +232,7 @@ def test_p0_multi_scene_sorts_canonically_voices_once_and_updates_record(tmp_pat
     err = io.StringIO()
     code = run_synth(
         plan, None, ENV, tmp_path / "missing.env", out,
-        "Callirrhoe", "gemini-3.8-flash-tts", "en-GB", None, factory, err,
+        "voice-id", "eleven_flash_v2_5", None, factory, err,
         scene=[3, 1],
     )
     output = err.getvalue()
@@ -276,7 +276,7 @@ def test_p1_run_synth_latches_signals_during_close_so_late_sigterm_completes_tea
     err = io.StringIO()
     code = run_synth(
         plan, None, ENV, tmp_path / "missing.env", tmp_path / "out",
-        "Callirrhoe", "gemini-3.8-flash-tts", "en-GB", None,
+        "voice-id", "eleven_flash_v2_5", None,
         lambda env, model: _LateSignalProvider(), err,
     )
     assert code == 0, err.getvalue()
@@ -303,7 +303,7 @@ def test_p1_run_synth_restores_signal_handlers_even_when_provider_close_raises(t
     with pytest.raises(RuntimeError, match="close exploded"):
         run_synth(
             plan, None, ENV, tmp_path / "missing.env", tmp_path / "out",
-            "Callirrhoe", "gemini-3.8-flash-tts", "en-GB", None,
+            "voice-id", "eleven_flash_v2_5", None,
             lambda env, model: _BoomCloseProvider(), err,
         )
     assert signal.getsignal(signal.SIGINT) == before_int

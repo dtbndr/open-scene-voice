@@ -15,16 +15,15 @@ FAILED_REPLY_SENTENCE = (
 HELP = {
     "synth": (
         [
-            *MODELS, *VOICES, "--out", "--voice", "--model", "--scene", "--instruction",
-            "TTS model (required, no default)", "exact match", "30 prebuilt", "no default",
+            *MODELS, "--out", "--voice", "--model", "--scene", "--instruction",
+            "TTS model (required, no default)", "no default",
             "--instruction=TEXT", "regenerates only scene N", "ElevenLabs voice ID",
-            "language code, Gemini models only", "default for a Gemini model: en-GB",
-            "delivery style instruction for Gemini, hf-tts and local-http models only",
+            "delivery style instruction for providers that support it",
             "the WAV files are written to DIR/audio", "checked against DIR/synth_record.json",
             "one provider call", "replaces DIR/audio/NNN.wav", "must already exist",
             "pass the original --voice", "again",
         ],
-        ["output directory for the WAV files", "outputs do not record them", "standing instruction"],
+        ["output directory for the WAV files", "outputs do not record them", "standing instruction", "--language"],
     ),
     "pack": (
         ["[PLAN] DIR", "DIR", "--editor", "resolve", "WAV files in DIR/audio"],
@@ -35,6 +34,8 @@ HELP = {
         [
             "one hosted transcription call per scene",
             "one hosted OpenRouter transcription call per scene",
+            "whisper-cli",
+            "SCENEVOICE_WHISPER_MODEL",
         ],
     ),
     "beats": (
@@ -66,8 +67,8 @@ def test_command_help(command, capsys):
         assert phrase not in text, phrase
 
 
-def test_synth_help_lists_five_models_and_thirty_voices():
-    assert len(MODELS) == 7 and len(VOICES) == 30
+def test_synth_help_lists_all_models():
+    assert len(MODELS) == 11 and len(VOICES) == 30
 
 
 def test_pack_help_shows_plan_dir_shape_on_the_first_line(capsys):

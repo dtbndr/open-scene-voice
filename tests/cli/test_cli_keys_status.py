@@ -9,11 +9,9 @@ from scenevoice.cli.main import main
 from scenevoice.keys.key_status import key_status
 
 NAMES = (
-    "GOOGLE_CLOUD_PROJECT",
-    "GOOGLE_CLOUD_LOCATION",
-    "VERTEX_AUTHORIZATION_KEY",
     "ELEVENLABS_API_KEY",
     "OPENROUTER_API_KEY",
+    "DEEPGRAM_API_KEY",
 )
 
 
@@ -23,17 +21,13 @@ def _status(capsys):
 
 
 def test_exact_stdout_shape_and_order(key_file, key_path, capsys):
-    path = key_file(
-        f"GOOGLE_CLOUD_PROJECT=my-proj\nVERTEX_AUTHORIZATION_KEY={CANARY}\nOPENROUTER_API_KEY={CANARY}\n"
-    )
+    path = key_file(f"OPENROUTER_API_KEY={CANARY}\n")
     out, err = _status(capsys)
     assert out == (
         '{"path": ' + json.dumps(str(path)) + ', "keys": {'
-        '"GOOGLE_CLOUD_PROJECT": {"saved": true, "value": "my-proj"}, '
-        '"GOOGLE_CLOUD_LOCATION": {"saved": false}, '
-        '"VERTEX_AUTHORIZATION_KEY": {"saved": true}, '
         '"ELEVENLABS_API_KEY": {"saved": false}, '
-        '"OPENROUTER_API_KEY": {"saved": true}}}\n'
+        '"OPENROUTER_API_KEY": {"saved": true}, '
+        '"DEEPGRAM_API_KEY": {"saved": false}}}\n'
     )
     assert err == ""
     assert CANARY not in out + err
@@ -47,22 +41,17 @@ def test_missing_file_all_not_saved(key_path, capsys):
 
 
 def test_blank_counts_as_not_saved(key_file, capsys):
-    key_file(
-        'GOOGLE_CLOUD_PROJECT=\nGOOGLE_CLOUD_LOCATION="   "\nELEVENLABS_API_KEY=" "\n'
-        f"OPENROUTER_API_KEY={CANARY}\n"
-    )
+    key_file(f'ELEVENLABS_API_KEY=" "\nOPENROUTER_API_KEY={CANARY}\n')
     out, err = _status(capsys)
     assert json.loads(out)["keys"] == {
-        "GOOGLE_CLOUD_PROJECT": {"saved": False},
-        "GOOGLE_CLOUD_LOCATION": {"saved": False},
-        "VERTEX_AUTHORIZATION_KEY": {"saved": False},
         "ELEVENLABS_API_KEY": {"saved": False},
         "OPENROUTER_API_KEY": {"saved": True},
+        "DEEPGRAM_API_KEY": {"saved": False},
     }
     assert err == ""
 
 
-@pytest.mark.parametrize("text", [None, "GOOGLE_CLOUD_LOCATION=file-loc\n"], ids=["no-file", "one-name"])
+@pytest.mark.parametrize("text", [None, f"ELEVENLABS_API_KEY={CANARY}\n"], ids=["no-file", "one-name"])
 def test_status_ignores_environment_and_dotenv(key_file, key_path, tmp_path, monkeypatch, capsys, text):
     if text is not None:
         key_file(text)
@@ -73,17 +62,10 @@ def test_status_ignores_environment_and_dotenv(key_file, key_path, tmp_path, mon
     out, err = _status(capsys)
     expected = {n: {"saved": False} for n in NAMES}
     if text is not None:
-        expected["GOOGLE_CLOUD_LOCATION"] = {"saved": True, "value": "file-loc"}
+        expected["ELEVENLABS_API_KEY"] = {"saved": True}
     assert json.loads(out)["keys"] == expected
     assert err == ""
     assert CANARY not in out + err
-
-
-def test_non_ascii_value_is_not_escaped(key_file, capsys):
-    key_file("GOOGLE_CLOUD_PROJECT=projé-ü\n")
-    out, _ = _status(capsys)
-    assert '"value": "projé-ü"' in out
-    assert "\\u" not in out
 
 
 @pytest.mark.parametrize("breaker", ["malformed", "directory"])
@@ -113,19 +95,15 @@ def test_loose_mode_notes_once(key_file, capsys):
 
 def test_key_status_pure_function():
     raw = {
-        "GOOGLE_CLOUD_LOCATION": "us-central1",
         "ELEVENLABS_API_KEY": CANARY,
-        "GOOGLE_CLOUD_PROJECT": "  ",
-        "VERTEX_AUTHORIZATION_KEY": "",
+        "OPENROUTER_API_KEY": "  ",
     }
     result = key_status(raw)
     assert list(result) == list(NAMES)
     assert result == {
-        "GOOGLE_CLOUD_PROJECT": {"saved": False},
-        "GOOGLE_CLOUD_LOCATION": {"saved": True, "value": "us-central1"},
-        "VERTEX_AUTHORIZATION_KEY": {"saved": False},
         "ELEVENLABS_API_KEY": {"saved": True},
         "OPENROUTER_API_KEY": {"saved": False},
+        "DEEPGRAM_API_KEY": {"saved": False},
     }
 
 

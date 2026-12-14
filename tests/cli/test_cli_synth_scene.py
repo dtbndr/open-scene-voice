@@ -5,7 +5,7 @@ import pytest
 
 from scenevoice.cli.main import main
 
-BASE = ["--voice", "Charon", "--model", "gemini-3.8-flash-tts"]
+BASE = ["--voice", "voice-id", "--model", "eleven_flash_v2_5"]
 
 
 class FailingStdin:

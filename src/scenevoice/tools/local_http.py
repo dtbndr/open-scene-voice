@@ -1,4 +1,4 @@
-"""Loopback-only OpenAI-compatible HTTP TTS client (stdlib only, no keys or proxies)."""
+"""Loopback-only OpenAI-compatible HTTP TTS and ASR client (stdlib only, no keys or proxies)."""
 
 from __future__ import annotations
 
@@ -7,8 +7,10 @@ import io
 import ipaddress
 import json
 import math
+import secrets
 import socket
 import struct
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -18,16 +20,24 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from scipy.io import wavfile
-
 from scenevoice.tools.audio import wav_to_24k_mono_ceiling
-from scenevoice.tools.settings import LOCAL_HTTP_MODEL, LOCAL_HTTP_URL, resolve_setting
+from scenevoice.tools.settings import (
+    LOCAL_HTTP_ASR_MODEL,
+    LOCAL_HTTP_ASR_URL,
+    LOCAL_HTTP_MODEL,
+    LOCAL_HTTP_URL,
+    resolve_setting,
+)
 
 LOCAL_HTTP_TOOL = "local-http"
+LOCAL_HTTP_ASR_TOOL = "local-http-asr"
 LOCAL_HTTP_DEFAULT_MODEL = "tts-1"
+LOCAL_HTTP_DEFAULT_ASR_MODEL = "whisper-1"
 LOCAL_HTTP_TIMEOUT = 300.0
 LOCAL_HTTP_PROBE_TIMEOUT = 5.0
 LOCAL_HTTP_MAX_BYTES = 100 * 1024 * 1024
+LOCAL_HTTP_ASR_MAX_UPLOAD_BYTES = 100 * 1024 * 1024
+LOCAL_HTTP_ASR_MAX_RESPONSE_BYTES = 10 * 1024 * 1024
 LOCAL_HTTP_MIN_SAMPLE_RATE = 8000
 LOCAL_HTTP_MAX_SAMPLE_RATE = 192000
 LOCAL_HTTP_MAX_OUTPUT_FRAMES = 43_200_000
@@ -52,8 +62,17 @@ class LocalHttp:
 
 
 @dataclass(frozen=True)
+class LocalHttpAsr:
+    """Normalized loopback base URL and ASR model name."""
+
+    base_url: str
+    model: str
+    model_explicit: bool = False
+
+
+@dataclass(frozen=True)
 class LocalHttpError:
-    """Structured failure from `synthesize_local_http`."""
+    """Structured failure from `synthesize_local_http` or `transcribe_local_http`."""
 
     message: str
     status: int | None = None
@@ -89,70 +108,70 @@ def _one_line_printable(text: str, *, limit: int = _ERROR_EXCERPT_CHARS) -> str:
     return " ".join(cleaned.split())[:limit]
 
 
-def _parse_url(value: str) -> _ParsedUrl | str:
+def _parse_url(value: str, *, setting_name: str = LOCAL_HTTP_URL) -> _ParsedUrl | str:
     """Validate and normalize a loopback `http://` base URL before any network call."""
     if not value or any(ch.isspace() for ch in value) or not value.isprintable():
-        return f"{LOCAL_HTTP_URL} must be a loopback http:// URL with no whitespace or control characters"
+        return f"{setting_name} must be a loopback http:// URL with no whitespace or control characters"
     if any(ch in value for ch in ("\\", "?", "#")):
-        return f"{LOCAL_HTTP_URL} must not contain backslashes, query strings, or fragments"
+        return f"{setting_name} must not contain backslashes, query strings, or fragments"
     if not value[:7].lower() == "http://":
-        return f"{LOCAL_HTTP_URL} must use the http:// scheme on loopback (127.0.0.1, localhost, or [::1])"
+        return f"{setting_name} must use the http:// scheme on loopback (127.0.0.1, localhost, or [::1])"
 
     rest = value[7:]
     authority = rest.split("/", 1)[0]
     if not authority or "@" in authority:
-        return f"{LOCAL_HTTP_URL} must not include userinfo and must name a loopback host"
+        return f"{setting_name} must not include userinfo and must name a loopback host"
 
     if authority.startswith("["):
         end = authority.find("]")
         if end == -1:
-            return f"{LOCAL_HTTP_URL} has an unclosed IPv6 bracket"
+            return f"{setting_name} has an unclosed IPv6 bracket"
         bracketed_host = authority[1:end]
         tail = authority[end + 1 :]
         if bracketed_host != "::1":
-            return f"{LOCAL_HTTP_URL} host must be 127.0.0.1, localhost, or [::1]"
+            return f"{setting_name} host must be 127.0.0.1, localhost, or [::1]"
         if tail and (not tail.startswith(":") or not tail[1:].isascii() or not tail[1:].isdigit()):
-            return f"{LOCAL_HTTP_URL} has an invalid port"
+            return f"{setting_name} has an invalid port"
     else:
         if "[" in authority or "]" in authority:
-            return f"{LOCAL_HTTP_URL} has malformed brackets"
+            return f"{setting_name} has malformed brackets"
         if ":" in authority:
             parts = authority.split(":")
             if len(parts) != 2 or not parts[1] or not parts[1].isascii() or not parts[1].isdigit():
-                return f"{LOCAL_HTTP_URL} has an invalid port"
+                return f"{setting_name} has an invalid port"
 
     parsed = urllib.parse.urlsplit(value)
     if parsed.scheme.lower() != "http":
-        return f"{LOCAL_HTTP_URL} must use the http:// scheme"
+        return f"{setting_name} must use the http:// scheme"
     if parsed.username is not None or parsed.password is not None:
-        return f"{LOCAL_HTTP_URL} must not include userinfo"
+        return f"{setting_name} must not include userinfo"
     if parsed.query or parsed.fragment:
-        return f"{LOCAL_HTTP_URL} must not include a query string or fragment"
+        return f"{setting_name} must not include a query string or fragment"
 
     hostname = parsed.hostname
     if hostname not in _ALLOWED_HOSTS:
-        return f"{LOCAL_HTTP_URL} host must be 127.0.0.1, localhost, or [::1]"
+        return f"{setting_name} host must be 127.0.0.1, localhost, or [::1]"
 
     try:
         port = parsed.port
     except ValueError:
-        return f"{LOCAL_HTTP_URL} has an invalid port"
+        return f"{setting_name} has an invalid port"
     if port is None:
         port = 80
     if not (1 <= port <= 65535):
-        return f"{LOCAL_HTTP_URL} port must be between 1 and 65535"
+        return f"{setting_name} port must be between 1 and 65535"
 
     if parsed.path not in _ALLOWED_PATHS:
-        return f"{LOCAL_HTTP_URL} path must be empty, '/', '/v1', or '/v1/'"
+        return f"{setting_name} path must be empty, '/', '/v1', or '/v1/'"
 
     host_display = f"[{hostname}]" if ":" in hostname else hostname
     host_header = host_display if port == 80 else f"{host_display}:{port}"
     return _ParsedUrl(base_url=f"http://{host_header}", host=hostname, port=port, host_header=host_header)
 
 
-def local_http_url_problem(value: str) -> str | None:
+def local_http_url_problem(value: str, *, setting_name: str = LOCAL_HTTP_URL) -> str | None:
     """Why `value` is not a valid loopback local-HTTP base URL, else None."""
-    parsed = _parse_url(value)
+    parsed = _parse_url(value, setting_name=setting_name)
     return parsed if isinstance(parsed, str) else None
 
 
@@ -282,16 +301,38 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         raise _RedirectError(code)
 
 
-def _resolve_loopback_targets(host: str, port: int) -> list[tuple[int, int, int, Any]] | LocalHttpError:
-    """Resolve `(host, port)` and verify EVERY returned IP is loopback before connecting."""
-    try:
-        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except OSError as exc:
-        return LocalHttpError(
-            f"Could not resolve {host}: {_one_line_printable(str(exc))}",
-            status=None,
-            kind="provider_down",
-        )
+def _resolve_loopback_targets(
+    host: str, port: int, *, deadline: float
+) -> list[tuple[int, int, int, Any]] | LocalHttpError:
+    """Resolve `(host, port)` within `deadline` and verify EVERY returned IP is loopback before connecting."""
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return LocalHttpError("Local HTTP request timed out", status=None, kind="provider_down")
+
+    result_box: list[Any] = []
+    error_box: list[BaseException] = []
+
+    def _resolve() -> None:
+        try:
+            result_box.append(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
+        except BaseException as exc:
+            error_box.append(exc)
+
+    thread = threading.Thread(target=_resolve, daemon=True)
+    thread.start()
+    thread.join(remaining)
+    if thread.is_alive():
+        return LocalHttpError("Local HTTP request timed out", status=None, kind="provider_down")
+    if error_box:
+        exc = error_box[0]
+        if isinstance(exc, OSError):
+            return LocalHttpError(
+                f"Could not resolve {host}: {_one_line_printable(str(exc))}",
+                status=None,
+                kind="provider_down",
+            )
+        raise exc
+    infos = result_box[0]
     if not infos:
         return LocalHttpError(f"Could not resolve {host}: no addresses returned", status=None, kind="provider_down")
 
@@ -366,11 +407,11 @@ def _request_loopback(
     max_bytes: int,
     fail_on_overflow: bool,
 ) -> tuple[int, bytes] | LocalHttpError:
-    targets = _resolve_loopback_targets(parsed.host, parsed.port)
+    deadline = time.monotonic() + timeout
+    targets = _resolve_loopback_targets(parsed.host, parsed.port, deadline=deadline)
     if isinstance(targets, LocalHttpError):
         return targets
 
-    deadline = time.monotonic() + timeout
     last_connect_err: OSError | None = None
 
     for target in targets:
@@ -468,6 +509,8 @@ def _check_wav_bounds(raw: bytes) -> str | None:
     """Verify WAV readability, sample-rate bounds, and projected 24 kHz frame count before resampling."""
     if not raw:
         return "Local HTTP server returned empty audio"
+    from scipy.io import wavfile
+
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", wavfile.WavFileWarning)
@@ -537,3 +580,93 @@ def synthesize_local_http(
             status=200,
             kind="other",
         )
+
+
+def find_local_http_asr(environ: Mapping[str, str]) -> LocalHttpAsr | str:
+    """Presence only (zero network I/O): resolve ASR URL (fallback to TTS URL when unset) and ASR model."""
+    asr_url = resolve_setting(LOCAL_HTTP_ASR_URL, environ)
+    if asr_url.problem is not None:
+        return asr_url.problem
+    if asr_url.value is not None:
+        raw_url, url_setting_name = asr_url.value, LOCAL_HTTP_ASR_URL
+    else:
+        shared_url = resolve_setting(LOCAL_HTTP_URL, environ)
+        if shared_url.value is None:
+            return shared_url.problem or (
+                f"{LOCAL_HTTP_ASR_URL} (or {LOCAL_HTTP_URL}) is not set. "
+                f"Run: scenevoice tools set {LOCAL_HTTP_ASR_URL} http://127.0.0.1:8000"
+            )
+        raw_url, url_setting_name = shared_url.value, LOCAL_HTTP_URL
+
+    parsed = _parse_url(raw_url, setting_name=url_setting_name)
+    if isinstance(parsed, str):
+        return parsed
+
+    model_setting = resolve_setting(LOCAL_HTTP_ASR_MODEL, environ)
+    if model_setting.problem is not None:
+        return model_setting.problem
+    model_explicit = model_setting.value is not None
+    model = model_setting.value.strip() if model_setting.value is not None else LOCAL_HTTP_DEFAULT_ASR_MODEL
+    return LocalHttpAsr(base_url=parsed.base_url, model=model, model_explicit=model_explicit)
+
+
+def _build_asr_multipart(model: str, wav: bytes) -> tuple[str, bytes]:
+    model_bytes = model.encode("utf-8")
+    while True:
+        boundary = f"scenevoice-{secrets.token_hex(16)}"
+        boundary_bytes = boundary.encode("ascii")
+        if boundary_bytes not in wav and boundary_bytes not in model_bytes:
+            break
+
+    delimiter = b"--" + boundary_bytes + b"\r\n"
+    parts = [
+        (
+            delimiter
+            + b'Content-Disposition: form-data; name="file"; filename="scene.wav"\r\n'
+            + b"Content-Type: audio/wav\r\n\r\n"
+            + wav
+            + b"\r\n"
+        ),
+        delimiter + b'Content-Disposition: form-data; name="model"\r\n\r\n' + model_bytes + b"\r\n",
+        delimiter + b'Content-Disposition: form-data; name="response_format"\r\n\r\nverbose_json\r\n',
+        delimiter + b'Content-Disposition: form-data; name="timestamp_granularities[]"\r\n\r\nword\r\n',
+        b"--" + boundary_bytes + b"--\r\n",
+    ]
+    return f"multipart/form-data; boundary={boundary}", b"".join(parts)
+
+
+def transcribe_local_http(
+    base_url: str,
+    model: str,
+    wav: bytes,
+    *,
+    timeout: float = LOCAL_HTTP_TIMEOUT,
+) -> bytes | LocalHttpError:
+    """POST `/v1/audio/transcriptions` on a loopback server and return raw 200 response bytes or `LocalHttpError`."""
+    if not wav:
+        return LocalHttpError("Local HTTP ASR audio must not be empty", status=None, kind="invalid_input")
+    if len(wav) > LOCAL_HTTP_ASR_MAX_UPLOAD_BYTES:
+        return LocalHttpError(
+            f"Local HTTP ASR audio upload exceeded {LOCAL_HTTP_ASR_MAX_UPLOAD_BYTES} bytes",
+            status=None,
+            kind="other",
+        )
+    parsed = _parse_url(base_url, setting_name=LOCAL_HTTP_ASR_URL)
+    if isinstance(parsed, str):
+        return LocalHttpError(parsed, status=None, kind="other")
+
+    content_type, body = _build_asr_multipart(model, wav)
+    res = _request_loopback(
+        parsed,
+        "POST",
+        "/v1/audio/transcriptions",
+        headers={"Content-Type": content_type},
+        body=body,
+        timeout=timeout,
+        max_bytes=LOCAL_HTTP_ASR_MAX_RESPONSE_BYTES,
+        fail_on_overflow=True,
+    )
+    if isinstance(res, LocalHttpError):
+        return res
+    _status, raw = res
+    return raw

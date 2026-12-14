@@ -8,9 +8,7 @@ from scenevoice.synth.run_preflight import run_preflight
 
 MODULE = "scenevoice.synth.run_preflight"
 ENV = {
-    "GOOGLE_CLOUD_PROJECT": "proj",
-    "GOOGLE_CLOUD_LOCATION": "loc",
-    "VERTEX_AUTHORIZATION_KEY": "dummy-key-value",
+    "ELEVENLABS_API_KEY": "dummy-key-value",
 }
 
 

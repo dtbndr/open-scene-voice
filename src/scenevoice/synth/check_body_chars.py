@@ -7,12 +7,20 @@ from scenevoice.validation import Violation
 _RULE = "synth-limit"
 
 
-def check_body_chars(scenes: Sequence[PlanScene], model: str) -> Violation | None:
+def check_body_chars(
+    scenes: Sequence[PlanScene], model: str, *, default_limit: int | None = None
+) -> Violation | None:
     """Every scene body alone against the model's code-point limit.
 
     Assumes encodable text (the plan check runs first); ignores the scene count.
+    Raises KeyError(model) when `model` is not in CHAR_LIMITS and `default_limit` is None.
     """
-    limit = CHAR_LIMITS[model]
+    if model in CHAR_LIMITS:
+        limit = CHAR_LIMITS[model]
+    elif default_limit is not None:
+        limit = default_limit
+    else:
+        raise KeyError(model)
     offenders = []
     for scene in scenes:
         size = len(scene.body)

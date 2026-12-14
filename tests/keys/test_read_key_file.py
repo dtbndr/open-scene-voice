@@ -44,11 +44,8 @@ def test_missing_file_is_empty_result(tmp_path):
     assert read_key_file(tmp_path / "nope", None) == {}
 
 
-def test_five_names_parsed_with_comments_blanks_and_quotes(tmp_path):
+def test_known_names_parsed_with_comments_blanks_and_quotes(tmp_path):
     assert read_key_file(write(tmp_path, FIVE), None) == {
-        "GOOGLE_CLOUD_PROJECT": "my-project",
-        "GOOGLE_CLOUD_LOCATION": "us-central1",
-        "VERTEX_AUTHORIZATION_KEY": "vk-1",
         "ELEVENLABS_API_KEY": "el-1",
         "OPENROUTER_API_KEY": "",
     }

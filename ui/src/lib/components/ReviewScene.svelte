@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Slider } from '@skeletonlabs/skeleton-svelte';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
@@ -6,13 +7,14 @@
   import Play from '@lucide/svelte/icons/play';
   // The review screen's body (owner ruling 5, WS57): the scene list with each scene's state next to the player, the text
   // of the scene being played, Prev and Next, Sounds good and Redo. Choosing a scene in the list plays it and plays on through
-  // the voiced scenes after it; Prev and Next only move (no autoplay). The one shared player does the playing (Play/Pause and
-  // a seek bar here), and the line it is speaking is lit in the text. A changed `nonce` (a finished redo) resets the ear-check.
+  // the voiced scenes after it; Prev halts, Next autoplays after listening. The one shared player does the playing (Play/Pause
+  // and a Skeleton Slider here), and the line it is speaking is lit in the text. A changed `nonce` (a finished redo) resets the ear-check.
   import type { AudioScene, AudioSettings } from '$lib/api/types';
   import { FOCUS_RING, PANEL } from '$lib/shell/surfaces';
   import { PROGRESS_WORDS } from '$lib/voice/flow';
   import {
     REVIEW_WORDS,
+    formatClock,
     lineBadge,
     SCENE_LIST_WORDS,
     TEXT_NOT_CHECKED,
@@ -120,7 +122,7 @@
 
 <!-- The nav sits out of the row sizing (absolute in its grid cell), so the scene section alone sets the row height and the list scrolls. -->
 <div class="grid grid-cols-[16rem_minmax(0,1fr)] gap-6">
-  <div class="relative">
+  <div class="relative min-h-64">
   <nav class="{PANEL} absolute inset-0 flex flex-col" aria-label={SCENE_LIST_WORDS.title}>
     <h2 class="h6 shrink-0">{SCENE_LIST_WORDS.title}</h2>
     <ul bind:this={listEl} class="min-h-0 flex-1 space-y-1 overflow-y-auto">
@@ -155,31 +157,46 @@
         <button type="button" class="btn preset-tonal {FOCUS_RING}" onclick={ontoggle}>
           {#if playing}<Pause size={16} aria-hidden="true" />{PROGRESS_WORDS.pause}{:else}<Play size={16} aria-hidden="true" />{PROGRESS_WORDS.play}{/if}
         </button>
-        <input
-          type="range"
-          class="w-full {FOCUS_RING}"
-          aria-label={REVIEW_WORDS.position}
-          min="0"
+        <Slider
+          class="flex-1"
+          value={[loaded ? Math.min(Math.max(position, 0), Math.max(duration, 1)) : 0]}
+          min={0}
           max={Math.max(duration, 1)}
-          step="100"
-          value={position}
+          step={100}
           disabled={!loaded}
-          oninput={(event) => onseek(Number(event.currentTarget.value))}
-        />
+          aria-label={[REVIEW_WORDS.position]}
+          onValueChange={(details) => onseek(details.value[0] ?? 0)}
+        >
+          <Slider.Control>
+            <Slider.Track>
+              <Slider.Range />
+            </Slider.Track>
+            <Slider.Thumb index={0} class={FOCUS_RING}>
+              <Slider.HiddenInput />
+            </Slider.Thumb>
+          </Slider.Control>
+        </Slider>
+        <span class="shrink-0 text-xs tabular-nums opacity-70">
+          {duration > 0 ? `${formatClock(loaded ? position : 0)} / ${formatClock(duration)}` : '0:00 / —'}
+        </span>
       </div>
     {:else}
       <p>{REVIEW_WORDS.notVoiced}</p>
     {/if}
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         {#if entry?.voiced}
           <button
             type="button"
             class="btn {approved ? 'preset-tonal-success' : primary ? 'preset-filled-primary-500' : 'preset-tonal'} {FOCUS_RING}"
             aria-pressed={approved}
+            title={!approved && !played ? 'Play this scene first' : undefined}
             onclick={onapprove}
             disabled={!approved && !played}
           >{#if approved}✓&nbsp;{/if}{REVIEW_WORDS.approve}</button>
+          {#if !approved && !played}
+            <span class="self-center text-xs opacity-60">Play to enable</span>
+          {/if}
         {/if}
         {#if redo !== 'hidden'}
           <button type="button" class="btn preset-tonal {FOCUS_RING}" onclick={onredo} disabled={redo === 'busy' || redo === 'aligning'}>{REVIEW_WORDS.redo}</button>

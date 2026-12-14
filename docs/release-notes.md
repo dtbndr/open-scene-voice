@@ -2,6 +2,45 @@
 
 Changes that users of the `scenevoice` command will notice. Backward compatibility is not kept between releases; anything that changes how you run a command is listed here.
 
+## 0.6.0 (2026-12-14)
+
+### New
+
+- Added instant voice auditioning across the CLI and local web client:
+  - `scenevoice speak [TEXT] --model MODEL --voice VOICE [--instruction TEXT] --out FILE [--progress text|json]` synthesizes a single short passage (up to 1,000 characters via argument or stdin) and writes one WAV atomically without creating a project, plan, or pack. Supports all local and hosted TTS providers with the same key, voice, and local-tool rules as `synth`.
+  - Added a top-level **Try** screen (`/try` in `scenevoice web`) to type or edit a short sample, pick any local or hosted model, voice, and style, and play it back immediately without creating a project or learning `## ` scene headings.
+  - Added an inline **Test this voice** panel on each project's **Voice** screen (prefilled from Scene 1's body text, hidden when locked or while voicing). Hosted auditions confirm character count and model before spending quota; local auditions play immediately with no saved keys, and ephemeral audition clips are removed when `scenevoice web` stops.
+- Added a one-click **Load sample script** starter on an empty project's **Script** screen in `scenevoice web`, inserting a 3-scene sample script in valid `## Scene` format so first-time users can move straight to **Voice** without authoring headings from scratch.
+- Added direct Deepgram TTS (`scenevoice synth --model deepgram-aura-2` and `--model deepgram-flux`, using `DEEPGRAM_API_KEY` via `POST https://api.deepgram.com/v1/speak` and `POST https://api.deepgram.com/v2/speak` with `encoding=linear16&container=none&sample_rate=24000` written as 24 kHz mono 16-bit WAV):
+  - `deepgram-aura-2` accepts `aura-2-*` voice slugs (for example `aura-2-thalia-en`) and `deepgram-flux` accepts `flux-*` voice slugs (for example `flux-haley-en`), with a 2,000-character scene cap, no `--instruction` support, and hosted OpenRouter alignment by default (`--aligner local` and `--aligner local-http` remain available).
+  - Updated the web **Voice** and **Review** screens with Deepgram Aura-2 / Flux selection and Deepgram-specific failure recovery.
+- Added single-key OpenRouter TTS (`scenevoice synth --model <author/slug>`, using `OPENROUTER_API_KEY` via `POST https://openrouter.ai/api/v1/audio/speech` with `response_format: "pcm"` written as 24 kHz mono 16-bit WAV):
+  - Curated Gemini presets `google/gemini-3.8-flash-tts` and `google/gemini-3.8-flash-lite-tts` with the 30 prebuilt Gemini voices (default `Leda`, 8,000 UTF-8 byte cap, optional `--instruction`).
+  - Escape hatch for any other OpenRouter `author/slug` TTS model (for example `openai/gpt-4o-mini-tts` or `fish-audio/s3-pro:free`), with a free-form voice name, 10,000-character cap, and optional `--instruction`.
+  - OpenRouter `scenevoice synth` requests `timestamp_granularities: ["word"]` and saves captured word timings as `WordAlignment` in `synth_record.json` so `scenevoice align` and the web **Review** screen reuse them at zero extra transcription cost (`0` scenes listened to); models that reject word timestamps retry once without them and latch off for the rest of the run (never retrying auth, quota, rate-limit, or server errors).
+  - Updated the web **Voice** and **Try** screens with the curated Gemini presets plus an **Other OpenRouter model** option.
+- Added cross-platform uninstall instructions for `scenevoice` and `scenevoice-local` (packages, cached local models, config/keys/tool settings, and optional project workspace) in [`docs/install.md#uninstall`](install.md#uninstall), linked from `docs/local-tools.md` and `README.md`.
+- Added and integrated the standalone cross-platform `scenevoice-local` companion package (`packages/scenevoice-local/`) for zero-config offline synthesis and line timing (strict BYOLI — root `scenevoice` declares zero ML dependencies, auto-detects `scenevoice-local` on `PATH`, and releases now ship dual wheels `scenevoice-*.whl` and `scenevoice_local-*.whl`):
+  - `scenevoice-local` (built on `sherpa-onnx>=2.0`, `espeakng-loader`, `phonemizer-fork`, and `faster-whisper`) provides `setup [--voice-pack kokoro|kitten|piper] [--skip-asr] [--force]` to download and stage built-in ONNX TTS packs, `espeak-ng-data`, and Whisper `base.en`; `status [--json] [--tts-model ...]` to inspect cached models strictly offline without loading ML weights; and `serve [--mode all|tts|asr] [--tts-model ...] [--port 0]` to run a strict-offline loopback-only OpenAI-compatible HTTP server (`/health`, `/v1/models`, `/v1/audio/speech`, `/v1/audio/transcriptions`) with a clean OS fd-1 `READY http://127.0.0.1:<port>` handshake and graceful signal teardown.
+  - `scenevoice synth` adds `--model local-kokoro`, `local-kitten`, `local-piper`, and `local-custom` (using `SCENEVOICE_LOCAL_TTS_MODEL`, pinned in `synth_record.json`). SceneVoice starts `scenevoice-local serve` on demand over loopback HTTP for each run and tears down its process group on exit or cancellation.
+  - `scenevoice align` splits local alignment into `--aligner local` (on-demand `scenevoice-local` Whisper `base.en`) and `--aligner local-http` (operator-configured loopback ASR server via `SCENEVOICE_LOCAL_HTTP_ASR_URL`, falling back to `SCENEVOICE_LOCAL_HTTP_URL`, optional `SCENEVOICE_LOCAL_HTTP_ASR_MODEL`, default `whisper-1`). When `--aligner` is omitted, local starter packs route to `local`, `local-http` packs route to `local-http`, and hosted packs route to `openrouter`; local aligners never read saved API keys or fall back to hosted OpenRouter.
+  - `scenevoice tools status|check|set|remove` now detects `scenevoice-local` (cached packs, voices, and ASR readiness) and manages `SCENEVOICE_LOCAL_TTS_MODEL` alongside `local-http` / `local-http-asr`. The web **Local tools**, **Voice**, and **Review** screens present a simplified Main/Advanced flow for `scenevoice-local` with OS-aware 1-paste setup cards and single-source `docs/local-tools.md`.
+
+### Changed
+
+- Polished the local web client UI/UX and improved CLI / **Generate** startup responsiveness:
+  - Lazy-imported `scipy` and `numpy` on demand (cutting CLI cold start ~5–7x) and streamlined **Voice** **Next: Generate** preparation (keyless local models skip `api.keys()`, hosted models run key and project checks in parallel with a `Preparing...` spinner).
+  - Tucked inline **Test this voice** on **Voice** into a Skeleton `Collapsible` with a tonal `Play sample` CTA (keeping **Next: Generate** as the single primary CTA), standardized Skeleton `.placeholder` page loading states and `LoaderCircle` button spinners, switched **Local tools** setup selectors to Skeleton `SegmentedControl`, enforced one primary CTA per screen, and added per-route browser tab titles.
+  - Updated **Review** so **Next scene** autoplays the next voiced scene after you have played a scene in that visit (while **Previous scene** still halts), replaced the native range input with a Skeleton `Slider` and `M:SS / M:SS` clock that shows each voiced scene's WAV duration before playback, gave the scene list a `min-h-64` floor, and added a `Play to enable` cue on `Sounds good`.
+  - Updated **Script** with a `Cmd/Ctrl+S` save shortcut, a `Saving...` button spinner, and warning styling on `Changes not saved`.
+- Updated the web **Keys** screen to manage 3 hosted keys (`OPENROUTER_API_KEY` for Voice, Align, and Beats; `DEEPGRAM_API_KEY` for Voice; and `ELEVENLABS_API_KEY` for Voice), added a free local-voices callout linking to **Local tools** (`/tools`) and **Try a voice** (`/try`), and added a post-save **Continue to Projects** button that appears once a key is saved on first launch or during that visit (replacing **Skip for now**).
+- Replaced the forced first-launch redirect from **Projects** (`/`) to **Keys** (`/keys`) with a conditional voice-setup card on **Projects** whenever no API key is saved and no local voice tool (`scenevoice-local` or `local-http`) is ready, linking to **Local tools**, **Keys**, and **Try a voice** (`/try`).
+
+### Removed
+
+- Retired Google Vertex AI / AI Studio TTS (`gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `VERTEX_AUTHORIZATION_KEY`) and the `--language` / `language` option across the CLI, `synth_record.json`, web server, and web client. Use OpenRouter (`google/gemini-3.8-flash-tts` or `google/gemini-3.8-flash-lite-tts` with `OPENROUTER_API_KEY`) for Gemini voices instead.
+- Retired the `scenevoice-hf-tts` companion package (`--model hf-tts`, `SCENEVOICE_HF_TTS_MODEL`), the `piper` provider (`--model piper`, `SCENEVOICE_PIPER_VOICES_DIR`), and `whisper-cli` (`SCENEVOICE_WHISPER_MODEL`) across the CLI, web client, setup recipes, and docs. Hosted providers (`OpenRouter`, `Deepgram`, `ElevenLabs`) and local providers (`scenevoice-local` and `local-http` TTS + ASR) remain available.
+
 ## 0.5.1 (2026-12-09)
 
 ### New

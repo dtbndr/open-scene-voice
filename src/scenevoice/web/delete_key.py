@@ -10,7 +10,7 @@ from .response import Response
 from .route_table import Handler
 
 
-def delete_key(run: CliRunner, lock: threading.Lock, region: str, ignored: list[str]) -> Handler:
+def delete_key(run: CliRunner, lock: threading.Lock, ignored: list[str]) -> Handler:
     """DELETE /api/keys/NAME: `keys remove NAME` under the same lock as PUT, then a fresh status."""
 
     def handle(request: Request) -> Response:
@@ -21,6 +21,6 @@ def delete_key(run: CliRunner, lock: threading.Lock, region: str, ignored: list[
             result = run(["keys", "remove", name], None)
         if result.timed_out or result.returncode != 0:
             return keys_failure(result)
-        return read_keys(run, region, ignored, after_write=True)
+        return read_keys(run, ignored, after_write=True)
 
     return handle

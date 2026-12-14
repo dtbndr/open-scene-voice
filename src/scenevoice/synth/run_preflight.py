@@ -19,7 +19,7 @@ from scenevoice.synth.load_record import load_record
 from scenevoice.synth.preflight_result import PreflightResult
 from scenevoice.synth.prepare_out_dir import prepare_out_dir
 from scenevoice.synth.probe_out_dir import probe_out_dir
-from scenevoice.synth.provider_registry import VERTEX, BodyCheck, ProviderSpec
+from scenevoice.synth.provider_registry import ELEVENLABS, BodyCheck, ProviderSpec
 from scenevoice.synth.read_plan_input import read_plan_input
 from scenevoice.synth.record_entry import RecordEntry
 from scenevoice.synth.record_settings import RecordSettings
@@ -62,7 +62,7 @@ def run_preflight(
     out_dir: str | Path,
     scene: int | Sequence[int] | None = None,
     *,
-    spec: ProviderSpec = VERTEX,
+    spec: ProviderSpec = ELEVENLABS,
     body_check: BodyCheck | None = None,
     settings: RecordSettings | None = None,
     note: Callable[[str], None] = lambda text: None,
@@ -72,8 +72,8 @@ def run_preflight(
 ) -> PreflightResult | str:
     """Contract steps 1-7 in order; the first failure returns its message (no prefix, no key values).
 
-    Only the scene-mode settings mismatch echoes values: the recorded and passed voice, model,
-    language and instruction.
+    Only the scene-mode settings mismatch echoes values: the recorded and passed voice, model
+    and instruction.
     """
     if plan_path is None:
         try:
@@ -146,12 +146,6 @@ def run_preflight(
                         mismatch = settings_mismatch(ordinal, recorded, settings)
                         if mismatch is not None:
                             return mismatch
-                if settings.model_ref is not None:
-                    for entry in entries:
-                        if entry.model == "hf-tts" and entry.model_ref != settings.model_ref:
-                            mismatch = settings_mismatch(entry.ordinal, entry, settings)
-                            if mismatch is not None:
-                                return mismatch
                 for ordinal in requested:
                     if ordinal not in by_ordinal:
                         note(missing_entry_note(ordinal))

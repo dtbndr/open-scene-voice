@@ -1,10 +1,9 @@
-"""Stdlib HTTP POST transport for the Vertex adapter.
+"""Stdlib HTTP POST transport for hosted TTS adapters.
 
 Every failure becomes ProviderError. The transport redacts the credential values
 it was given in secret headers from an HTTP error body before cutting the excerpt,
-so a key straddling the cut cannot leave a fragment. The real network call is
-covered only by WS10 live acceptance; tests exercise `_map_error` and `_post_with`
-with locally built errors and a stub opener.
+so a key straddling the cut cannot leave a fragment. Tests exercise `_map_error`
+and `_post_with` with locally built errors and a stub opener.
 """
 
 import http.client
@@ -23,7 +22,7 @@ _DETAIL_CHARS = 200
 
 
 def _map_error(
-    exc: Exception, *, label: str = "Vertex", secrets: tuple[str, ...] = ()
+    exc: Exception, *, label: str = "Provider", secrets: tuple[str, ...] = ()
 ) -> ProviderError:
     """Turn a transport exception into a one-line ProviderError."""
     if isinstance(exc, urllib.error.HTTPError):
@@ -68,7 +67,7 @@ def _post_with(
     body: bytes,
     timeout: float,
     *,
-    label: str = "Vertex",
+    label: str = "Provider",
     expect_status: int | None = None,
     opener: Callable[..., Any] = urllib.request.urlopen,
 ) -> bytes:

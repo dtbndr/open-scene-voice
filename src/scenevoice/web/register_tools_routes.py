@@ -61,7 +61,7 @@ def _put_tool_setting(run: CliRunner, lock: threading.Lock, cache: ToolsCache) -
         if result.timed_out or result.returncode != 0:
             return _tools_failure(result)
         cache.refresh_settings()
-        cache.start_check([SETTING_TOOLS[name]])
+        cache.start_check(SETTING_TOOLS[name])
         return _tools_response(cache)
 
     return handle
@@ -77,7 +77,7 @@ def _delete_tool_setting(run: CliRunner, lock: threading.Lock, cache: ToolsCache
         if result.timed_out or result.returncode != 0:
             return _tools_failure(result)
         cache.refresh_settings()
-        cache.start_check([SETTING_TOOLS[name]])
+        cache.start_check(SETTING_TOOLS[name])
         return _tools_response(cache)
 
     return handle

@@ -7,6 +7,7 @@
   import { estimateLine } from '$lib/align/estimate';
   import type { ReviewAlign } from '$lib/align/review-align.svelte';
   import { ALIGN_WORDS } from '$lib/align/words';
+  import { isLocalAligner } from '$lib/pack/rules';
   import { PACK_WORDS } from '$lib/pack/words';
   import { DIALOG_ACTIONS, DIALOG_BACKDROP, DIALOG_PANEL, DIALOG_POSITIONER, DIALOG_TITLE, FOCUS_RING } from '$lib/shell/surfaces';
 
@@ -16,6 +17,7 @@
   const choice = $derived(align.dialogChoice);
   const OPTIONS = [
     { value: 'local', label: PACK_WORDS.optionLocal, hint: PACK_WORDS.hintLocal },
+    { value: 'local-http', label: PACK_WORDS.optionLocalHttp, hint: PACK_WORDS.hintLocalHttp },
     { value: 'openrouter', label: PACK_WORDS.optionOpenRouter, hint: PACK_WORDS.hintOpenRouter }
   ] as const;
 </script>
@@ -30,7 +32,7 @@
           <fieldset class="space-y-3">
             <legend class="sr-only">{ALIGN_WORDS.dialogTitle}</legend>
             {#each OPTIONS as option (option.value)}
-              {@const unavailable = option.value === 'local' && frozen.snapshots.local === null}
+              {@const unavailable = isLocalAligner(option.value) && frozen.snapshots[option.value] === null}
               <label class="flex items-start gap-3">
                 <input class="radio mt-1" type="radio" name="review-aligner" value={option.value} checked={choice === option.value} disabled={unavailable} onchange={() => align.choose(option.value)} />
                 <span>
@@ -40,7 +42,7 @@
               </label>
             {/each}
           </fieldset>
-          {#if frozen.snapshots.local === null}
+          {#if frozen.snapshots.local === null && frozen.snapshots['local-http'] === null}
             <p class="text-sm" role="status">{align.rules?.localChecking ? ALIGN_WORDS.checking : PACK_WORDS.localNotReady}</p>
           {/if}
           {#if choice === 'openrouter'}

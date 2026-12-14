@@ -1,13 +1,13 @@
 // The confirmation snapshot (U8): the numbers a creator confirms are computed once from the detail, mirroring the
 // server's job_scenes / job_echo / align_echo, then frozen. The start body is built from the snapshot alone.
-import type { JobKind, JobMode, ProjectDetail, StartBody } from './types';
+import type { Aligner, JobKind, JobMode, ProjectDetail, StartBody } from './types';
+import { isLocalAligner } from '../pack/rules';
 
 export interface SnapshotInputs {
   voice?: string;
-  language?: string;
   instruction?: string;
   /** align only: the aligner the echo is computed for. */
-  aligner?: 'local' | 'openrouter';
+  aligner?: Aligner;
 }
 
 export interface Snapshot {
@@ -19,9 +19,8 @@ export interface Snapshot {
   readonly model: string | null;
   readonly revision: string | null;
   readonly voice: string | null;
-  readonly language: string | null;
   readonly instruction: string | null;
-  readonly aligner: 'local' | 'openrouter' | null;
+  readonly aligner: Aligner | null;
 }
 
 function need<T>(value: T | null | undefined, what: string): T {
@@ -55,9 +54,9 @@ export function snapshotFor(
     return Object.freeze(blank(kind, mode));
   }
   if (kind === 'align') {
-    // The local aligner is free: its echo is 0 scenes whatever the count says (the count is what OpenRouter would listen to).
+    // Local aligners (starter and local-http) are free: their echo is 0 scenes whatever the count says (the count is what OpenRouter would listen to).
     const aligner = inputs.aligner ?? null;
-    scenes = aligner === 'local' ? 0 : count(detail.line_markers?.listen_scenes, 'listen_scenes');
+    scenes = isLocalAligner(aligner) ? 0 : count(detail.line_markers?.listen_scenes, 'listen_scenes');
     return Object.freeze({ ...blank(kind, mode), scenes, revision, aligner });
   }
 
@@ -86,7 +85,6 @@ export function snapshotFor(
     model: chosenModel,
     revision,
     voice,
-    language: withText ? (inputs.language || null) : null,
     instruction: withText ? (inputs.instruction || null) : null
   });
 }
@@ -101,7 +99,6 @@ function blank(kind: JobKind, mode: JobMode | null) {
     model: null,
     revision: null,
     voice: null,
-    language: null,
     instruction: null,
     aligner: null
   } as {
@@ -113,9 +110,8 @@ function blank(kind: JobKind, mode: JobMode | null) {
     model: string | null;
     revision: string | null;
     voice: string | null;
-    language: string | null;
     instruction: string | null;
-    aligner: 'local' | 'openrouter' | null;
+    aligner: Aligner | null;
   };
 }
 
@@ -134,7 +130,6 @@ export function startBody(snapshot: Snapshot): StartBody {
   const mode = need(snapshot.mode, 'mode');
   if (mode === 'rest') return { kind, mode, confirm };
   const body: StartBody = { kind, mode, voice: need(snapshot.voice, 'voice'), model, confirm };
-  if (snapshot.language) body.language = snapshot.language;
   if (snapshot.instruction) body.instruction = snapshot.instruction;
   return body;
 }

@@ -1,0 +1,23 @@
+{
+  "observed": "2026-12-12",
+  "note": "Observed OpenRouter /api/v1/audio/speech JSON response shape for fish-audio/s3-pro:free with timestamp_granularities=['word'] and omitted voice. The 'audio' field holds compact synthetic 44.1 kHz mono PCM bytes for offline tests (replace with >=2.24s synthetic PCM when asserting unclamped word timings).",
+  "request": {
+    "model": "fish-audio/s3-pro:free",
+    "input": "Hello from SceneVoice live probe.",
+    "response_format": "pcm",
+    "timestamp_granularities": ["word"]
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "response": {
+    "audio": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "media_type": "audio/pcm;rate=44100;channels=1",
+    "words": [
+      {"text": "Hello", "start": 0, "end": 0.4},
+      {"text": "from", "start": 0.4, "end": 0.64},
+      {"text": "SceneVoice", "start": 0.64, "end": 1.44},
+      {"text": "live", "start": 1.44, "end": 1.84},
+      {"text": "probe", "start": 1.84, "end": 2.24}
+    ]
+  }
+}

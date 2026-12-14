@@ -7,7 +7,7 @@ import stat
 from pathlib import Path
 from typing import Any
 
-from record_helper import eleven_entry, gemini_entry, write_record
+from record_helper import eleven_entry, local_http_entry, write_record
 
 from scenevoice.web import CliResult
 
@@ -55,7 +55,7 @@ def put_wavs(directory: Path, wavs: dict[int, bytes]) -> None:
 
 def put_record(directory: Path, bodies: list[str], wavs: dict[int, bytes], eleven: bool = False) -> None:
     entries = [
-        eleven_entry(n, data, bodies[n - 1]) if eleven else gemini_entry(n, data) for n, data in sorted(wavs.items())
+        eleven_entry(n, data, bodies[n - 1]) if eleven else local_http_entry(n, data) for n, data in sorted(wavs.items())
     ]
     write_record(directory, *entries)
 

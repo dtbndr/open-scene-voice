@@ -13,19 +13,14 @@ from scenevoice.synth.check_instruction import check_instruction
 from scenevoice.synth.check_model import check_model
 
 PREFIX = "scenevoice synth: FAIL "
-GEMINI, LITE = "gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"
 FLASH, V4 = "eleven_flash_v2_5", "eleven_v4"
 VOICE_ID = "EXAVITQu4vr4xnSDxMaL"
-GEMINI_ENV = {
-    "GOOGLE_CLOUD_PROJECT": "proj",
-    "GOOGLE_CLOUD_LOCATION": "loc",
-    "VERTEX_AUTHORIZATION_KEY": "dummy-key-value",
-}
-EL = {"process_env": {"ELEVENLABS_API_KEY": "dummy-eleven-key"}, "voice": VOICE_ID, "model": FLASH, "language": None}
+EL_ENV = {"ELEVENLABS_API_KEY": "dummy-eleven-key"}
+EL = {"process_env": EL_ENV, "voice": VOICE_ID, "model": FLASH}
 MODEL_TEXT = check_model("nope").message
 INSTRUCTION_TEXT = check_instruction("").message
-EL_LANGUAGE_TEXT = check_elevenlabs_options("en-GB", None).message
-ALL_BAD = {"voice": "Nobody", "model": "nope", "language": "", "instruction": ""}
+EL_INSTRUCTION_TEXT = check_elevenlabs_options("calm").message
+ALL_BAD = {"voice": "Nobody", "model": "nope", "instruction": ""}
 
 
 class Recorder:
@@ -34,7 +29,7 @@ class Recorder:
         self.models = []
         self.requests = []
 
-    def factory(self, env, model):
+    def factory(self, env, model, *, directory=None):
         self.factory_calls += 1
         self.models.append(model)
 
@@ -63,12 +58,11 @@ def call(tmp_path, rec, body="hello", plan=True, **overrides):
     args = dict(
         plan_path=path,
         stdin=TtyStdin(),
-        process_env=GEMINI_ENV,
+        process_env=EL_ENV,
         dotenv_path=tmp_path / "missing.env",
         out_dir=tmp_path / "out",
-        voice="Callirrhoe",
-        model=GEMINI,
-        language="en-GB",
+        voice=VOICE_ID,
+        model=FLASH,
         instruction=None,
         provider_factory=rec.factory,
         stderr=stderr,
@@ -98,8 +92,7 @@ def assert_refused_without_io(tmp_path, capsys, rec, stdin, env_reads, code, err
     "overrides, text",
     [
         pytest.param(ALL_BAD, MODEL_TEXT, id="all-bad-model-wins"),
-        pytest.param({"instruction": ""}, INSTRUCTION_TEXT, id="instruction-alone"),
-        pytest.param({**EL, "language": "en-GB", "instruction": "calm"}, EL_LANGUAGE_TEXT, id="el-language-beats-instruction"),
+        pytest.param({**EL, "instruction": "calm"}, EL_INSTRUCTION_TEXT, id="el-instruction-refused"),
     ],
 )
 def test_options_are_checked_in_order_before_any_io(tmp_path, capsys, env_reads, overrides, text):
@@ -117,13 +110,13 @@ def test_valid_options_do_reach_the_stdin_probe_and_the_factory(tmp_path, env_re
     assert rec.factory_calls == 1 and len(env_reads) == 1
 
 
-@pytest.mark.parametrize("model", [GEMINI, LITE])
+@pytest.mark.parametrize("model", [FLASH, V4])
 def test_factory_gets_the_model_once_and_any_listed_voice_runs(tmp_path, model):
     rec = Recorder()
-    code, err = call(tmp_path, rec, model=model, voice="Zubenelgenubi")
+    code, err = call(tmp_path, rec, model=model, voice=VOICE_ID)
     assert code == 0, err
     assert rec.models == [model] and rec.factory_calls == 1
-    assert [r.voice for r in rec.requests] == ["Zubenelgenubi"]
+    assert [r.voice for r in rec.requests] == [VOICE_ID]
 
 
 @pytest.mark.parametrize(
@@ -131,30 +124,28 @@ def test_factory_gets_the_model_once_and_any_listed_voice_runs(tmp_path, model):
 )
 def test_style_reaches_the_provider_unmodified(tmp_path, style):
     rec = Recorder()
-    code, err = call(tmp_path, rec, instruction=style)
+    code, err = call(
+        tmp_path,
+        rec,
+        model="local-http",
+        voice="alloy",
+        instruction=style,
+        process_env={"SCENEVOICE_LOCAL_HTTP_URL": "http://127.0.0.1:8000", "SCENEVOICE_TOOLS_FILE": str(tmp_path / "t.env")},
+    )
     assert code == 0, err
     assert [r.instruction for r in rec.requests] == [style]
     assert [r.body for r in rec.requests] == ["hello"]
 
 
 @pytest.mark.parametrize("voice", [VOICE_ID, "Charon"])
-def test_elevenlabs_accepts_any_voice_id_and_records_no_language_or_instruction(tmp_path, voice):
+def test_elevenlabs_accepts_any_voice_id_and_records_no_instruction(tmp_path, voice):
     rec = Recorder()
     code, err = call(tmp_path, rec, **{**EL, "voice": voice})
     assert code == 0, err
     request = rec.requests[0]
-    assert request.voice == voice and request.language is None and request.instruction is None
+    assert request.voice == voice and request.instruction is None
     entry = json.loads((tmp_path / "out" / "synth_record.json").read_text())["scenes"][0]
-    assert entry["language"] is None and entry["instruction"] is None
-
-
-def test_gemini_default_language_resolves_to_en_gb_in_request_and_record(tmp_path):
-    rec = Recorder()
-    code, err = call(tmp_path, rec, language=None)
-    assert code == 0, err
-    assert rec.requests[0].language == "en-GB"
-    entry = json.loads((tmp_path / "out" / "synth_record.json").read_text())["scenes"][0]
-    assert entry["language"] == "en-GB"
+    assert "language" not in entry and entry["instruction"] is None
 
 
 def test_elevenlabs_body_limit_is_checked_before_the_keys(tmp_path):

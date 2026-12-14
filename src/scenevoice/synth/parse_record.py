@@ -1,16 +1,19 @@
 import re
 
 from scenevoice.synth.accept_alignment import accept_alignment
-from scenevoice.synth.alignment import Alignment
+from scenevoice.synth.alignment import SceneAlignment
 from scenevoice.synth.decode_json_document import decode_json_document
 from scenevoice.synth.is_text_blank import is_text_blank
+from scenevoice.synth.openrouter_alignment import (
+    WORD_ALIGNMENT_KEYS,
+    accept_word_alignment,
+)
 from scenevoice.synth.provider_registry import (
     ELEVENLABS,
-    HF_TTS,
+    OPENROUTER,
     provider_for_model,
 )
 from scenevoice.synth.record_entry import RecordEntry
-from scenevoice.tools.settings import HF_TTS_MODEL, setting_problem
 from scenevoice.validation import Violation
 
 _RULE = "synth-record"
@@ -19,9 +22,8 @@ _MESSAGE = (
     "(delete it to regenerate without a settings check)"
 )
 _KEYS = frozenset(
-    {"ordinal", "sha256", "voice", "model", "language", "instruction", "alignment"}
+    {"ordinal", "sha256", "voice", "model", "instruction", "alignment"}
 )
-_KEYS_WITH_MODEL_REF = _KEYS | {"model_ref"}
 _ALIGNMENT_KEYS = frozenset(
     {"characters", "character_start_times_seconds", "character_end_times_seconds"}
 )
@@ -29,10 +31,13 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 def _entry(item: object, previous: int) -> RecordEntry | None:
-    if not isinstance(item, dict) or set(item) not in (_KEYS, _KEYS_WITH_MODEL_REF):
+    if not isinstance(item, dict):
+        return None
+    expected_keys = _KEYS | {"custom_model"} if item.get("model") == "local-custom" else _KEYS
+    if set(item) != expected_keys:
         return None
     ordinal, sha256, voice, model = (item[k] for k in ("ordinal", "sha256", "voice", "model"))
-    language, instruction = item["language"], item["instruction"]
+    instruction = item["instruction"]
     if type(ordinal) is not int or ordinal < 1 or ordinal <= previous:
         return None
     if not isinstance(sha256, str) or _SHA256.fullmatch(sha256) is None:
@@ -41,18 +46,20 @@ def _entry(item: object, previous: int) -> RecordEntry | None:
         return None
     if not isinstance(model, str) or is_text_blank(model):
         return None
-    if language is not None and not isinstance(language, str):
-        return None
-    if instruction is not None and not isinstance(instruction, str):
-        return None
     spec = provider_for_model(model)
     if spec is None:
         return None
-    if language is not None and not spec.accepts_language:
+    if instruction is not None and not isinstance(instruction, str):
         return None
+    custom_model: str | None = None
+    if model == "local-custom":
+        raw_custom = item["custom_model"]
+        if not isinstance(raw_custom, str) or is_text_blank(raw_custom):
+            return None
+        custom_model = raw_custom
     if instruction is not None and not spec.accepts_instruction:
         return None
-    alignment: Alignment | None = None
+    alignment: SceneAlignment | None = None
     if spec is ELEVENLABS:
         raw = item["alignment"]
         if not isinstance(raw, dict) or set(raw) != _ALIGNMENT_KEYS:
@@ -61,21 +68,24 @@ def _entry(item: object, previous: int) -> RecordEntry | None:
         if isinstance(accepted, str):
             return None
         alignment = accepted
+    elif spec is OPENROUTER:
+        raw = item["alignment"]
+        if raw is not None:
+            if not isinstance(raw, dict) or set(raw) != WORD_ALIGNMENT_KEYS:
+                return None
+            accepted_word = accept_word_alignment(
+                raw["text"], raw["words"], strict_word_keys=True
+            )
+            if isinstance(accepted_word, str):
+                return None
+            alignment = accepted_word
     elif item["alignment"] is not None:
         return None
-    model_ref: str | None = None
-    if spec is HF_TTS:
-        raw_ref = item.get("model_ref")
-        if not isinstance(raw_ref, str) or setting_problem(HF_TTS_MODEL, raw_ref) is not None:
-            return None
-        model_ref = raw_ref
-    elif "model_ref" in item:
-        return None
-    return RecordEntry(ordinal, sha256, voice, model, language, instruction, alignment, model_ref)
+    return RecordEntry(ordinal, sha256, voice, model, instruction, alignment, custom_model)
 
 
 def parse_record(data: bytes) -> tuple[RecordEntry, ...] | Violation:
-    """Strictly parse synth_record.json entries (Gemini, ElevenLabs and local providers); never raises, never repairs."""
+    """Strictly parse synth_record.json entries; never raises, never repairs."""
     malformed = Violation(_RULE, _MESSAGE, line=None)
     document = decode_json_document(data)
     if isinstance(document, Violation):

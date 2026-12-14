@@ -7,6 +7,5 @@ class RecordSettings:
 
     voice: str
     model: str
-    language: str | None
     instruction: str | None
-    model_ref: str | None = None
+    custom_model: str | None = None

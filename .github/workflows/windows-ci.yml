@@ -28,10 +28,13 @@ jobs:
       - name: Run offline pytest suite
         run: .venv\Scripts\pytest.exe
 
-      - name: Build wheel and install with uv tool
+      - name: Build wheels and install with uv tool
         run: |
-          uv build --wheel
+          uv build --wheel --out-dir dist
+          uv build --wheel --out-dir dist packages/scenevoice-local
           $wheel = (Get-Item dist/scenevoice-*.whl).FullName
+          $localWheel = (Get-Item dist/scenevoice_local-*.whl).FullName
+          if (-not (Test-Path $localWheel)) { throw "Missing companion wheel" }
           uv tool install --python 3.12 $wheel
           uv tool dir --bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 

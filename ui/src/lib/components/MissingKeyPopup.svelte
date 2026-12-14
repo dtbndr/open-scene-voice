@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import type { KeyName } from '$lib/api/types';
+  import LoadingState from '$lib/components/LoadingState.svelte';
   import { afterPartialSave, KeysModel, SEND_ORDER } from '$lib/keys.svelte';
   import { DIALOG_ACTIONS, DIALOG_BACKDROP, DIALOG_PANEL, DIALOG_POSITIONER, DIALOG_TITLE, FOCUS_RING } from '$lib/shell/surfaces';
 
@@ -20,22 +22,19 @@
   // Names the server confirmed during this popup's life; a later try asks for and sends only the rest (item 15).
   let savedNames = $state.raw<KeyName[]>([]);
   const asking = $derived(afterPartialSave(ordered, savedNames).ask);
-  const google = $derived(ordered.filter((name) => name.startsWith('GOOGLE') || name === 'VERTEX_AUTHORIZATION_KEY'));
   const title = $derived(
-    google.length > 0
-      ? 'This needs your Google Cloud details'
-      : ordered.length === 1 && ordered[0] === 'ELEVENLABS_API_KEY'
-        ? 'This needs your ElevenLabs key'
-        : ordered.length === 1 && ordered[0] === 'OPENROUTER_API_KEY'
-          ? 'This needs your OpenRouter key'
+    ordered.length === 1 && ordered[0] === 'ELEVENLABS_API_KEY'
+      ? 'This needs your ElevenLabs key'
+      : ordered.length === 1 && ordered[0] === 'OPENROUTER_API_KEY'
+        ? 'This needs your OpenRouter key'
+        : ordered.length === 1 && ordered[0] === 'DEEPGRAM_API_KEY'
+          ? 'This needs your Deepgram key'
           : 'This needs a few more details'
   );
   const LABELS: Record<KeyName, string> = {
-    VERTEX_AUTHORIZATION_KEY: 'Key',
-    GOOGLE_CLOUD_PROJECT: 'Project ID',
-    GOOGLE_CLOUD_LOCATION: 'Region',
     ELEVENLABS_API_KEY: 'ElevenLabs key',
-    OPENROUTER_API_KEY: 'OpenRouter key'
+    OPENROUTER_API_KEY: 'OpenRouter key',
+    DEEPGRAM_API_KEY: 'Deepgram key'
   };
   const failure = $derived(model.error);
   let finished = false;
@@ -84,7 +83,7 @@
               <input
                 id={`popup-${name}`}
                 class="input"
-                type={field.secret ? 'password' : 'text'}
+                type="password"
                 autocomplete="off"
                 spellcheck="false"
                 bind:value={field.input}
@@ -94,7 +93,7 @@
         {:else if model.loadError}
           <p class="text-error-950-50" role="alert">{model.loadError}</p>
         {:else}
-          <p>Loading...</p>
+          <LoadingState compact />
         {/if}
         {#if incomplete}
           <p class="text-error-950-50" role="alert">Fill in every field to continue.</p>
@@ -104,7 +103,9 @@
         {/if}
         <div class={DIALOG_ACTIONS}>
           <button type="button" class="btn preset-tonal {FOCUS_RING}" onclick={cancel}>Cancel</button>
-          <button type="button" class="btn preset-filled-primary-500 {FOCUS_RING}" onclick={saveAndContinue} disabled={!model.loaded || model.busy}>Save and continue</button>
+          <button type="button" class="btn preset-filled-primary-500 {FOCUS_RING}" onclick={saveAndContinue} disabled={!model.loaded || model.busy}>
+            {#if model.busy}<LoaderCircle size={16} class="animate-spin shrink-0" aria-hidden="true" />Saving...{:else}Save and continue{/if}
+          </button>
         </div>
       </Dialog.Content>
     </Dialog.Positioner>

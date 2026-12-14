@@ -1,7 +1,15 @@
 import re
 from pathlib import Path
 
-from scenevoice.tools.settings import HF_TTS_MODEL, setting_problem
+from scenevoice.synth.openrouter_alignment import (
+    WORD_ALIGNMENT_KEYS,
+    accept_word_alignment,
+)
+from scenevoice.synth.provider_registry import (
+    ELEVENLABS,
+    OPENROUTER,
+    provider_for_model,
+)
 
 from .read_json_file import read_json_file
 from .record_item import RecordItem
@@ -10,8 +18,7 @@ from .white_space import WHITE_SPACE_RUN
 
 RECORD_CAP = 32 * 1024 * 1024
 RECORD_NAME = "synth_record.json"
-_KEYS = {"ordinal", "sha256", "voice", "model", "language", "instruction", "alignment"}
-_KEYS_WITH_MODEL_REF = _KEYS | {"model_ref"}
+_KEYS = {"ordinal", "sha256", "voice", "model", "instruction", "alignment"}
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
@@ -24,30 +31,47 @@ def _optional(value: object) -> bool:
 
 
 def _item(entry: object, previous: int) -> RecordItem | None:
-    if not isinstance(entry, dict) or set(entry) not in (_KEYS, _KEYS_WITH_MODEL_REF):
+    if not isinstance(entry, dict):
+        return None
+    expected_keys = _KEYS | {"custom_model"} if entry.get("model") == "local-custom" else _KEYS
+    if set(entry) != expected_keys:
         return None
     ordinal, sha256, alignment = entry["ordinal"], entry["sha256"], entry["alignment"]
     if type(ordinal) is not int or ordinal < 1 or ordinal <= previous:
         return None
     if not isinstance(sha256, str) or _SHA256.fullmatch(sha256) is None:
         return None
-    if not (_name(entry["voice"]) and _name(entry["model"]) and _optional(entry["language"]) and _optional(entry["instruction"])):
+    model = entry["model"]
+    if not (_name(entry["voice"]) and _name(model) and _optional(entry["instruction"])):
         return None
+    spec = provider_for_model(model)
+    voice = entry["voice"]
+    custom_model: str | None = None
+    if model == "local-custom":
+        if not _name(entry["custom_model"]):
+            return None
+        custom_model = entry["custom_model"]
     characters: str | None = None
     if alignment is not None:
-        letters = alignment.get("characters") if isinstance(alignment, dict) else None
-        if not isinstance(letters, list) or not all(isinstance(letter, str) for letter in letters):
+        if not isinstance(alignment, dict):
             return None
-        characters = "".join(letters)
-    model_ref: str | None = None
-    if entry["model"] == "hf-tts":
-        raw_ref = entry.get("model_ref")
-        if not isinstance(raw_ref, str) or setting_problem(HF_TTS_MODEL, raw_ref) is not None:
+        if spec is OPENROUTER:
+            if set(alignment) != WORD_ALIGNMENT_KEYS:
+                return None
+            accepted = accept_word_alignment(
+                alignment["text"], alignment["words"], strict_word_keys=True
+            )
+            if isinstance(accepted, str):
+                return None
+            characters = accepted.text
+        elif spec is not None and spec is not ELEVENLABS:
             return None
-        model_ref = raw_ref
-    elif "model_ref" in entry:
-        return None
-    return RecordItem(ordinal, sha256, entry["voice"], entry["model"], entry["language"], entry["instruction"], characters, model_ref)
+        else:
+            letters = alignment.get("characters")
+            if not isinstance(letters, list) or not all(isinstance(letter, str) for letter in letters):
+                return None
+            characters = "".join(letters)
+    return RecordItem(ordinal, sha256, voice, model, entry["instruction"], characters, custom_model)
 
 
 def read_record(directory: Path, key_file: Path | None) -> RecordRead:

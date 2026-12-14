@@ -22,7 +22,7 @@ def test_failure_rejects_unknown_kind():
         Failure("boom", "nope")
 
 
-PROVIDERS = ("tts", "openrouter")
+PROVIDERS = ("tts", "openrouter", "deepgram")
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)
@@ -31,6 +31,7 @@ PROVIDERS = ("tts", "openrouter")
     [
         (400, "other"),
         (401, "bad_key"),
+        (403, "bad_key"),
         (429, "quota"),
         (503, "provider_down"),
     ],
@@ -40,7 +41,8 @@ def test_status_maps_to_kind_for_every_provider(provider, status, kind):
 
 
 @pytest.mark.parametrize(
-    ("provider", "kind"), [("openrouter", "quota"), ("tts", "other")]
+    ("provider", "kind"),
+    [("openrouter", "quota"), ("deepgram", "quota"), ("tts", "other")],
 )
 def test_402_differs_by_provider(provider, kind):
     assert failure_kind(provider, 402) == kind

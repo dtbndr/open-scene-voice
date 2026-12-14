@@ -154,6 +154,15 @@ export class ScriptModel {
     this.edit(clean.text);
   }
 
+  /** Fill an empty editor with a sample script and validate immediately; never overwrites or auto-saves. */
+  loadSample(text: string): void {
+    if (this.text.trim() !== '') return;
+    this.uploadError = null;
+    this.note = null;
+    this.edit(text);
+    void this.runCheck();
+  }
+
   dispose(): void {
     if (this.#timer !== null) clearTimeout(this.#timer);
     this.#timer = null;

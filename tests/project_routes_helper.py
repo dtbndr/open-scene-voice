@@ -27,6 +27,6 @@ def make_project_routes(**options: Any) -> ProjectRoutes:
         "job_active": lambda: False,
         "runner": JobRunner(cwd=launch_dir, env={}),
         "events": JobEvents(),
-        "environ": {},
+        "environ": {"SCENEVOICE_TOOLS_FILE": str(launch_dir / "tools.env")},
     }
     return ProjectRoutes(**{**arguments, **options})

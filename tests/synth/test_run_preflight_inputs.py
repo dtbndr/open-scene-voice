@@ -7,7 +7,8 @@ import pytest
 from preflight_helper import FakeStdin, plan_bytes, preflight, spy_calls
 
 from scenevoice.synth import (
-    ENV_NAMES,
+    ELEVENLABS_ENV_NAMES,
+    Alignment,
     PreflightResult,
     RecordEntry,
     RecordSettings,
@@ -66,33 +67,33 @@ def test_plan_failures_stop_before_keys_and_directories(tmp_path, monkeypatch, d
 def test_missing_keys_name_each_key_never_a_value(tmp_path, monkeypatch):
     calls = spy_calls(monkeypatch, *LATER)
     out = tmp_path / "out"
-    result = preflight(tmp_path, out, env={"GOOGLE_CLOUD_LOCATION": "secret-location-value"})
+    result = preflight(tmp_path, out, env={"OTHER_SECRET": "secret-location-value"})
     assert_failure(result)
     assert result.startswith("Missing:")
-    assert all(name in result for name in ENV_NAMES if name != "GOOGLE_CLOUD_LOCATION")
+    assert all(name in result for name in ELEVENLABS_ENV_NAMES)
     assert "secret-location-value" not in result
     assert calls == ["resolve_env"] and not out.exists()
 
 
 def test_missing_key_is_a_missing_key_failure_and_other_refusals_stay_plain(tmp_path):
-    result = preflight(tmp_path, tmp_path / "out", env={"GOOGLE_CLOUD_LOCATION": "x"})
+    result = preflight(tmp_path, tmp_path / "out", env={})
     assert result.startswith("Missing:")
     assert result.kind == "missing_key"
     plain = preflight(tmp_path, tmp_path / "out", data=b"not json")
     assert type(plain) is str
 
 
-MODEL = "gemini-3.8-flash-tts"
+MODEL = "eleven_flash_v2_5"
 
 
-SETTINGS = RecordSettings("Callirrhoe", MODEL, "en-GB", None)
+SETTINGS = RecordSettings("Callirrhoe", MODEL, None)
 
 
 SHA = "a" * 64
 
 
 def entry(n, voice="Callirrhoe"):
-    return RecordEntry(n, SHA, voice, MODEL, "en-GB", None, None)
+    return RecordEntry(n, SHA, voice, MODEL, None, Alignment(("a",), (0.0,), (0.1,)))
 
 
 def make_out(tmp_path, entries=None, raw=None):

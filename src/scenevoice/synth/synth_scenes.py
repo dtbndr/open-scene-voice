@@ -20,7 +20,6 @@ def synth_scenes(
     scenes: Sequence[PlanScene],
     instruction: str | None,
     voice: str,
-    language: str | None,
     out_dir: str | Path,
     provider: Provider,
     progress: Callable[[str], None],
@@ -50,7 +49,9 @@ def synth_scenes(
             scene_event("started", scene.ordinal, total, None, f"scene {scene.ordinal}/{total} started")
         try:
             previous_text, next_text = neighbour_texts(plan, scene.ordinal)
-            request = ProviderRequest(scene.body, previous_text, next_text, voice, language, instruction)
+            request = ProviderRequest(
+                scene.body, previous_text, next_text, voice, instruction, want_timestamps=True
+            )
             audio = provider(request)
         except ProviderError as error:
             kind = error.kind or failure_kind("tts", error.status, transport=error.transport)

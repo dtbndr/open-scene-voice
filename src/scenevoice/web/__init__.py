@@ -174,7 +174,6 @@ from .spelling_conflict import spelling_conflict
 from .stale_response import stale_response
 from .start_stream import start_stream
 from .stream_response import StreamResponse
-from .suggested_region import suggested_region
 from .swap_beats import swap_beats
 from .sweep_candidates import sweep_candidates
 from .text_witness import text_witness
@@ -327,7 +326,6 @@ __all__ = [
     "stale_response",
     "StreamResponse",
     "start_stream",
-    "suggested_region",
     "token_matches",
     "with_root",
     "write_file_atomic",

@@ -18,15 +18,15 @@ def _isolate_key_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def _isolate_tool_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SCENEVOICE_TOOLS_FILE", str(tmp_path / "tools-guard" / "tools.env"))
     for name in (
-        "SCENEVOICE_WHISPER_MODEL",
-        "SCENEVOICE_PIPER_VOICES_DIR",
+        "SCENEVOICE_LOCAL_TTS_MODEL",
         "SCENEVOICE_LOCAL_HTTP_URL",
         "SCENEVOICE_LOCAL_HTTP_MODEL",
-        "SCENEVOICE_HF_TTS_MODEL",
+        "SCENEVOICE_LOCAL_HTTP_ASR_URL",
+        "SCENEVOICE_LOCAL_HTTP_ASR_MODEL",
     ):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("HF_HOME", str(tmp_path / "hf"))
-    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hf" / "hub"))
+    monkeypatch.setenv("SCENEVOICE_LOCAL_DATA_DIR", str(tmp_path / "local-starter-data"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg-cache"))
 
 

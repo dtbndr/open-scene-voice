@@ -1,7 +1,9 @@
 <script lang="ts">
   import PageHeader from '$lib/components/PageHeader.svelte';
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import Save from '@lucide/svelte/icons/save';
   import { lineRange } from '$lib/script/pure';
+  import { SAMPLE_SCRIPT } from '$lib/script/sample';
   import type { ScriptModel } from '$lib/script/script.svelte';
   import ProblemList from './ProblemList.svelte';
   import { FOCUS_RING, PANEL } from '$lib/shell/surfaces';
@@ -57,6 +59,15 @@
   }
 </script>
 
+<svelte:window
+  onkeydown={(event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      if (model.dirty && !model.greyed) void model.save();
+    }
+  }}
+/>
+
 <PageHeader title="Script" aside="script.md">
   {#snippet actions()}
     <input
@@ -69,17 +80,26 @@
     <button type="button" class="btn preset-tonal {FOCUS_RING}" onclick={() => picker?.click()}>Upload file</button>
     <!-- One orange button per screen: Save is the primary only while there are changes to save; once saved, the
          primary is "Next: Voice" below and Save is a quiet (disabled) tonal button. -->
-    <button type="button" class="btn {model.dirty ? 'preset-filled-primary-500' : 'preset-tonal'} {FOCUS_RING}" onclick={() => model.save()} disabled={model.greyed || !model.dirty}><Save size={16} aria-hidden="true" />Save</button>
-    <span class="min-w-32 text-success-950-50" role="status">{indicator}</span>
+    {#if model.saving}
+      <button type="button" class="btn preset-filled-primary-500 {FOCUS_RING}" disabled>
+        <LoaderCircle size={16} class="animate-spin shrink-0" aria-hidden="true" />Saving...
+      </button>
+    {:else}
+      <button type="button" class="btn {model.dirty ? 'preset-filled-primary-500' : 'preset-tonal'} {FOCUS_RING}" onclick={() => model.save()} disabled={model.greyed || !model.dirty}><Save size={16} aria-hidden="true" />Save</button>
+    {/if}
+    <span class="min-w-32 {model.dirty && !model.justSaved ? 'text-warning-950-50' : 'text-success-950-50'}" role="status">{indicator}</span>
   {/snippet}
 </PageHeader>
 
 <div class="space-y-4">
   {#if empty}
-    <p class="opacity-70">
-      Paste your script here or upload a file. New to the format?
-      <a class="underline text-primary-950-50" href="/guide" target="_blank" rel="noopener">Read the script guide</a>.
-    </p>
+    <div class="flex flex-wrap items-center gap-3">
+      <p class="opacity-70">
+        Paste your script here or upload a file. New to the format?
+        <a class="underline text-primary-950-50" href="/guide" target="_blank" rel="noopener">Read the script guide</a>.
+      </p>
+      <button type="button" class="btn preset-tonal {FOCUS_RING}" onclick={() => model.loadSample(SAMPLE_SCRIPT)}>Load sample script</button>
+    </div>
   {/if}
   {#if model.note}
     <p class="preset-tonal-warning rounded-base px-3 py-2">{model.note}</p>

@@ -8,9 +8,7 @@ from wav_helper import wav_audio
 from scenevoice.cli.main import main
 
 ENV = {
-    "GOOGLE_CLOUD_PROJECT": "proj",
-    "GOOGLE_CLOUD_LOCATION": "loc",
-    "VERTEX_AUTHORIZATION_KEY": "dummy-key-value",
+    "ELEVENLABS_API_KEY": "dummy-key-value",
 }
 AUDIO = wav_audio()
 
@@ -20,15 +18,14 @@ class Fake:
         self.envs = []
         self.calls = []
 
-    def factory(self, env, model):
+    def factory(self, env, model, *, directory=None):
         self.envs.append(env)
 
         def provider(request):
             body = request.body
             voice = request.voice
-            language = request.language
             style = request.instruction
-            self.calls.append((body, voice, language, style))
+            self.calls.append((body, voice, style))
             return AUDIO
 
         return provider
@@ -44,37 +41,34 @@ def isolated(tmp_path, monkeypatch):
     return tmp_path
 
 
-def run(isolated, capsys, *extra):
+def run(isolated, capsys, *extra, model="eleven_flash_v2_5", voice="voice-id"):
     fake = Fake()
     code = main(
-        ["synth", "--out", str(isolated / "out"), "--voice", "Charon", "--model", "gemini-3.8-flash-tts", *extra],
+        ["synth", "--out", str(isolated / "out"), "--voice", voice, "--model", model, *extra],
         provider_factory=fake.factory,
     )
     assert capsys.readouterr().out == ""
     return code, fake
 
 
-def test_language_defaults_to_en_gb(isolated, capsys):
-    code, fake = run(isolated, capsys)
-    assert code == 0
-    assert [c[2] for c in fake.calls] == ["en-GB"]
-    assert [c[1] for c in fake.calls] == ["Charon"]
-
-
 def test_without_instruction_provider_receives_style_none(isolated, capsys):
     code, fake = run(isolated, capsys)
     assert code == 0
-    assert fake.calls == [("body one", "Charon", "en-GB", None)]
+    assert fake.calls == [("body one", "voice-id", None)]
 
 
-def test_explicit_values_override_defaults(isolated, capsys):
-    code, fake = run(isolated, capsys, "--language", "fr-FR", "--instruction=Say it.")
+def test_explicit_instruction_reaches_provider(isolated, capsys, monkeypatch):
+    monkeypatch.setenv("SCENEVOICE_LOCAL_HTTP_URL", "http://127.0.0.1:8880")
+    monkeypatch.setenv("SCENEVOICE_TOOLS_FILE", str(isolated / "tools.env"))
+    code, fake = run(isolated, capsys, "--instruction=Say it.", model="local-http", voice="alloy")
     assert code == 0
-    assert fake.calls[0] == ("body one", "Charon", "fr-FR", "Say it.")
+    assert fake.calls[0] == ("body one", "alloy", "Say it.")
 
 
-def test_unencodable_instruction_is_exit_1_not_usage(isolated, capsys):
-    code, fake = run(isolated, capsys, "--instruction=\ud800")
+def test_unencodable_instruction_is_exit_1_not_usage(isolated, capsys, monkeypatch):
+    monkeypatch.setenv("SCENEVOICE_LOCAL_HTTP_URL", "http://127.0.0.1:8880")
+    monkeypatch.setenv("SCENEVOICE_TOOLS_FILE", str(isolated / "tools.env"))
+    code, fake = run(isolated, capsys, "--instruction=\ud800", model="local-http", voice="alloy")
     assert code == 1
     assert fake.calls == []
 
@@ -83,21 +77,19 @@ def test_unencodable_instruction_is_exit_1_not_usage(isolated, capsys):
 
 
 def test_env_comes_from_process_environ_and_cwd_dotenv(isolated, capsys, monkeypatch):
-    monkeypatch.delenv("GOOGLE_CLOUD_LOCATION")
-    (isolated / ".env").write_text("GOOGLE_CLOUD_LOCATION=from-dotenv\n")
-    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "from-process")
+    monkeypatch.delenv("ELEVENLABS_API_KEY")
+    (isolated / ".env").write_text("ELEVENLABS_API_KEY=from-dotenv\n")
     code, fake = run(isolated, capsys)
     assert code == 0
-    assert fake.envs[0]["GOOGLE_CLOUD_PROJECT"] == "from-process"
-    assert fake.envs[0]["GOOGLE_CLOUD_LOCATION"] == "from-dotenv"
+    assert fake.envs[0]["ELEVENLABS_API_KEY"] == "from-dotenv"
 
 
 def test_dotenv_is_read_relative_to_cwd_not_elsewhere(isolated, capsys, monkeypatch):
     # Positive control: a .env elsewhere than the cwd must not be used.
     other = isolated / "other"
     other.mkdir()
-    (other / ".env").write_text("GOOGLE_CLOUD_LOCATION=elsewhere\n")
-    monkeypatch.delenv("GOOGLE_CLOUD_LOCATION")
+    (other / ".env").write_text("ELEVENLABS_API_KEY=elsewhere\n")
+    monkeypatch.delenv("ELEVENLABS_API_KEY")
     code, fake = run(isolated, capsys)
     assert code == 1
     assert fake.envs == []
@@ -149,7 +141,7 @@ def test_secondary_malformed_dotenv_line_yields_only_prefixed_stderr(
 ):
     (isolated / ".env").write_text("this line is not valid\nOTHER=1\n")
     code = main(
-        ["synth", "--out", str(isolated / "out"), "--voice", "Charon", "--model", "gemini-3.8-flash-tts"],
+        ["synth", "--out", str(isolated / "out"), "--voice", "voice-id", "--model", "eleven_flash_v2_5"],
         provider_factory=Fake().factory,
     )
     captured = capsys.readouterr()
@@ -167,12 +159,12 @@ def test_provider_error_containing_key_never_reaches_stderr(isolated, capsys):
 
     def factory(env, model):
         def provider(request):
-            raise ProviderError(f"HTTP 400 body echoed {env['VERTEX_AUTHORIZATION_KEY']}")
+            raise ProviderError(f"HTTP 400 body echoed {env['ELEVENLABS_API_KEY']}")
 
         return provider
 
     code = main(
-        ["synth", "--out", str(isolated / "out"), "--voice", "Charon", "--model", "gemini-3.8-flash-tts"],
+        ["synth", "--out", str(isolated / "out"), "--voice", "voice-id", "--model", "eleven_flash_v2_5"],
         provider_factory=factory,
     )
     captured = capsys.readouterr()

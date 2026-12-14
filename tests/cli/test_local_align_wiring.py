@@ -6,12 +6,11 @@ import sys
 
 import pytest
 from align_run_helper import BODIES, KEY, NoTerminal, pack_dir, record_entries
-from record_helper import eleven_entry, piper_entry, write_record
-from tools_helper import fake_whisper_tools
+from record_helper import eleven_entry, local_http_entry, write_record
 
 from scenevoice.align import split_sentences
+from scenevoice.align.local_aligner import AlignerUnavailable
 from scenevoice.align.scene_timings import SceneTimings
-from scenevoice.align.whisper_line_timer import AlignerUnavailable
 from scenevoice.cli.main import main
 from scenevoice.pack import (
     SAMPLE_FRAMES_PER_TIMELINE_FRAME,
@@ -21,6 +20,7 @@ from scenevoice.pack import (
 )
 from scenevoice.progress import Failure
 from scenevoice.synth import load_scene_wavs
+from scenevoice.tools.settings import LOCAL_HTTP_ASR_URL
 
 PREFIX = "scenevoice align: "
 
@@ -128,17 +128,10 @@ def test_local_align_all_record_pack_never_builds_local_state(tmp_path, capsys):
     )
 
 
-def use_environment(monkeypatch, environ):
-    for name, value in environ.items():
-        monkeypatch.setenv(name, value)
-
-
 def test_local_align_never_touches_keys(tmp_path, monkeypatch, capsys):
-    # security criterion: key leak; the whisper path never reads keys, .env or the key file, and builds no
-    # OpenRouter client
+    # security criterion: key leak; the local path never reads keys, .env or the key file, and builds no
+    # OpenRouter client (kills align/run_align_local_path_reads_keys by running past line 126 through line 127)
     plan, out, _ = pack_dir(tmp_path, BODIES[:1])
-    heard = b'{"transcription": [{"offsets": {"from": 100}, "text": " Welcome"}, {"offsets": {"from": 500}, "text": " back."}]}'
-    use_environment(monkeypatch, fake_whisper_tools(tmp_path, heard))
     (tmp_path / ".env").write_text("OPENROUTER_API_KEY=from-dotenv\n")
     monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
 
@@ -148,26 +141,68 @@ def test_local_align_never_touches_keys(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(
         sys.modules["scenevoice.align.run_align"], "resolve_env", no_resolve
     )
-    code = main(["align", "--aligner", "local", str(plan), str(out)], transcriber_factory=poisoned_transcriber)
+    local = LocalFake()
+    code = main(
+        ["align", "--aligner", "local", str(plan), str(out)],
+        transcriber_factory=poisoned_transcriber,
+        local_aligner_factory=lambda environ, directory: local,
+    )
     captured = capsys.readouterr()
     assert code == 0 and captured.out == "" and KEY not in captured.err and "from-dotenv" not in captured.err
-    assert (tmp_path / "whisper_argv").exists()  # positive control: the fake whisper-cli ran
+    assert local.seen == [1]  # positive control: the injected local aligner ran
     written = json.loads((out / "line_timings.json").read_text())
-    assert written["scenes"][0]["lines"][0]["start_ms"] == 100
+    assert written["scenes"][0]["lines"][0]["start_ms"] == 0
 
 
-def test_missing_whisper_never_falls_back_to_openrouter_paid_call_without_confirm(tmp_path, monkeypatch, capsys):
-    # security criterion: paid call without confirm; a local-voice pack with no flag and no whisper-cli fails
-    # plainly, naming the tool, even with a key at hand
-    plan, out, wavs = pack_dir(tmp_path, BODIES)
-    write_record(out, *[piper_entry(n, w) for n, w in enumerate(wavs, 1)])
-    environ = fake_whisper_tools(tmp_path, b"{}")
-    (tmp_path / "user-bin" / ("whisper-cli.cmd" if sys.platform == "win32" else "whisper-cli")).unlink()
-    use_environment(monkeypatch, environ)
+def test_default_local_align_fails_with_unconfigured_asr_hint_without_reading_keys(tmp_path, monkeypatch, capsys):
+    # security criterion: key leak + paid call without confirm; --aligner local-http fails with
+    # actionable local-http ASR setup hint without reading keys, .env, or calling OpenRouter;
+    # --aligner local fails with scenevoice-local setup hint without reading keys or calling OpenRouter.
+    plan, out, _ = pack_dir(tmp_path, BODIES[:1])
+    (tmp_path / ".env").write_text("OPENROUTER_API_KEY=from-dotenv\n")
     monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
+    empty_bin = tmp_path / "empty-bin"
+    empty_bin.mkdir()
+    monkeypatch.setenv("PATH", str(empty_bin))
+
+    def no_resolve(*a, **k):
+        raise AssertionError("local_align: resolve_env must not be called")
+
+    monkeypatch.setattr(sys.modules["scenevoice.align.run_align"], "resolve_env", no_resolve)
+    code_http = main(["align", "--aligner", "local-http", str(plan), str(out)], transcriber_factory=poisoned_transcriber)
+    captured_http = capsys.readouterr()
+    assert code_http == 1 and captured_http.out == ""
+    assert LOCAL_HTTP_ASR_URL in captured_http.err and "scenevoice tools set" in captured_http.err
+    assert len(captured_http.err.splitlines()) == 1
+    assert KEY not in captured_http.err and "from-dotenv" not in captured_http.err
+    assert not (out / "line_timings.json").exists()
+
+    code_local = main(["align", "--aligner", "local", str(plan), str(out)], transcriber_factory=poisoned_transcriber)
+    captured_local = capsys.readouterr()
+    assert code_local == 1 and captured_local.out == ""
+    assert "scenevoice-local" in captured_local.err
+    assert len(captured_local.err.splitlines()) == 1
+    assert KEY not in captured_local.err and "from-dotenv" not in captured_local.err
+    assert not (out / "line_timings.json").exists()
+
+
+def test_unflagged_local_pack_align_fails_with_unconfigured_asr_hint_paid_call_without_confirm(
+    tmp_path, monkeypatch, capsys
+):
+    # security criterion: paid call without confirm; a local-voice pack with no flag fails plainly with
+    # actionable local-http ASR setup hint and never falls back to OpenRouter, even with a key at hand.
+    plan, out, wavs = pack_dir(tmp_path, BODIES)
+    write_record(out, *[local_http_entry(n, w) for n, w in enumerate(wavs, 1)])
+    monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
+
+    def no_resolve(*a, **k):
+        raise AssertionError("local_align: resolve_env must not be called")
+
+    monkeypatch.setattr(sys.modules["scenevoice.align.run_align"], "resolve_env", no_resolve)
     code = main(["align", str(plan), str(out)], transcriber_factory=poisoned_transcriber)
     err = capsys.readouterr().err
-    assert code == 1 and "`whisper-cli` was not found on PATH" in err and len(err.splitlines()) == 1
+    assert code == 1 and LOCAL_HTTP_ASR_URL in err and "scenevoice tools set" in err
+    assert len(err.splitlines()) == 1
     assert not (out / "line_timings.json").exists()
 
 
@@ -176,14 +211,14 @@ def test_local_align_setup_failure_is_plain_without_scene_prefix(tmp_path, capsy
     plan, out, _ = pack_dir(tmp_path, BODIES)
 
     def unavailable(environ):
-        raise AlignerUnavailable("the whisper model file was not found")
+        raise AlignerUnavailable("local aligner setup failed")
 
     code, _ = run(plan, out, None, "--progress", "json", factory=unavailable)
     lines = capsys.readouterr().err.splitlines()
     assert code == 1 and len(lines) == 1 and "Traceback" not in lines[0]
     event = json.loads(lines[0])
     assert event["kind"] == "other" and event["scene"] is None
-    assert event["message"] == "the whisper model file was not found"
+    assert event["message"] == "local aligner setup failed"
     assert not (out / "line_timings.json").exists()
 
 

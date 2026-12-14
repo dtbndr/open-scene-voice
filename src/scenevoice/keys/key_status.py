@@ -1,16 +1,11 @@
-from scenevoice.keys.key_names import KEY_NAMES, NON_SECRET_NAMES
+from scenevoice.keys.key_names import KEY_NAMES
 
 
-def key_status(raw: dict[str, str]) -> dict[str, dict[str, bool | str]]:
+def key_status(raw: dict[str, str]) -> dict[str, dict[str, bool]]:
     """Per-name saved flag in KEY_NAMES order; a blank value is not saved.
-    Only the non-secret names ever carry their value."""
-    status: dict[str, dict[str, bool | str]] = {}
+    All keys are secrets, so values are never emitted."""
+    status: dict[str, dict[str, bool]] = {}
     for name in KEY_NAMES:
         value = raw.get(name, "")
-        if value.strip() == "":
-            status[name] = {"saved": False}
-        elif name in NON_SECRET_NAMES:
-            status[name] = {"saved": True, "value": value}
-        else:
-            status[name] = {"saved": True}
+        status[name] = {"saved": value.strip() != ""}
     return status

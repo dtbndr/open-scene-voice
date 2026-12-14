@@ -50,9 +50,9 @@ def test_p1_build_synth_argv_emits_repeatable_scene_flags_in_order_and_preserves
     # P1: build_synth_argv accepts int | Sequence[int] | None, emitting --scene=N per ordinal in order.
     plan = tmp_path / "plan.json"
     out = tmp_path / "proj"
-    single = build_synth_argv(plan, out, voice="Leda", model=MODEL, language="en-GB", instruction=None, scene=2)
+    single = build_synth_argv(plan, out, voice="alloy", model=MODEL, instruction=None, scene=2)
     assert single[-3:] == ["--scene=2", "--progress", "json"]
-    multi = build_synth_argv(plan, out, voice="Leda", model=MODEL, language="en-GB", instruction=None, scene=[2, 3])
+    multi = build_synth_argv(plan, out, voice="alloy", model=MODEL, instruction=None, scene=[2, 3])
     assert multi[-4:] == ["--scene=2", "--scene=3", "--progress", "json"]
 
 
@@ -65,7 +65,7 @@ def test_rest_runs_one_child_with_repeatable_scene_flags_over_the_one_plan_file_
     calls = bed.children()
     assert len(calls) == 1
     assert calls[0]["argv"] == build_synth_argv(
-        Path(calls[0]["argv"][1]), bed.project, voice="Leda", model=MODEL, language="en-GB", instruction=None, scene=[2, 3]
+        Path(calls[0]["argv"][1]), bed.project, voice="alloy", model=MODEL, instruction=None, scene=[2, 3]
     )
     assert bed.runner.current().scenes_done == 2 and bed.launch_files() == []
 
@@ -83,7 +83,7 @@ def test_rest_never_takes_the_clients_settings_a_differing_one_is_refused_and_no
     assert bed.error(rest_body(voice="Other")) == (409, "not_allowed", DIFFER)
     assert bed.error(rest_body(model="other-model", confirm=confirm_for(SCRIPT3, BODIES3[1:], "other-model"))) == (409, "not_allowed", DIFFER)
     assert bed.children() == []
-    response, _ = bed.post(rest_body(voice="Leda", model=MODEL, language="en-GB"))
+    response, _ = bed.post(rest_body(voice="alloy", model=MODEL))
     assert response.status == 202
     wait_final(bed.runner)
 

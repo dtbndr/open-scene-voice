@@ -11,8 +11,8 @@ NAME = "OPENROUTER_API_KEY"
 SECRET = "sk-CANARY-argv-77"
 USAGE = (
     "scenevoice keys: usage: scenevoice keys status | set NAME | remove NAME "
-    "(NAME is one of: GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION, VERTEX_AUTHORIZATION_KEY, "
-    "ELEVENLABS_API_KEY, OPENROUTER_API_KEY; the value for set is read from standard input)\n"
+    "(NAME is one of: ELEVENLABS_API_KEY, OPENROUTER_API_KEY, DEEPGRAM_API_KEY; "
+    "the value for set is read from standard input)\n"
 )
 
 

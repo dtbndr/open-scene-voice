@@ -1,189 +1,207 @@
 <!-- Generated from ui/src/lib/tool-recipes.json by .venv/bin/python scripts/make_local_tools_doc.py. Do not edit by hand. -->
 # Local voice and line-timing setup (optional)
 
-SceneVoice does not install or download local voice or alignment tools. If you want free voices or line timing on your own computer, follow a starter recipe below for your OS, then verify with `scenevoice tools check` or the **Local tools** page in `scenevoice web`.
+SceneVoice does not install tools itself. Run a setup command in your terminal, then verify with `scenevoice tools check` or click **Check again** on the **Local tools** page in `scenevoice web`.
 
-These recipes reuse `uv` (and `uvx`) from the [install guide](install.md). You do not need to manage Python virtual environments by hand.
+## Local starter (scenevoice-local)
 
-## Line timing (whisper-cli)
+Offline voices and Whisper base.en line timing on this computer. Run one setup command in your terminal, then click Check again.
 
-Finds line start times on your computer with no key and no network call. Used by default for local voices and optionally for hosted voices.
+> Setup downloads the voice pack and Whisper base.en once. After setup, SceneVoice runs voices and line timing offline on this computer with no API keys.
 
-> Only English with base.en has been measured; non-English Whisper alignment is experimental.
+### Kokoro (recommended)
 
-### macOS (Apple Silicon)
+Natural English voices (11 speakers) plus Whisper base.en line timing. Best starting point for most scripts.
 
-1. Install whisper-cpp with Homebrew (requires Homebrew on your Mac):
+#### macOS (Apple Silicon)
 
-   ```bash
-   brew install whisper-cpp
-   ```
-
-2. Download the base.en model (~142 MB):
+1. Open Terminal, paste this command, and press Enter:
 
    ```bash
-   mkdir -p ~/.local/share/scenevoice/models && curl -fL -o ~/.local/share/scenevoice/models/ggml-base.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
    ```
 
-3. Point SceneVoice at it and verify:
+2. Verify in SceneVoice:
 
    ```bash
-   scenevoice tools set SCENEVOICE_WHISPER_MODEL "$HOME/.local/share/scenevoice/models/ggml-base.en.bin"
-   scenevoice tools check --tool whisper-cli
+   scenevoice tools check --tool scenevoice-local
    ```
 
-### macOS (Intel)
+#### macOS (Intel)
 
-1. Install whisper-cpp with Homebrew (requires Homebrew on your Mac):
+1. Open Terminal, paste this command, and press Enter:
 
    ```bash
-   brew install whisper-cpp
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
    ```
 
-2. Download the base.en model (~142 MB):
+2. Verify in SceneVoice:
 
    ```bash
-   mkdir -p ~/.local/share/scenevoice/models && curl -fL -o ~/.local/share/scenevoice/models/ggml-base.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
+   scenevoice tools check --tool scenevoice-local
    ```
 
-3. Point SceneVoice at it and verify:
+#### Linux
+
+1. Open your terminal, paste this command, and press Enter:
 
    ```bash
-   scenevoice tools set SCENEVOICE_WHISPER_MODEL "$HOME/.local/share/scenevoice/models/ggml-base.en.bin"
-   scenevoice tools check --tool whisper-cli
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
    ```
 
-### Linux
-
-1. Install whisper-cli from your distro package manager, or build ggml-org/whisper.cpp (cmake -B build && cmake --build build --config Release) and place whisper-cli on your PATH.
-
-2. Download the base.en model (~142 MB):
+2. Verify in SceneVoice:
 
    ```bash
-   mkdir -p ~/.local/share/scenevoice/models && curl -fL -o ~/.local/share/scenevoice/models/ggml-base.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
+   scenevoice tools check --tool scenevoice-local
    ```
 
-3. Point SceneVoice at it and verify:
+#### Windows
 
-   ```bash
-   scenevoice tools set SCENEVOICE_WHISPER_MODEL "$HOME/.local/share/scenevoice/models/ggml-base.en.bin"
-   scenevoice tools check --tool whisper-cli
-   ```
-
-### Windows
-
-1. Download whisper-bin-x64.zip from github.com/ggml-org/whisper.cpp/releases, unzip it (for example to C:\whisper), add that folder to your user PATH, and install the Microsoft Visual C++ Redistributable if prompted. Open a new PowerShell window after editing PATH.
-
-2. Download the base.en model (~142 MB) in PowerShell:
+1. Open PowerShell, paste this command, and press Enter:
 
    ```powershell
-   New-Item -ItemType Directory -Force "$HOME\scenevoice-models" | Out-Null; Invoke-WebRequest -Uri "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin" -OutFile "$HOME\scenevoice-models\ggml-base.en.bin"
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack kokoro }
    ```
 
-3. Point SceneVoice at it and verify:
+2. Verify in SceneVoice:
 
    ```powershell
-   scenevoice tools set SCENEVOICE_WHISPER_MODEL "$HOME\scenevoice-models\ggml-base.en.bin"
-   scenevoice tools check --tool whisper-cli
+   scenevoice tools check --tool scenevoice-local
    ```
 
-## Piper voices (piper)
+### Kitten (lightweight)
 
-Fast, lightweight CPU-only English voices (~63 MB per voice) with no key and no hosted call.
+Smaller, faster English voice pack (8 speakers) plus Whisper base.en line timing. Good for slower machines or smaller downloads.
 
-> Keep the Piper voices folder path short: Piper can fail on very long paths.
+#### macOS (Apple Silicon)
 
-### macOS (Apple Silicon)
-
-1. Install piper onto your PATH using uv:
+1. Open Terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 piper-tts
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack kitten
    ```
 
-2. Download a starter English voice (en_US-lessac-medium, ~63 MB):
+2. Verify in SceneVoice:
 
    ```bash
-   mkdir -p ~/.local/share/scenevoice/piper-voices && uvx --python 3.12 --from piper-tts python -m piper.download_voices --download-dir ~/.local/share/scenevoice/piper-voices en_US-lessac-medium
+   scenevoice tools check --tool scenevoice-local
    ```
 
-3. Point SceneVoice at it and verify:
+#### macOS (Intel)
+
+1. Open Terminal, paste this command, and press Enter:
 
    ```bash
-   scenevoice tools set SCENEVOICE_PIPER_VOICES_DIR "$HOME/.local/share/scenevoice/piper-voices"
-   scenevoice tools check --tool piper
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack kitten
    ```
 
-### macOS (Intel)
-
-1. Install piper onto your PATH using uv:
+2. Verify in SceneVoice:
 
    ```bash
-   uv tool install --python 3.12 piper-tts
+   scenevoice tools check --tool scenevoice-local
    ```
 
-2. Download a starter English voice (en_US-lessac-medium, ~63 MB):
+#### Linux
+
+1. Open your terminal, paste this command, and press Enter:
 
    ```bash
-   mkdir -p ~/.local/share/scenevoice/piper-voices && uvx --python 3.12 --from piper-tts python -m piper.download_voices --download-dir ~/.local/share/scenevoice/piper-voices en_US-lessac-medium
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack kitten
    ```
 
-3. Point SceneVoice at it and verify:
+2. Verify in SceneVoice:
 
    ```bash
-   scenevoice tools set SCENEVOICE_PIPER_VOICES_DIR "$HOME/.local/share/scenevoice/piper-voices"
-   scenevoice tools check --tool piper
+   scenevoice tools check --tool scenevoice-local
    ```
 
-### Linux
+#### Windows
 
-1. Install piper onto your PATH using uv:
-
-   ```bash
-   uv tool install --python 3.12 piper-tts
-   ```
-
-2. Download a starter English voice (en_US-lessac-medium, ~63 MB):
-
-   ```bash
-   mkdir -p ~/.local/share/scenevoice/piper-voices && uvx --python 3.12 --from piper-tts python -m piper.download_voices --download-dir ~/.local/share/scenevoice/piper-voices en_US-lessac-medium
-   ```
-
-3. Point SceneVoice at it and verify:
-
-   ```bash
-   scenevoice tools set SCENEVOICE_PIPER_VOICES_DIR "$HOME/.local/share/scenevoice/piper-voices"
-   scenevoice tools check --tool piper
-   ```
-
-### Windows
-
-1. Install piper onto your PATH using uv in PowerShell:
+1. Open PowerShell, paste this command, and press Enter:
 
    ```powershell
-   uv tool install --python 3.12 piper-tts
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack kitten }
    ```
 
-2. Download a starter English voice (en_US-lessac-medium, ~63 MB):
+2. Verify in SceneVoice:
 
    ```powershell
-   New-Item -ItemType Directory -Force "$HOME\piper-voices" | Out-Null; uvx --python 3.12 --from piper-tts python -m piper.download_voices --download-dir "$HOME\piper-voices" en_US-lessac-medium
+   scenevoice tools check --tool scenevoice-local
    ```
 
-3. Point SceneVoice at it and verify:
+### Piper (extra languages)
+
+Compact English starter voice (1 speaker) plus Whisper base.en line timing. Pair with extra-language Piper ONNX folders via SCENEVOICE_LOCAL_TTS_MODEL.
+
+#### macOS (Apple Silicon)
+
+1. Open Terminal, paste this command, and press Enter:
+
+   ```bash
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack piper
+   ```
+
+2. Verify in SceneVoice:
+
+   ```bash
+   scenevoice tools check --tool scenevoice-local
+   ```
+
+#### macOS (Intel)
+
+1. Open Terminal, paste this command, and press Enter:
+
+   ```bash
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack piper
+   ```
+
+2. Verify in SceneVoice:
+
+   ```bash
+   scenevoice tools check --tool scenevoice-local
+   ```
+
+#### Linux
+
+1. Open your terminal, paste this command, and press Enter:
+
+   ```bash
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack piper
+   ```
+
+2. Verify in SceneVoice:
+
+   ```bash
+   scenevoice tools check --tool scenevoice-local
+   ```
+
+#### Windows
+
+1. Open PowerShell, paste this command, and press Enter:
 
    ```powershell
-   scenevoice tools set SCENEVOICE_PIPER_VOICES_DIR "$HOME\piper-voices"
-   scenevoice tools check --tool piper
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack piper }
    ```
 
-## Local HTTP voices (local-http)
+2. Verify in SceneVoice:
+
+   ```powershell
+   scenevoice tools check --tool scenevoice-local
+   ```
+
+You can install more than one voice pack by running the setup command again with another pack. To use your own sherpa-onnx voice folder, set SCENEVOICE_LOCAL_TTS_MODEL.
+
+## Advanced: Local HTTP server (external TTS / ASR)
+
+Use this only if you already run your own OpenAI-compatible local speech or transcription server on `127.0.0.1` instead of `scenevoice-local`.
+
+### Local HTTP voices (local-http)
 
 Connects to your own OpenAI-compatible speech server on this computer (POST /v1/audio/speech returning WAV on 127.0.0.1).
 
 > SceneVoice sends no saved API keys and posts script text only to your loopback URL. You verify what your server runs and whether it incurs charges; tools check verifies HTTP reachability only.
 
-### macOS (Apple Silicon)
+#### macOS (Apple Silicon)
 
 1. Start your own local speech server on 127.0.0.1 (for example mlx_audio.server, Kokoro-FastAPI, or Speaches).
 
@@ -194,219 +212,93 @@ Connects to your own OpenAI-compatible speech server on this computer (POST /v1/
    scenevoice tools check --tool local-http
    ```
 
-### macOS (Intel)
-
-1. Start your own local speech server on 127.0.0.1 (for example Kokoro-FastAPI or Speaches).
-
-2. Point SceneVoice at it and verify:
-
-   ```bash
-   scenevoice tools set SCENEVOICE_LOCAL_HTTP_URL http://127.0.0.1:8000
-   scenevoice tools check --tool local-http
-   ```
-
-### Linux
-
-1. Start your own local speech server on 127.0.0.1 (for example Kokoro-FastAPI or Speaches).
-
-2. Point SceneVoice at it and verify:
-
-   ```bash
-   scenevoice tools set SCENEVOICE_LOCAL_HTTP_URL http://127.0.0.1:8000
-   scenevoice tools check --tool local-http
-   ```
-
-### Windows
-
-1. Start your own local speech server on 127.0.0.1 (for example Kokoro-FastAPI or Speaches).
-
-2. Point SceneVoice at it and verify:
-
-   ```powershell
-   scenevoice tools set SCENEVOICE_LOCAL_HTTP_URL http://127.0.0.1:8000
-   scenevoice tools check --tool local-http
-   ```
-
-If your server requires a specific model name or repo ID (for example mlx_audio.server), also set SCENEVOICE_LOCAL_HTTP_MODEL (default: tts-1).
-
-## Hugging Face TTS (scenevoice-hf-tts)
-
-Runs cached Hugging Face TTS models strictly offline on demand via the zero-dependency scenevoice-hf-tts companion wrapper.
-
-### Kokoro-82M (fast starter)
-
-Recommended starter: fast, lightweight, English and multilingual voices.
-
-#### macOS (Apple Silicon)
-
-1. Install scenevoice-hf-tts with the Apple Silicon MLX runtime onto your PATH (this one install covers both Kokoro-82M and Qwen3-TTS on Apple Silicon):
-
-   ```bash
-   uv tool install --python 3.12 --with mlx-audio --with "misaki[en]" --with "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" https://github.com/dtbndr/open-scene-voice/releases/download/v0.5.1/scenevoice_hf_tts-0.5.1-py3-none-any.whl
-   ```
-
-2. Download the Kokoro-82M MLX snapshot into your local Hugging Face cache:
-
-   ```bash
-   uvx --from huggingface_hub hf download mlx-community/Kokoro-82M-bf16
-   ```
-
-3. Point SceneVoice at it and verify:
-
-   ```bash
-   scenevoice tools set SCENEVOICE_HF_TTS_MODEL mlx-community/Kokoro-82M-bf16
-   scenevoice tools check --tool scenevoice-hf-tts
-   ```
-
 #### macOS (Intel)
 
-1. Install scenevoice-hf-tts with the PyTorch Kokoro runtime onto your PATH (install espeak-ng via Homebrew if Kokoro asks for it):
+1. Start your own local speech server on 127.0.0.1 (for example Kokoro-FastAPI or Speaches).
+
+2. Point SceneVoice at it and verify:
 
    ```bash
-   uv tool install --python 3.12 --with kokoro --with "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" https://github.com/dtbndr/open-scene-voice/releases/download/v0.5.1/scenevoice_hf_tts-0.5.1-py3-none-any.whl
-   ```
-
-2. Download the Kokoro-82M snapshot into your local Hugging Face cache:
-
-   ```bash
-   uvx --from huggingface_hub hf download hexgrad/Kokoro-82M
-   ```
-
-3. Point SceneVoice at it and verify:
-
-   ```bash
-   scenevoice tools set SCENEVOICE_HF_TTS_MODEL hexgrad/Kokoro-82M
-   scenevoice tools check --tool scenevoice-hf-tts
+   scenevoice tools set SCENEVOICE_LOCAL_HTTP_URL http://127.0.0.1:8000
+   scenevoice tools check --tool local-http
    ```
 
 #### Linux
 
-1. Install scenevoice-hf-tts with the PyTorch Kokoro runtime onto your PATH (install espeak-ng from your distro package manager if Kokoro asks for it):
+1. Start your own local speech server on 127.0.0.1 (for example Kokoro-FastAPI or Speaches).
+
+2. Point SceneVoice at it and verify:
 
    ```bash
-   uv tool install --python 3.12 --with kokoro --with "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" https://github.com/dtbndr/open-scene-voice/releases/download/v0.5.1/scenevoice_hf_tts-0.5.1-py3-none-any.whl
-   ```
-
-2. Download the Kokoro-82M snapshot into your local Hugging Face cache:
-
-   ```bash
-   uvx --from huggingface_hub hf download hexgrad/Kokoro-82M
-   ```
-
-3. Point SceneVoice at it and verify:
-
-   ```bash
-   scenevoice tools set SCENEVOICE_HF_TTS_MODEL hexgrad/Kokoro-82M
-   scenevoice tools check --tool scenevoice-hf-tts
+   scenevoice tools set SCENEVOICE_LOCAL_HTTP_URL http://127.0.0.1:8000
+   scenevoice tools check --tool local-http
    ```
 
 #### Windows
 
-1. Install scenevoice-hf-tts with the PyTorch Kokoro runtime onto your PATH in PowerShell:
+1. Start your own local speech server on 127.0.0.1 (for example Kokoro-FastAPI or Speaches).
+
+2. Point SceneVoice at it and verify:
 
    ```powershell
-   uv tool install --python 3.12 --with kokoro --with "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" https://github.com/dtbndr/open-scene-voice/releases/download/v0.5.1/scenevoice_hf_tts-0.5.1-py3-none-any.whl
+   scenevoice tools set SCENEVOICE_LOCAL_HTTP_URL http://127.0.0.1:8000
+   scenevoice tools check --tool local-http
    ```
 
-2. Download the Kokoro-82M snapshot into your local Hugging Face cache:
+If your server requires a specific model name or repo ID (for example mlx_audio.server), also set SCENEVOICE_LOCAL_HTTP_MODEL (default: tts-1). If the same server also serves POST /v1/audio/transcriptions, local-http-asr reuses SCENEVOICE_LOCAL_HTTP_URL automatically.
 
-   ```powershell
-   uvx --from huggingface_hub hf download hexgrad/Kokoro-82M
-   ```
+### Local HTTP line timing (local-http-asr)
 
-3. Point SceneVoice at it and verify:
+Connects to your own OpenAI-compatible transcription server on this computer (POST /v1/audio/transcriptions returning word timestamps on 127.0.0.1).
 
-   ```powershell
-   scenevoice tools set SCENEVOICE_HF_TTS_MODEL hexgrad/Kokoro-82M
-   scenevoice tools check --tool scenevoice-hf-tts
-   ```
-
-### Qwen3-TTS CustomVoice 1.7B
-
-Expressive 9-speaker model with optional style instructions (~3.5 GB download).
+> SceneVoice sends no saved API keys and posts scene audio only to your loopback URL (POST /v1/audio/transcriptions). You verify what your server runs and whether it incurs charges; tools check verifies HTTP reachability only.
 
 #### macOS (Apple Silicon)
 
-1. If you already installed the Kokoro-82M MLX runtime above, skip straight to step 2. Otherwise install scenevoice-hf-tts with mlx-audio onto your PATH:
+1. Start your own local transcription server on 127.0.0.1 (for example Speaches, mlx_audio.server, llama-server, or vLLM-Omni), or reuse a server already running at SCENEVOICE_LOCAL_HTTP_URL.
+
+2. Point SceneVoice at it and verify:
 
    ```bash
-   uv tool install --python 3.12 --with mlx-audio https://github.com/dtbndr/open-scene-voice/releases/download/v0.5.1/scenevoice_hf_tts-0.5.1-py3-none-any.whl
-   ```
-
-2. Download Qwen3-TTS CustomVoice 1.7B (~3.5 GB; ~16 GB RAM recommended for long scenes):
-
-   ```bash
-   uvx --from huggingface_hub hf download mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16
-   ```
-
-3. Point SceneVoice at it and verify:
-
-   ```bash
-   scenevoice tools set SCENEVOICE_HF_TTS_MODEL mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16
-   scenevoice tools check --tool scenevoice-hf-tts
+   scenevoice tools set SCENEVOICE_LOCAL_HTTP_ASR_URL http://127.0.0.1:8001
+   scenevoice tools check --tool local-http-asr
    ```
 
 #### macOS (Intel)
 
-1. Install scenevoice-hf-tts with the qwen-tts runtime onto your PATH (--force replaces an earlier scenevoice-hf-tts runtime):
+1. Start your own local transcription server on 127.0.0.1 (for example Speaches, llama-server, or vLLM-Omni), or reuse a server already running at SCENEVOICE_LOCAL_HTTP_URL.
+
+2. Point SceneVoice at it and verify:
 
    ```bash
-   uv tool install --force --python 3.12 --with qwen-tts https://github.com/dtbndr/open-scene-voice/releases/download/v0.5.1/scenevoice_hf_tts-0.5.1-py3-none-any.whl
-   ```
-
-2. Download Qwen3-TTS CustomVoice 1.7B (heavy on CPU; a GPU is strongly recommended):
-
-   ```bash
-   uvx --from huggingface_hub hf download Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice
-   ```
-
-3. Point SceneVoice at it and verify:
-
-   ```bash
-   scenevoice tools set SCENEVOICE_HF_TTS_MODEL Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice
-   scenevoice tools check --tool scenevoice-hf-tts
+   scenevoice tools set SCENEVOICE_LOCAL_HTTP_ASR_URL http://127.0.0.1:8001
+   scenevoice tools check --tool local-http-asr
    ```
 
 #### Linux
 
-1. Install scenevoice-hf-tts with the qwen-tts runtime onto your PATH (--force replaces an earlier scenevoice-hf-tts runtime):
+1. Start your own local transcription server on 127.0.0.1 (for example Speaches, llama-server, or vLLM-Omni), or reuse a server already running at SCENEVOICE_LOCAL_HTTP_URL.
+
+2. Point SceneVoice at it and verify:
 
    ```bash
-   uv tool install --force --python 3.12 --with qwen-tts https://github.com/dtbndr/open-scene-voice/releases/download/v0.5.1/scenevoice_hf_tts-0.5.1-py3-none-any.whl
-   ```
-
-2. Download Qwen3-TTS CustomVoice 1.7B (heavy on CPU; a GPU is strongly recommended):
-
-   ```bash
-   uvx --from huggingface_hub hf download Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice
-   ```
-
-3. Point SceneVoice at it and verify:
-
-   ```bash
-   scenevoice tools set SCENEVOICE_HF_TTS_MODEL Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice
-   scenevoice tools check --tool scenevoice-hf-tts
+   scenevoice tools set SCENEVOICE_LOCAL_HTTP_ASR_URL http://127.0.0.1:8001
+   scenevoice tools check --tool local-http-asr
    ```
 
 #### Windows
 
-1. Install scenevoice-hf-tts with the qwen-tts runtime onto your PATH in PowerShell (--force replaces an earlier scenevoice-hf-tts runtime):
+1. Start your own local transcription server on 127.0.0.1 (for example Speaches, llama-server, or vLLM-Omni), or reuse a server already running at SCENEVOICE_LOCAL_HTTP_URL.
+
+2. Point SceneVoice at it and verify:
 
    ```powershell
-   uv tool install --force --python 3.12 --with qwen-tts https://github.com/dtbndr/open-scene-voice/releases/download/v0.5.1/scenevoice_hf_tts-0.5.1-py3-none-any.whl
+   scenevoice tools set SCENEVOICE_LOCAL_HTTP_ASR_URL http://127.0.0.1:8001
+   scenevoice tools check --tool local-http-asr
    ```
 
-2. Download Qwen3-TTS CustomVoice 1.7B (heavy on CPU; a GPU is strongly recommended):
+SCENEVOICE_LOCAL_HTTP_ASR_URL is optional: when unset, SceneVoice reuses SCENEVOICE_LOCAL_HTTP_URL. If your server requires a specific ASR model name or repo ID, also set SCENEVOICE_LOCAL_HTTP_ASR_MODEL (default: whisper-1).
 
-   ```powershell
-   uvx --from huggingface_hub hf download Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice
-   ```
+## Uninstall
 
-3. Point SceneVoice at it and verify:
-
-   ```powershell
-   scenevoice tools set SCENEVOICE_HF_TTS_MODEL Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice
-   scenevoice tools check --tool scenevoice-hf-tts
-   ```
-
-Already have a Python 3.10+ ML environment (mlx-audio, qwen-tts, kokoro, or transformers) or another Hugging Face TTS model? Install scenevoice_hf_tts-0.5.1-py3-none-any.whl into that environment, make sure scenevoice-hf-tts is on your PATH, cache your model, and set SCENEVOICE_HF_TTS_MODEL to its repo ID, Hugging Face URL, or local folder.
+To uninstall `scenevoice-local` and remove cached models or settings, see [Uninstall in `docs/install.md`](install.md#uninstall).

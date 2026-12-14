@@ -3,9 +3,8 @@
     {
       "ordinal": 1,
       "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "voice": "Algenib",
-      "model": "gemini-3.8-flash-tts",
-      "language": "en-GB",
+      "voice": "alloy",
+      "model": "local-http",
       "instruction": null,
       "alignment": null
     },
@@ -14,7 +13,6 @@
       "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "voice": "EXAVITQu4vr4xnSDxMaL",
       "model": "eleven_flash_v2_5",
-      "language": null,
       "instruction": null,
       "alignment": {
         "characters": [

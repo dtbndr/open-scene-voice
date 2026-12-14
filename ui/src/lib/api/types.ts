@@ -1,15 +1,7 @@
 // Shapes the M12 routes answer, written from the server code (src/scenevoice/web). Unknown fields pass through untyped.
 
-export const KEY_NAMES = [
-  'GOOGLE_CLOUD_PROJECT',
-  'GOOGLE_CLOUD_LOCATION',
-  'VERTEX_AUTHORIZATION_KEY',
-  'ELEVENLABS_API_KEY',
-  'OPENROUTER_API_KEY'
-] as const;
+export const KEY_NAMES = ['ELEVENLABS_API_KEY', 'OPENROUTER_API_KEY', 'DEEPGRAM_API_KEY'] as const;
 export type KeyName = (typeof KEY_NAMES)[number];
-/** The two names whose saved value the server shows (the rest are secrets and never come back). */
-export const NON_SECRET_NAMES: readonly KeyName[] = ['GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION'];
 
 export interface KeyStatus {
   saved: boolean;
@@ -18,17 +10,28 @@ export interface KeyStatus {
 export interface KeysView {
   path: string;
   keys: Record<string, KeyStatus>;
-  suggested_region: string;
   ignored_environment: string[];
 }
 
 export type ToolState = 'checking' | 'ready' | 'not_ready';
+export interface StarterModel {
+  id: string;
+  pack: string | null;
+  model_type: string;
+  speakers: string[];
+  default_speaker: string;
+}
 export interface ToolEntry {
   name: string;
   state: ToolState;
   available: boolean;
   path: string | null;
   message: string | null;
+  models?: StarterModel[];
+  espeak_ready?: boolean;
+  asr_ready?: boolean;
+  custom_model?: StarterModel | null;
+  custom_error?: string | null;
 }
 export interface ToolSetting {
   name: string;
@@ -137,6 +140,7 @@ export interface AudioScene {
   ordinal: number;
   voiced: boolean;
   sha256?: string | null; // the WAV version; null when unvoiced
+  duration_ms?: number | null; // WAV length in ms when readable; null when unvoiced or unreadable
   recorded: boolean;
   wav_matches_record: boolean | null; // null when the scene is unvoiced or unrecorded
   text_matches: boolean | null;
@@ -148,8 +152,8 @@ export interface AudioScene {
 export interface AudioSettings {
   voice?: string | null;
   model?: string | null;
-  language?: string | null;
   instruction?: string | null;
+  custom_model?: string | null;
 }
 
 export interface AudioView {
@@ -160,22 +164,25 @@ export interface AudioView {
 }
 
 /** GET /api/catalog: `voices` is null when the voice is a pasted ID (ElevenLabs). `installed` is null for a hosted
- * provider; for a local one (e.g. Piper or HF TTS) it maps each model to whether its command and files are ready on
+ * provider; for a local one (e.g. local-http) it maps each model to whether its endpoint or runtime is ready on
  * this computer. `id` is the provider's registry key. */
 export interface CatalogProvider {
   id: string;
   models: string[];
   env_names: string[];
   voices: string[] | null;
-  accepts_language: boolean;
   accepts_instruction: boolean;
   installed: Record<string, boolean> | null;
   checking?: boolean;
+  voices_by_model?: Record<string, string[]>;
+  default_voices_by_model?: Record<string, string>;
+  model_labels?: Record<string, string>;
+  accepts_custom_model?: boolean;
 }
 export interface Catalog {
   providers: Record<string, CatalogProvider>;
-  default_language: string;
   aligner_checking?: boolean;
+  local_http_aligner_checking?: boolean;
 }
 
 /** The parts of GET /api/projects/{id} that the confirm builder reads; everything else passes through. */
@@ -206,12 +213,18 @@ export interface ProjectDetail {
   };
   /** Which pack outputs exist on disk (scene_manifest.csv, resolve_timeline.otio). */
   pack?: { manifest: boolean; timeline: boolean };
-  /** The local aligner's tools (whisper-cli, its model) are ready by cached smoke check. */
+  /** The local starter aligner is ready by cached smoke check. */
   aligner_ready?: boolean;
-  /** True while the local aligner's background check is still running. */
+  /** True while the local starter aligner's background check is still running. */
   aligner_checking?: boolean;
+  /** The local HTTP aligner is ready by cached smoke check. */
+  local_http_aligner_ready?: boolean;
+  /** True while the local HTTP aligner's background check is still running. */
+  local_http_aligner_checking?: boolean;
   [field: string]: unknown;
 }
+
+export type Aligner = 'local' | 'local-http' | 'openrouter';
 
 /** The body of POST /api/projects/{id}/jobs. */
 export interface StartBody {
@@ -220,11 +233,10 @@ export interface StartBody {
   scene?: number;
   voice?: string;
   model?: string;
-  language?: string;
   instruction?: string;
   confirm?: { scenes: number; characters?: number; model?: string; revision: string };
   /** align only: which aligner runs (the echo and the confirm must match it). */
-  aligner?: 'local' | 'openrouter';
+  aligner?: Aligner;
 }
 
 /** GET /api/projects/{id}/script. */
@@ -247,3 +259,24 @@ export interface BeatsDocument {
   script_sha256: string;
   scenes: unknown[];
 }
+
+/** POST /api/audition request body. */
+export interface AuditionRequest {
+  text: string;
+  model: string;
+  voice: string;
+  confirm: { characters: number; model: string };
+  instruction?: string;
+}
+
+/** Structured provider/CLI failure returned in a 200 `{ ok: false, failure }` audition answer. */
+export interface AuditionFailure {
+  kind: FailureKind;
+  message: string;
+  status: number | null;
+}
+
+/** POST /api/audition 200 response union. */
+export type AuditionResponse =
+  | { ok: true; id: string; audio_url: string; duration_s: number }
+  | { ok: false; failure: AuditionFailure };

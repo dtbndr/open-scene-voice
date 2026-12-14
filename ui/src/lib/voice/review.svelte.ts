@@ -57,6 +57,7 @@ export class ReviewController {
   readonly #jobs: ReviewDeps['jobs'];
   #visit = 0;
   #alive = true;
+  #playedInVisit = false;
   #observing = false;
   #lastSeen: CurrentJob | null = null;
   /** The settle `see` started, and the runs it settled (their job end then reads nothing). */
@@ -132,6 +133,7 @@ export class ReviewController {
     this.align.follow();
     this.timings.follow();
     this.playback.halt();
+    this.#playedInVisit = false;
     this.#observing = false;
     this.#lastSeen = null;
     this.#settledRuns.clear();
@@ -172,7 +174,7 @@ export class ReviewController {
       const listed = await this.#api.catalog();
       if (this.#stale(visit, mine)) return;
       this.catalog = listed;
-      if (listed.aligner_checking === true) {
+      if (listed.aligner_checking === true || listed.local_http_aligner_checking === true) {
         this.#schedulePoll(mine, visit);
         return;
       }
@@ -222,7 +224,12 @@ export class ReviewController {
       this.scene = fresh.script.scenes[0]?.ordinal ?? 1;
       await this.#adopt(visit);
       if (this.#stale(visit, mine)) return;
-      if (fresh.aligner_checking === true || listed.aligner_checking === true) {
+      if (
+        fresh.aligner_checking === true ||
+        listed.aligner_checking === true ||
+        fresh.local_http_aligner_checking === true ||
+        listed.local_http_aligner_checking === true
+      ) {
         this.#schedulePoll(mine, visit);
       } else {
         await this.align.maybeAutoStart();
@@ -261,15 +268,37 @@ export class ReviewController {
     this.timings.sync(fresh);
   }
 
-  /** Prev and Next: move to the scene and halt any play-through (no autoplay). */
+  #isVoiced(ordinal: number): boolean {
+    return this.detail?.audio?.scenes.some((candidate) => candidate.ordinal === ordinal && candidate.voiced) ?? false;
+  }
+
+  /** Prev (and explicit non-autoplay moves): move to the scene and halt any play-through. */
   goto(ordinal: number | null): void {
     if (ordinal === null) return;
     this.playback.halt();
     this.scene = ordinal;
   }
 
+  /** Play/Pause on the current scene: remembers that the user has started listening in this visit. */
+  toggle(ordinal: number): void {
+    if (this.#isVoiced(ordinal)) this.#playedInVisit = true;
+    this.playback.toggle(ordinal);
+  }
+
+  /** Next scene: autoplays the next voiced scene once the user has started listening in this visit. */
+  nextScene(): void {
+    const target = this.next;
+    if (target === null) return;
+    if (this.#playedInVisit && this.#isVoiced(target)) {
+      this.playback.select(target);
+      return;
+    }
+    this.goto(target);
+  }
+
   /** A scene chosen in the list: show it and play it, then on through the voiced scenes after it. */
   select(ordinal: number): void {
+    if (this.#isVoiced(ordinal)) this.#playedInVisit = true;
     this.playback.select(ordinal);
   }
 

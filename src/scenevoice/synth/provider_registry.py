@@ -1,27 +1,61 @@
-"""Provider registry: one spec per provider (Vertex, ElevenLabs, Piper, HF TTS, Local HTTP)."""
+"""Provider registry: one spec per provider (OpenRouter, Deepgram, ElevenLabs, Local starter, Local HTTP)."""
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from scenevoice.synth.check_body_bytes import check_body_bytes
 from scenevoice.synth.check_body_chars import check_body_chars
-from scenevoice.synth.env_names import ELEVENLABS_ENV_NAMES, ENV_NAMES
-from scenevoice.synth.hf_tts_ready import hf_tts_not_ready
+from scenevoice.synth.env_names import (
+    DEEPGRAM_ENV_NAMES,
+    ELEVENLABS_ENV_NAMES,
+    OPENROUTER_ENV_NAMES,
+)
+from scenevoice.synth.limits import OPENROUTER_DEFAULT_CHAR_LIMIT
 from scenevoice.synth.local_http_ready import local_http_not_ready
+from scenevoice.synth.make_deepgram_provider import (
+    DEEPGRAM_MODELS,
+    check_deepgram_voice,
+    make_deepgram_provider,
+)
 from scenevoice.synth.make_elevenlabs_provider import make_elevenlabs_provider
-from scenevoice.synth.make_hf_tts_provider import make_hf_tts_provider
 from scenevoice.synth.make_local_http_provider import make_local_http_provider
-from scenevoice.synth.make_piper_provider import make_piper_provider
-from scenevoice.synth.make_vertex_provider import make_vertex_provider
-from scenevoice.synth.piper_ready import piper_not_ready
+from scenevoice.synth.make_local_starter_provider import (
+    LOCAL_STARTER_MODELS,
+    list_local_starter_voices,
+    local_starter_not_ready,
+    make_local_starter_provider,
+)
+from scenevoice.synth.make_openrouter_provider import make_openrouter_provider
 from scenevoice.synth.plan_scene import PlanScene
 from scenevoice.synth.provider import ProviderFactory
 from scenevoice.synth.voices import VOICES
-from scenevoice.tools.piper import list_piper_voices
 from scenevoice.validation import Violation
 
 # A body check already bound to its model.
 BodyCheck = Callable[[Sequence[PlanScene]], Violation | None]
+
+_OPENROUTER_MODEL_RE = re.compile(r"[A-Za-z0-9._-]+/[A-Za-z0-9._:-]+")
+OPENROUTER_MODELS = (
+    "google/gemini-3.8-flash-tts",
+    "google/gemini-3.8-flash-lite-tts",
+)
+
+
+def is_openrouter_model_id(model: str) -> bool:
+    """Accept single-slash OpenRouter `author/slug` IDs; reject '..' anywhere in either segment."""
+    if not isinstance(model, str) or _OPENROUTER_MODEL_RE.fullmatch(model) is None:
+        return False
+    author, slug = model.split("/", 1)
+    return ".." not in author and ".." not in slug
+
+
+def _check_openrouter_body_limit(
+    scenes: Sequence[PlanScene], model: str
+) -> Violation | None:
+    if model in OPENROUTER_MODELS:
+        return check_body_bytes(scenes, model)
+    return check_body_chars(scenes, model, default_limit=OPENROUTER_DEFAULT_CHAR_LIMIT)
 
 
 @dataclass(frozen=True)
@@ -34,25 +68,36 @@ class ProviderSpec:
     check_body_limit: Callable[[Sequence[PlanScene], str], Violation | None]  # (scenes, model)
     factory: ProviderFactory
     display_name: str = ""
-    accepts_language: bool = True
     accepts_instruction: bool = True
     local_alignment: bool = False
     # Text of the voice-name error when `voices` is a closed list.
     voice_error: str = ""
-    # Provider label in "--language is not supported with <label>" texts.
+    # Provider label in "--instruction is not supported with <label>" texts.
     unsupported_label: str = ""
-    # Appended to the CLI's "--language is not supported" error, when the provider has a better answer.
-    language_hint: str = ""
     # A local provider's readiness for one model: the plain sentence naming what is missing, or None. Run before any write.
     check_ready: Callable[[Mapping[str, str], str], str | None] | None = None  # (environ, model)
     # Optional dynamic voice listing from environ (for providers whose voices come from user folders/caches).
-    list_voices: Callable[[Mapping[str, str]], tuple[str, ...]] | None = None
+    list_voices: Callable[[Mapping[str, str], str | None], tuple[str, ...]] | None = None
+    # Optional per-model static closed voice lists (takes precedence over `voices` when set).
+    voices_by_model: Mapping[str, tuple[str, ...]] | None = None
+    # Optional per-model default voice names.
+    default_voices_by_model: Mapping[str, str] | None = None
+    # Optional pattern matcher for free-form model IDs (checked after exact `models` match).
+    matches_model: Callable[[str], bool] | None = None
+    # Optional per-model voice validator run after `check_voice` (returns Violation or None).
+    validate_voice: Callable[[str, str], Violation | None] | None = None
 
-    def voices_for(self, environ: Mapping[str, str]) -> tuple[str, ...] | None:
-        """Listed voices for `environ`, or `None` when the provider takes a pasted voice ID."""
-        if self.list_voices is not None:
-            return self.list_voices(environ)
+    def static_voices_for(self, model: str | None) -> tuple[str, ...] | None:
+        """Static closed voice list for `model`, or `None` when the model takes a free-form voice."""
+        if self.voices_by_model is not None:
+            return self.voices_by_model.get(model) if model is not None else None
         return self.voices
+
+    def voices_for(self, environ: Mapping[str, str], model: str | None = None) -> tuple[str, ...] | None:
+        """Listed voices for `environ` (optionally scoped to `model`), or `None` when the provider takes a pasted voice ID."""
+        if self.list_voices is not None:
+            return self.list_voices(environ, model)
+        return self.static_voices_for(model)
 
     def voice_error_for(self, voices: tuple[str, ...] | None) -> str:
         """Refusal text when a voice is not in `voices`."""
@@ -63,16 +108,36 @@ class ProviderSpec:
         return self.voice_error
 
 
-VERTEX = ProviderSpec(
-    id="vertex",
-    models=("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"),
-    display_name="Vertex",
-    voices=VOICES,
+OPENROUTER = ProviderSpec(
+    id="openrouter",
+    models=OPENROUTER_MODELS,
+    display_name="OpenRouter",
+    voices=None,
+    voices_by_model={m: VOICES for m in OPENROUTER_MODELS},
+    default_voices_by_model={m: "Leda" for m in OPENROUTER_MODELS},
     voice_error="voice must be one of the 30 prebuilt Gemini voices (see docs/cli.md)",
-    env_names=ENV_NAMES,
-    secret_env_name="VERTEX_AUTHORIZATION_KEY",
-    check_body_limit=check_body_bytes,
-    factory=make_vertex_provider,
+    env_names=OPENROUTER_ENV_NAMES,
+    secret_env_name="OPENROUTER_API_KEY",
+    check_body_limit=_check_openrouter_body_limit,
+    factory=make_openrouter_provider,
+    accepts_instruction=True,
+    unsupported_label="an OpenRouter model",
+    matches_model=is_openrouter_model_id,
+)
+
+DEEPGRAM = ProviderSpec(
+    id="deepgram",
+    models=DEEPGRAM_MODELS,
+    display_name="Deepgram",
+    voices=None,
+    validate_voice=check_deepgram_voice,
+    env_names=DEEPGRAM_ENV_NAMES,
+    secret_env_name="DEEPGRAM_API_KEY",
+    check_body_limit=check_body_chars,
+    factory=make_deepgram_provider,
+    accepts_instruction=False,
+    local_alignment=False,
+    unsupported_label="a Deepgram model",
 )
 
 ELEVENLABS = ProviderSpec(
@@ -84,45 +149,25 @@ ELEVENLABS = ProviderSpec(
     secret_env_name="ELEVENLABS_API_KEY",
     check_body_limit=check_body_chars,
     factory=make_elevenlabs_provider,
-    accepts_language=False,
     accepts_instruction=False,
     unsupported_label="an ElevenLabs model",
 )
 
-PIPER = ProviderSpec(
-    id="piper",
-    models=("piper",),
-    display_name="Piper",
-    voices=(),
-    voice_error="no English Piper voices in the voices folder",
+LOCAL_STARTER = ProviderSpec(
+    id="local",
+    models=LOCAL_STARTER_MODELS,
+    display_name="Local starter",
+    voices=None,
+    voice_error="no voices found for the selected Local starter model (run `scenevoice-local setup`)",
     env_names=(),
     secret_env_name="",
     check_body_limit=check_body_chars,
-    factory=make_piper_provider,
-    accepts_language=False,
+    factory=make_local_starter_provider,
     accepts_instruction=False,
     local_alignment=True,
-    unsupported_label="a Piper model",
-    language_hint="the accent comes from the voice: en_US- voices are US, en_GB- voices are UK",
-    check_ready=piper_not_ready,
-    list_voices=list_piper_voices,
-)
-
-HF_TTS = ProviderSpec(
-    id="hf_tts",
-    models=("hf-tts",),
-    display_name="Hugging Face TTS",
-    voices=None,
-    env_names=(),
-    secret_env_name="",
-    check_body_limit=check_body_chars,
-    factory=make_hf_tts_provider,
-    accepts_language=False,
-    accepts_instruction=True,
-    local_alignment=True,
-    unsupported_label="a Hugging Face TTS model",
-    language_hint="Hugging Face TTS voices use the configured model's language in this release",
-    check_ready=hf_tts_not_ready,
+    unsupported_label="a Local starter model",
+    check_ready=local_starter_not_ready,
+    list_voices=list_local_starter_voices,
 )
 
 LOCAL_HTTP = ProviderSpec(
@@ -134,20 +179,21 @@ LOCAL_HTTP = ProviderSpec(
     secret_env_name="",
     check_body_limit=check_body_chars,
     factory=make_local_http_provider,
-    accepts_language=False,
     accepts_instruction=True,
     local_alignment=True,
     unsupported_label="a Local HTTP model",
-    language_hint="Local HTTP voices use the server's configured model language in this release",
     check_ready=local_http_not_ready,
 )
 
-PROVIDERS = (VERTEX, ELEVENLABS, PIPER, HF_TTS, LOCAL_HTTP)
+PROVIDERS = (OPENROUTER, DEEPGRAM, ELEVENLABS, LOCAL_STARTER, LOCAL_HTTP)
 
 
 def provider_for_model(model: str) -> ProviderSpec | None:
-    """The spec that owns `model` (exact match), or None."""
+    """The spec that owns `model` (exact match first, then pattern match), or None."""
     for spec in PROVIDERS:
         if model in spec.models:
+            return spec
+    for spec in PROVIDERS:
+        if spec.matches_model is not None and spec.matches_model(model):
             return spec
     return None

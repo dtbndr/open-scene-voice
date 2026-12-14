@@ -1,26 +1,39 @@
 import argparse
 
-from scenevoice.synth import is_text_blank, provider_for_model
+from scenevoice.synth import MODELS, check_voice, is_text_blank, provider_for_model
 
 
 def check_synth_args(args: argparse.Namespace) -> None:
-    """Post-parse step: provider-dependent checks, in the order voice, language, instruction.
+    """Post-parse step: model validation and provider-dependent checks, in the order model, voice, instruction.
 
     Fails through the synth subparser (usage line, then `scenevoice synth: error: ...`, exit 2).
     """
-    spec = provider_for_model(args.model)
-    if spec is None:  # unreachable: --model has choices
-        return
     error = args.synth_parser.error
-    if spec.voices is None or spec.list_voices is not None:
+    spec = provider_for_model(args.model)
+    if spec is None:
+        error(
+            f"argument --model: invalid choice: {args.model!r} "
+            f"(choose from {', '.join(MODELS)}, or an OpenRouter author/slug model ID)"
+        )
+        return
+    if spec.list_voices is not None:
         if is_text_blank(args.voice):
             error("argument --voice: must not be blank")
-    elif args.voice not in spec.voices:
-        error(
-            f"argument --voice: invalid choice: {args.voice!r} (choose from {', '.join(spec.voices)})"
-        )
-    if args.language is not None and not spec.accepts_language:
-        hint = f" ({spec.language_hint})" if spec.language_hint else ""
-        error(f"argument --language: not supported with {spec.unsupported_label}{hint}")
+    else:
+        static_voices = spec.static_voices_for(args.model)
+        if static_voices is not None:
+            if args.voice not in static_voices:
+                error(
+                    f"argument --voice: invalid choice: {args.voice!r} "
+                    f"(choose from {', '.join(static_voices)})"
+                )
+        else:
+            violation = check_voice(args.voice, None)
+            if violation is not None:
+                error(f"argument --voice: {violation.message.removeprefix('voice ')}")
+    if spec.validate_voice is not None:
+        violation = spec.validate_voice(args.model, args.voice)
+        if violation is not None:
+            error(f"argument --voice: {violation.message.removeprefix('voice ')}")
     if args.instruction is not None and not spec.accepts_instruction:
         error(f"argument --instruction: not supported with {spec.unsupported_label}")

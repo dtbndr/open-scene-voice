@@ -2,7 +2,7 @@
 // trigger decision for the free auto-start. This is the one aligner rule: Pack no longer aligns (WS58 slice A2).
 import { snapshotFor, type Snapshot } from '../api/confirm';
 import type { ProjectDetail } from '../api/types';
-import type { Aligner } from '../pack/rules';
+import { isLocalAligner, type Aligner } from '../pack/rules';
 
 export interface ReviewAlignOption {
   value: Aligner;
@@ -18,32 +18,49 @@ export interface ReviewAlignRules {
   localChecking: boolean;
 }
 
-/** True while the aligner's background check is running and something would be listened to (0 scenes is a free echo). */
+/** True while either local aligner's background check is running and something would be listened to (0 scenes is a free echo). */
 export function localChecking(detail: ProjectDetail): boolean {
-  return detail.aligner_checking === true && detail.line_markers?.listen_scenes !== 0;
+  return (detail.aligner_checking === true || detail.local_http_aligner_checking === true) && detail.line_markers?.listen_scenes !== 0;
 }
 
-/** The default choice for every voice (owner ruling R6: the voice never limits the aligner): `local` when the aligner is
- * ready by cached smoke check or nothing would be listened to (a count of 0 is a free echo), else `openrouter`. Never an automatic paid fallback. */
-export function defaultAligner(detail: ProjectDetail): Aligner {
-  return localOffered(detail) ? 'local' : 'openrouter';
-}
-
-function localOffered(detail: ProjectDetail): boolean {
+/** Local starter ASR is offered when ready by cached smoke check or when nothing would be listened to (record-only 0 scenes). */
+export function localStarterOffered(detail: ProjectDetail): boolean {
   return detail.aligner_ready === true || detail.line_markers?.listen_scenes === 0;
 }
 
-/** Local and OpenRouter for every voice. `local` is offered only when the aligner is ready or nothing would be listened to,
- * so the effective choice is never `local` while it is not ready. A refused or missing pick falls back to the default. */
+/** Local HTTP ASR is offered when ready by cached smoke check. */
+export function localHttpOffered(detail: ProjectDetail): boolean {
+  return detail.local_http_aligner_ready === true;
+}
+
+/** The default choice for every voice (owner ruling R6: the voice never limits the aligner): `local` when starter ASR is
+ * ready, else `local-http` when Local HTTP ASR is ready, else `local` when nothing would be listened to (0 scenes is a free echo),
+ * else `openrouter`. Never an automatic paid fallback. */
+export function defaultAligner(detail: ProjectDetail): Aligner {
+  if (detail.aligner_ready === true) return 'local';
+  if (detail.local_http_aligner_ready === true) return 'local-http';
+  if (detail.line_markers?.listen_scenes === 0) return 'local';
+  return 'openrouter';
+}
+
+/** Local starter, Local HTTP, and OpenRouter for every voice. Each local option is offered only when ready (or 0 scenes for starter),
+ * so the effective choice is never a disabled aligner. A refused or missing pick falls back to the default. */
 export function reviewAlignRules(detail: ProjectDetail, picked: Aligner | null): ReviewAlignRules {
-  const local = localOffered(detail);
+  const starter = localStarterOffered(detail);
+  const http = localHttpOffered(detail);
   const checking = localChecking(detail);
   const options: ReviewAlignOption[] = [
-    { value: 'local', disabled: !local },
+    { value: 'local', disabled: !starter },
+    { value: 'local-http', disabled: !http },
     { value: 'openrouter', disabled: false }
   ];
   const usable = options.find((option) => option.value === picked && !option.disabled);
-  return { options, choice: usable ? usable.value : defaultAligner(detail), localNotReady: !local && !checking, localChecking: checking };
+  return {
+    options,
+    choice: usable ? usable.value : defaultAligner(detail),
+    localNotReady: !starter && !http && !checking,
+    localChecking: checking
+  };
 }
 
 /** Markers state + stale scenes + audio hashes: what the failure guard and a Cancel are keyed on. */
@@ -62,24 +79,31 @@ export interface TriggerInput {
 }
 
 /** The free auto-start: the screen can align, the markers are not fresh (none, unreadable and stale are one class), the
- * effective choice is `local` (OpenRouter never starts on its own, even for a count of 0), the slot is free, and this
- * fingerprint has not been tried (a failure or Cancel stays quiet until something changes). */
+ * effective choice is a local aligner (`local` or `local-http` — OpenRouter never starts on its own, even for a count of 0),
+ * the slot is free, and this fingerprint has not been tried (a failure or Cancel stays quiet until something changes). */
 export function shouldAutoStart({ detail, picked, jobActive, attempted }: TriggerInput): boolean {
   if (detail.can?.align !== true || detail.line_markers?.state === 'fresh' || jobActive || localChecking(detail)) return false;
-  if (reviewAlignRules(detail, picked).choice !== 'local') return false;
+  if (!isLocalAligner(reviewAlignRules(detail, picked).choice)) return false;
   return attempted !== alignFingerprint(detail);
 }
 
-/** What a confirmation freezes from one fresh read: the body source for each aligner it offers (`local` only when the aligner is
- * ready, and then a free echo of 0 scenes) plus that read's markers, which the estimate is worded from. */
+/** What a confirmation freezes from one fresh read: the body source for each aligner it offers (`local` and `local-http` only
+ * when offered, as free echoes of 0 scenes) plus that read's markers, which the estimate is worded from. */
 export interface FrozenConfirm {
-  snapshots: { local: Snapshot | null; openrouter: Snapshot };
+  snapshots: { local: Snapshot | null; 'local-http': Snapshot | null; openrouter: Snapshot };
   markers: ProjectDetail['line_markers'];
 }
 
 export function freezeConfirm(fresh: ProjectDetail): FrozenConfirm {
   const of = (aligner: Aligner) => snapshotFor('align', null, fresh, undefined, undefined, { aligner });
-  return { snapshots: { local: localOffered(fresh) ? of('local') : null, openrouter: of('openrouter') }, markers: fresh.line_markers };
+  return {
+    snapshots: {
+      local: localStarterOffered(fresh) ? of('local') : null,
+      'local-http': localHttpOffered(fresh) ? of('local-http') : null,
+      openrouter: of('openrouter')
+    },
+    markers: fresh.line_markers
+  };
 }
 
 /** The stale scenes a run starting now re-times (a redo changed them); empty for a first run (no markers yet). */
@@ -88,8 +112,8 @@ export function retimedScenes(detail: ProjectDetail | null): number[] {
   return markers?.state === 'stale' ? [...markers.stale_scenes] : [];
 }
 
-/** The done line's free "Re-time locally": the aligner is ready and some scene would be listened to (an all-record script
+/** The done line's free "Re-time locally": at least one local aligner is ready and some scene would be listened to (an all-record script
  * re-reads the synth record and would change nothing). Shown only on fresh markers by the card. */
 export function showLocalRetime(detail: ProjectDetail): boolean {
-  return detail.aligner_ready === true && (detail.line_markers?.listen_scenes ?? 0) > 0;
+  return (detail.aligner_ready === true || detail.local_http_aligner_ready === true) && (detail.line_markers?.listen_scenes ?? 0) > 0;
 }

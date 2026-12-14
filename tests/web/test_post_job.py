@@ -186,14 +186,14 @@ def test_a_same_length_edit_between_confirmation_and_start_is_changed_and_touche
 def test_synth_all_answers_202_with_the_current_job_and_the_child_gets_the_built_argv(stub_cli, tmp_path):
     bed = JobBed(stub_cli(stdout=PLAN_JSON), tmp_path)
     bed.save_script()
-    response, parsed = bed.post(synth_all(language="en-GB", instruction="Calm"))
+    response, parsed = bed.post(synth_all(instruction="Calm"))
     assert response.status == 202
     assert parsed["job"] | {"scenes_done": 0} == parsed["job"]
     assert (parsed["job"]["kind"], parsed["job"]["mode"], parsed["job"]["project"], parsed["job"]["total"]) == ("synth", "all", "p", 2)
     wait_final(bed.runner)
     argv = bed.children()[-1]["argv"]
     assert argv == build_synth_argv(
-        Path(argv[1]), bed.project, voice="Leda", model=MODEL, language="en-GB", instruction="Calm", scene=None
+        Path(argv[1]), bed.project, voice="alloy", model=MODEL, instruction="Calm", scene=None
     )
     assert argv[1].startswith(str(bed.launch)) and argv[3] == str(bed.project)
 
@@ -206,7 +206,7 @@ def test_synth_scene_takes_its_settings_from_the_record_and_names_the_scene(stub
     assert (response.status, parsed["job"]["kind"], parsed["job"]["scene"], parsed["job"]["total"]) == (202, "synth-scene", 2, 1)
     wait_final(bed.runner)
     argv = bed.children()[-1]["argv"]
-    assert argv[4:] == ["--voice=Leda", f"--model={MODEL}", "--language=en-GB", "--scene=2", "--progress", "json"]
+    assert argv[4:] == ["--voice=alloy", f"--model={MODEL}", "--scene=2", "--progress", "json"]
 
 
 def test_a_shutdown_that_begins_while_the_start_is_inside_plan_stops_it_before_any_child(bed):

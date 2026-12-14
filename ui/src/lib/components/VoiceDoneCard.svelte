@@ -4,22 +4,23 @@
   // shown only when the page passes `onrestart` (the full view with the server's restart gate), exactly as before.
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
-  import type { AudioSettings } from '$lib/api/types';
+  import type { AudioSettings, Catalog } from '$lib/api/types';
   import { FOCUS_RING, PANEL } from '$lib/shell/surfaces';
-  import { SHORT_LABELS, VOICE_WORDS } from '$lib/voice/flow';
+  import { VOICE_WORDS, modelLabel } from '$lib/voice/flow';
 
   let {
     settings,
+    catalog = null,
     voiced,
     reviewHref,
     onrestart
-  }: { settings: AudioSettings | null; voiced: number; reviewHref: string | null; onrestart?: () => void } = $props();
+  }: { settings: AudioSettings | null; catalog?: Catalog | null; voiced: number; reviewHref: string | null; onrestart?: () => void } = $props();
 
-  const model = $derived(settings?.model ? (SHORT_LABELS[settings.model] ?? settings.model) : '');
+  const model = $derived(settings?.model ? modelLabel(catalog, settings.model, true) : '');
 </script>
 
 <section class={PANEL}>
-  <h2 class="h5 flex items-center gap-2"><CircleCheck size={20} class="text-success-700-300" aria-hidden="true" />{VOICE_WORDS.fullyVoiced}</h2>
+  <h2 class="h5 flex items-center gap-2"><CircleCheck size={20} class="text-success-800-200" aria-hidden="true" />{VOICE_WORDS.fullyVoiced}</h2>
   <dl class="grid max-w-xl grid-cols-[8rem_1fr] gap-x-2 gap-y-1">
     {#if settings?.voice}
       <dt class="opacity-80">{VOICE_WORDS.voice}</dt>

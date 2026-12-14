@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import LoadingState from '$lib/components/LoadingState.svelte';
 
   type Part = { text: string; code?: boolean };
   type Block = { kind: string; level?: number; text?: string; parts?: Part[]; items?: Part[][] };
@@ -36,7 +37,7 @@
   {#if failed}
     <p role="alert">The script guide could not be loaded. Close this tab and try again.</p>
   {:else if blocks === null}
-    <p>Loading...</p>
+    <LoadingState />
   {:else}
     {#each blocks as block, index (index)}
       {#if block.kind === 'heading'}

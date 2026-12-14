@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from scenevoice.synth.alignment import Alignment
+from scenevoice.synth.alignment import SceneAlignment
 
 
 @dataclass(frozen=True)
@@ -10,7 +10,7 @@ class ProviderAudio:
 
     mime_type: str
     wav: bytes
-    alignment: Alignment | None = None
+    alignment: SceneAlignment | None = None
 
 
 class ProviderError(Exception):
@@ -44,8 +44,8 @@ class ProviderRequest:
     previous_text: str | None
     next_text: str | None
     voice: str
-    language: str | None
     instruction: str | None
+    want_timestamps: bool = False
 
 
 Provider = Callable[[ProviderRequest], ProviderAudio]

@@ -28,9 +28,9 @@ def test_remove_last_name_leaves_an_empty_file(tmp_path: Path) -> None:
 
 def test_remove_absent_name_writes_nothing(tmp_path: Path) -> None:
     path = tmp_path / "keys.env"
-    before = seed(path)
+    before = seed(path, "ELEVENLABS_API_KEY='el'\n")
     os.utime(path, (1_000_000_000, 1_000_000_000))
-    assert remove_key(path, "GOOGLE_CLOUD_PROJECT", no_warn) == "absent"
+    assert remove_key(path, "OPENROUTER_API_KEY", no_warn) == "absent"
     assert path.read_bytes() == before
     assert os.stat(path).st_mtime == 1_000_000_000
 

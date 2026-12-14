@@ -1,0 +1,33 @@
+{
+  "observed_date": "2026-12-11",
+  "synthetic_audio_payload": true,
+  "note": "Sanitized live smoke observation of Deepgram Aura-2 /v1/speak on 2026-12-11 via scenevoice synth --model deepgram-aura-2 --voice aura-2-thalia-en. Recorded separately from Flux /v2/speak (flux_v2_observed_2026-12-11.json) and synthetic error payloads (aura2_v1_synthetic.json). Offline tests use synthetic PCM bytes from tts_synthetic_24k_mono.pcm.",
+  "request": {
+    "method": "POST",
+    "url": "https://api.deepgram.com/v1/speak?model=aura-2-thalia-en&encoding=linear16&container=none&sample_rate=24000",
+    "content_type": "application/json",
+    "model": "deepgram-aura-2",
+    "voice": "aura-2-thalia-en"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "audio/l16;rate=24000"
+    },
+    "wav_bytes": 174764,
+    "wav_frames": 87360,
+    "duration_seconds": 3.64,
+    "peak": 18463,
+    "rms_dbfs": -21.51,
+    "validate_audio": null,
+    "synth_record_fields": [
+      "ordinal",
+      "sha256",
+      "voice",
+      "model",
+      "instruction",
+      "alignment"
+    ],
+    "owner_listening_verdict": "pass"
+  }
+}

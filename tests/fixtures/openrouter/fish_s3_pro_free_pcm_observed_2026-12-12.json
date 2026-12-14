@@ -1,0 +1,12 @@
+{
+  "observed": "2026-12-12",
+  "note": "Observed OpenRouter /api/v1/audio/speech raw PCM response metadata for fish-audio/s3-pro:free without timestamp_granularities and with omitted voice. 'audio_b64' holds compact synthetic 44.1 kHz mono PCM bytes for offline tests.",
+  "request": {
+    "model": "fish-audio/s3-pro:free",
+    "input": "Hello from SceneVoice live probe.",
+    "response_format": "pcm"
+  },
+  "status": 200,
+  "content_type": "audio/pcm;rate=44100;channels=1",
+  "audio_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}

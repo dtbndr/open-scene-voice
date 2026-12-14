@@ -5,7 +5,7 @@ import json
 from paths_helper import FIXTURES as ALL_FIXTURES
 
 from scenevoice.cli.main import main
-from scenevoice.synth import ELEVENLABS_ENV_NAMES, ENV_NAMES, make_elevenlabs_provider
+from scenevoice.synth import ELEVENLABS_ENV_NAMES, make_elevenlabs_provider
 
 FIXTURES = ALL_FIXTURES / "elevenlabs"
 VOICE = "EXAVITQu4vr4xnSDxMaL"
@@ -27,7 +27,7 @@ class FakePost:
 
 def setup_env(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    for name in (*ENV_NAMES, *ELEVENLABS_ENV_NAMES):
+    for name in ELEVENLABS_ENV_NAMES:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("ELEVENLABS_API_KEY", "dummy-eleven-key")
     plan = {"scenes": [{"ordinal": i + 1, "title": f"t{i}", "body": b}

@@ -3,7 +3,7 @@
   // dialog in place; saving there starts nothing, and "Try again" is the only way on.
   import KeysDialog from '$lib/components/KeysDialog.svelte';
   import { FOCUS_RING, PANEL } from '$lib/shell/surfaces';
-  import { FAILURE_WORDS, primaryButton, type ProviderName, type VoiceFailureView } from '$lib/voice/failure';
+  import { FAILURE_WORDS, keysDialogProvider, primaryButton, type ProviderName, type VoiceFailureView } from '$lib/voice/failure';
   let {
     failure,
     provider,
@@ -29,4 +29,4 @@
     {/each}
   </div>
 </section>
-<KeysDialog bind:open={keysOpen} provider={provider === 'google' ? 'google' : 'elevenlabs'} />
+<KeysDialog bind:open={keysOpen} provider={keysDialogProvider(provider)} />

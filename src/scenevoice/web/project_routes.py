@@ -161,7 +161,6 @@ class ProjectRoutes(Mapping[str, Mapping[str, Handler]]):
             self.script_lock,
             self.runner,
             self.events,
-            environ=self.environ,
         )
 
     def __getitem__(self, path: str) -> Mapping[str, Handler]:

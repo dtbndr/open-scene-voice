@@ -1,55 +1,43 @@
-// Local voice providers in the web client (Piper + hf-tts + local fallback). Each row pins a P1 UX rule or the P0 key rule named in its title.
+// Local voice providers in the web client (local-http + generic local fallback). Each row pins a P1 UX rule or the P0 key rule named in its title.
 import { describe, expect, it, vi } from 'vitest';
+import { render } from 'svelte/server';
 import { api } from '../src/lib/api/client';
 import { emptyView } from '../src/lib/jobs/reduce';
 import { jobs } from '../src/lib/app.svelte';
 import type { Catalog, ProjectDetail } from '../src/lib/api/types';
+import ReviewConfirmDialog from '../src/lib/components/ReviewConfirmDialog.svelte';
+import VoiceChoice from '../src/lib/components/VoiceChoice.svelte';
 import { missingKeys } from '../src/lib/keys.svelte';
 import { needsOpenRouterKey, updatePlan } from '../src/lib/pack/rules';
-import { TOOLS_WORDS } from '../src/lib/tools.svelte';
+import { PACK_WORDS } from '../src/lib/pack/words';
+import { TOOL_SETTINGS_FOR, TOOLS_WORDS } from '../src/lib/tools.svelte';
 import { providerName, voiceFailureView } from '../src/lib/voice/failure';
 import { VoiceController } from '../src/lib/voice/controller.svelte';
-import { MODEL_LABELS, SHORT_LABELS, costLine, defaultVoice, isChecking, localNotReady, localNotReadyText, neededKeys, providerOf, textFields } from '../src/lib/voice/flow';
+import { MODEL_LABELS, SHORT_LABELS, costLine, defaultVoice, isChecking, localNotReady, localNotReadyText, neededKeys, providerOf, radioModels, textFields } from '../src/lib/voice/flow';
 import { VoiceModel } from '../src/lib/voice/voice.svelte';
 
-const GEMINI_VOICES = ['Kore', 'Leda'];
-const PIPER_VOICES = ['en_US-ryan-high', 'en_US-lessac-medium'];
+const DROPDOWN_VOICES = ['Kore', 'Leda'];
 const catalog: Catalog = {
-  default_language: 'en-GB',
   providers: {
-    vertex: {
-      id: 'vertex',
-      models: ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'],
-      env_names: ['GOOGLE_CLOUD_PROJECT', 'VERTEX_AUTHORIZATION_KEY'],
-      voices: GEMINI_VOICES,
-      accepts_language: true,
-      accepts_instruction: true,
-      installed: null
-    },
-    elevenlabs: { id: 'elevenlabs', models: ['eleven_v4'], env_names: ['ELEVENLABS_API_KEY'], voices: null, accepts_language: false, accepts_instruction: false, installed: null },
-    piper: { id: 'piper', models: ['piper'], env_names: [], voices: PIPER_VOICES, accepts_language: false, accepts_instruction: false, installed: { piper: false } },
-    hf_tts: { id: 'hf_tts', models: ['hf-tts'], env_names: [], voices: ['am_adam', 'af_heart'], accepts_language: false, accepts_instruction: true, installed: { 'hf-tts': false } }
+    elevenlabs: { id: 'elevenlabs', models: ['eleven_v4', 'eleven_flash_v2_5'], env_names: ['ELEVENLABS_API_KEY'], voices: null, accepts_instruction: false, installed: null },
+    local_http: { id: 'local_http', models: ['local-http'], env_names: [], voices: null, accepts_instruction: true, installed: { 'local-http': false } }
   }
 };
-const piper = catalog.providers.piper;
-const hfTts = catalog.providers.hf_tts;
+const localHttp = catalog.providers.local_http;
 
 describe('Local voice Generate', () => {
-  it('P1 sends no language or style for Piper or ElevenLabs, and both for Gemini', () => {
-    expect(textFields(piper, ' en-GB ', ' calm ')).toEqual({ language: undefined, instruction: undefined });
-    expect(textFields(catalog.providers.elevenlabs, 'en-GB', 'calm')).toEqual({ language: undefined, instruction: undefined });
-    expect(textFields(catalog.providers.vertex, ' en-GB ', ' calm ')).toEqual({ language: 'en-GB', instruction: 'calm' });
+  it('P1 sends only accepted text fields per provider (ElevenLabs sends none, local-http sends style)', () => {
+    expect(textFields(localHttp, ' calm ')).toEqual({ instruction: 'calm' });
+    expect(textFields(catalog.providers.elevenlabs, 'calm')).toEqual({ instruction: undefined });
   });
 
   it('P0 key rule: a keyless local Generate needs no key, so no missing-key popup opens', () => {
-    expect(neededKeys(piper)).toEqual([]);
-    expect(missingKeys(neededKeys(piper), { keys: {} } as never)).toEqual([]);
+    expect(neededKeys(localHttp)).toEqual([]);
+    expect(missingKeys(neededKeys(localHttp), { keys: {} } as never)).toEqual([]);
   });
 
-  it('P1 a failure names Piper for Piper, Hugging Face TTS for hf_tts, and Local voice for any unknown local spec, never Google Cloud', () => {
-    expect(providerName(piper)).toBe('piper');
-    expect(providerName(hfTts)).toBe('hf_tts');
-    expect(providerName(catalog.providers.vertex)).toBe('google');
+  it('P1 a failure names Local HTTP server for local_http and Local voice for any unknown local spec', () => {
+    expect(providerName(localHttp)).toBe('local_http');
     expect(providerName(catalog.providers.elevenlabs)).toBe('elevenlabs');
 
     const unknownLocal: Catalog['providers'][string] = {
@@ -57,7 +45,6 @@ describe('Local voice Generate', () => {
       models: ['future-local'],
       env_names: [],
       voices: null,
-      accepts_language: false,
       accepts_instruction: false,
       installed: { 'future-local': true }
     };
@@ -67,15 +54,21 @@ describe('Local voice Generate', () => {
     expect(view.text).toContain('Local voice did not answer.');
   });
 
-  it('P1 the not-ready sentence and labels match Piper and omit retired standalone kokoro', () => {
-    expect(localNotReadyText('piper')).toBe(
-      'Piper is not ready on this computer yet. Open Local tools to see what is missing or set its voices folder.'
-    );
-    expect(MODEL_LABELS.piper).toBe('Piper (on this computer)');
-    expect(SHORT_LABELS.piper).toBe('Piper');
+  it('P1 UI registries expose scenevoice-local, local-http, and local-http-asr and omit retired piper, hf-tts, kokoro, and whisper-cli', () => {
+    expect(Object.keys(TOOL_SETTINGS_FOR)).toEqual(['scenevoice-local', 'local-http', 'local-http-asr']);
+    expect(Object.keys(TOOLS_WORDS.labels)).toEqual(['scenevoice-local', 'local-http', 'local-http-asr']);
+    expect(MODEL_LABELS.piper).toBeUndefined();
+    expect(MODEL_LABELS['hf-tts']).toBeUndefined();
     expect(MODEL_LABELS.kokoro).toBeUndefined();
+    expect(SHORT_LABELS.piper).toBeUndefined();
+    expect(SHORT_LABELS['hf-tts']).toBeUndefined();
     expect(SHORT_LABELS.kokoro).toBeUndefined();
-    expect(TOOLS_WORDS.labels.kokoro).toBeUndefined();
+    expect(PACK_WORDS.localNotReady).toBe(
+      'Local line timing is not ready. Set up Local starter or configure a Local HTTP server in Local tools, or use OpenRouter.'
+    );
+    expect(localNotReadyText('local-http')).toBe(
+      'Local HTTP server is not ready on this computer yet. Open Local tools to set its URL or check that it is running.'
+    );
   });
 
   it('P1 Voice the rest reads the locked model: an unready locked model is not ready though the chosen radio is ready', () => {
@@ -84,22 +77,21 @@ describe('Local voice Generate', () => {
       ...catalog,
       providers: {
         ...catalog.providers,
-        hf_tts: { ...hfTts, installed: { 'hf-tts': true } },
-        piper: { ...piper, installed: { piper: false } }
+        local_http: { ...localHttp, installed: { 'local-http': false } }
       }
     };
-    ctrl.detail = { audio: { settings: { model: 'piper' }, scenes: [] } } as never;
+    ctrl.detail = { audio: { settings: { model: 'local-http' }, scenes: [] } } as never;
     ctrl.voice.mode = 'rest';
-    ctrl.voice.modelId = 'hf-tts';
+    ctrl.voice.modelId = 'eleven_v4';
     expect(ctrl.notReady).toBe(true);
   });
 
   it('P1 an unready local provider needs the not-ready text; checking, ready, and hosted providers do not', () => {
-    expect(localNotReady(piper, 'piper')).toBe(true);
-    expect(localNotReady({ ...piper, checking: true }, 'piper')).toBe(false);
-    expect(isChecking({ ...piper, checking: true })).toBe(true);
-    expect(localNotReady({ ...piper, installed: { piper: true } }, 'piper')).toBe(false);
-    expect(localNotReady(catalog.providers.vertex, 'gemini-3.8-flash-tts')).toBe(false);
+    expect(localNotReady(localHttp, 'local-http')).toBe(true);
+    expect(localNotReady({ ...localHttp, checking: true }, 'local-http')).toBe(false);
+    expect(isChecking({ ...localHttp, checking: true })).toBe(true);
+    expect(localNotReady({ ...localHttp, installed: { 'local-http': true } }, 'local-http')).toBe(false);
+    expect(localNotReady(catalog.providers.elevenlabs, 'eleven_v4')).toBe(false);
   });
 
   it('P1 the cost line says free for a local provider and keeps the quota line for hosted ones', () => {
@@ -110,8 +102,8 @@ describe('Local voice Generate', () => {
 
 describe('a lost start answer', () => {
   it.each([
-    ['paid', 'gemini-3.8-flash-tts'],
-    ['local (another tab may own the adopted run)', 'piper']
+    ['paid', 'eleven_v4'],
+    ['local (another tab may own the adopted run)', 'local-http']
   ])('P1 quota: Start again from a local record with a %s pick keeps the paid cancel note', async (_kind, pick) => {
     const live = { state: 'running', job: { kind: 'synth', mode: 'restart', project: 'p', run: 'r1' } } as never;
     const start = vi.spyOn(api, 'startJob').mockRejectedValue(new TypeError('lost'));
@@ -121,7 +113,7 @@ describe('a lost start answer', () => {
     });
     const ctrl = new VoiceController(() => 'p');
     ctrl.catalog = catalog;
-    ctrl.detail = { audio: { settings: { model: 'piper' }, scenes: [] }, script: { scenes: [] } } as never;
+    ctrl.detail = { audio: { settings: { model: 'local-http' }, scenes: [] }, script: { scenes: [] } } as never;
     ctrl.voice.mode = 'restart';
     ctrl.voice.modelId = pick;
     ctrl.voice.phase = { phase: 'confirming' };
@@ -139,50 +131,70 @@ describe('a lost start answer', () => {
 });
 
 describe('the voice follows the provider', () => {
-  const model = () => {
-    const voice = new VoiceModel();
-    voice.init(catalog, 'all', 'gemini-3.8-flash-tts');
-    return voice;
-  };
-
-  it('P1 Gemini starts on Leda, hf-tts Kokoro voices on af_heart, and back to Gemini restores Leda', () => {
-    const voice = model();
-    expect(voice.voiceFor(catalog)).toBe('Leda');
-    voice.chooseModel(catalog, 'hf-tts');
-    expect(voice.voiceFor(catalog)).toBe('af_heart');
-    voice.chooseModel(catalog, 'gemini-3.8-flash-tts');
-    expect(voice.voiceFor(catalog)).toBe('Leda');
+  it('P1 defaultVoice picks Leda when present, else falls back to the first listed, and handles empty without crashing', () => {
+    expect(defaultVoice(DROPDOWN_VOICES)).toBe('Leda');
+    expect(defaultVoice(['af_bella', 'af_heart'])).toBe('af_bella');
+    expect(defaultVoice([])).toBe('');
   });
 
-  it('P1 Piper starts on en_US-lessac-medium when present, else falls back to the first listed, and handles empty without crashing', () => {
-    expect(defaultVoice(catalog.providers.piper.voices as string[])).toBe('en_US-lessac-medium');
-    expect(defaultVoice(['en_GB-cori-high', 'en_US-amy-medium'])).toBe('en_GB-cori-high');
-    expect(defaultVoice([])).toBe('');
-    expect(defaultVoice(GEMINI_VOICES)).toBe('Leda');
-    expect(defaultVoice(['am_adam', 'af_heart'])).toBe('af_heart');
-
-    const emptyPiperCatalog: Catalog = {
-      ...catalog,
+  it('P1 a model change inside a provider-wide voice list keeps the voice the user chose', () => {
+    const listCatalog: Catalog = {
       providers: {
-        ...catalog.providers,
-        piper: { ...catalog.providers.piper, voices: [] }
+        hosted_list: {
+          id: 'hosted_list',
+          models: ['hosted-a', 'hosted-b'],
+          env_names: ['OPENROUTER_API_KEY'],
+          voices: DROPDOWN_VOICES,
+          accepts_instruction: true,
+          installed: null
+        }
       }
     };
     const voice = new VoiceModel();
-    voice.init(emptyPiperCatalog, 'all', 'piper');
-    expect(voice.voiceFor(emptyPiperCatalog)).toBe('');
-    voice.chooseModel(emptyPiperCatalog, 'gemini-3.8-flash-tts');
-    expect(voice.voiceFor(emptyPiperCatalog)).toBe('Leda');
-    voice.chooseModel(emptyPiperCatalog, 'piper');
-    expect(voice.voiceFor(emptyPiperCatalog)).toBe('');
+    voice.init(listCatalog, 'all', 'hosted-a');
+    voice.geminiVoice = 'Kore';
+    voice.chooseModel(listCatalog, 'hosted-b');
+    expect(voice.voiceFor(listCatalog)).toBe('Kore');
+    expect(providerOf(listCatalog, voice.modelId)).toBe(listCatalog.providers.hosted_list);
   });
 
-  it('P1 a model change inside Gemini keeps the voice the user chose', () => {
-    const voice = model();
-    voice.geminiVoice = 'Kore';
-    voice.chooseModel(catalog, 'gemini-3.8-flash-lite-tts');
-    expect(voice.voiceFor(catalog)).toBe('Kore');
-    expect(providerOf(catalog, voice.modelId)).toBe(catalog.providers.vertex);
+  it('P1 VoiceModel.syncCatalog adopts discovered local speakers after checking and preserves subsequent user choice', () => {
+    const makeLocalCatalog = (voices: string[] | null, checking: boolean): Catalog => ({
+      ...catalog,
+      providers: {
+        ...catalog.providers,
+        local_catalog: {
+          id: 'local_catalog',
+          models: ['local-catalog'],
+          env_names: [],
+          voices,
+          accepts_instruction: false,
+          installed: { 'local-catalog': !checking },
+          checking
+        }
+      }
+    });
+    const checkingCatalog = makeLocalCatalog(null, true);
+    const readyCatalog = makeLocalCatalog(['speaker_a', 'speaker_b'], false);
+    const changedCatalog = makeLocalCatalog(['speaker_c', 'speaker_d'], false);
+
+    const voice = new VoiceModel();
+    voice.init(checkingCatalog, 'all', 'local-catalog');
+    voice.setFreeFormVoice('local_catalog', 'custom_voice');
+    voice.syncCatalog(checkingCatalog);
+    expect(voice.voiceFor(checkingCatalog)).toBe('custom_voice');
+
+    voice.syncCatalog(readyCatalog);
+    expect(voice.geminiVoice).toBe('speaker_a');
+    expect(voice.voiceFor(readyCatalog)).toBe('speaker_a');
+
+    voice.geminiVoice = 'speaker_b';
+    voice.syncCatalog(readyCatalog);
+    expect(voice.geminiVoice).toBe('speaker_b');
+
+    // Positive control: if the previously selected voice disappears from the catalog list, sync updates it.
+    voice.syncCatalog(changedCatalog);
+    expect(voice.geminiVoice).toBe('speaker_c');
   });
 });
 
@@ -191,5 +203,247 @@ describe('Local pack', () => {
     const detail = { can: { align: true }, line_markers: { state: 'none', stale_scenes: [], listen_scenes: 0 } } as unknown as ProjectDetail;
     expect(updatePlan(detail)).toBe('free');
     expect(needsOpenRouterKey(detail)).toBe(false);
+  });
+});
+
+describe('Local starter packs on Voice screen (WS70 slice D2)', () => {
+  function starterCatalog(over: {
+    installed?: Record<string, boolean>;
+    checking?: boolean;
+    voices_by_model?: Record<string, string[]>;
+    default_voices_by_model?: Record<string, string>;
+    model_labels?: Record<string, string>;
+  } = {}): Catalog {
+    return {
+      providers: {
+        local: {
+          id: 'local',
+          models: ['local-kokoro', 'local-kitten', 'local-piper', 'local-custom'],
+          env_names: [],
+          voices: [],
+          accepts_instruction: false,
+          installed: over.installed ?? {
+            'local-kokoro': true,
+            'local-kitten': true,
+            'local-piper': false,
+            'local-custom': true
+          },
+          checking: over.checking ?? false,
+          voices_by_model: over.voices_by_model ?? {
+            'local-kokoro': ['af_bella', 'af_heart'],
+            'local-kitten': ['expr-voice-2-f', 'expr-voice-2-m'],
+            'local-custom': ['custom-a', 'custom-b']
+          },
+          default_voices_by_model: over.default_voices_by_model ?? {
+            'local-kokoro': 'af_heart',
+            'local-kitten': 'expr-voice-2-m',
+            'local-custom': 'custom-b'
+          },
+          model_labels: over.model_labels ?? {
+            'local-kokoro': 'Local — Kokoro',
+            'local-kitten': 'Local — Kitten',
+            'local-piper': 'Local — Piper',
+            'local-custom': 'Local — Custom (my-voice)'
+          }
+        } as Catalog['providers'][string],
+        local_http: catalog.providers.local_http,
+        elevenlabs: catalog.providers.elevenlabs
+      }
+    };
+  }
+
+  it('P1 radioModels shows only ready starter packs with dynamic labels, or local-kokoro alone when zero are ready; static starter labels exist', () => {
+    const ready = starterCatalog();
+    expect(radioModels(ready).filter((r) => r.id.startsWith('local'))).toEqual([
+      { id: 'local-kokoro', label: 'Local — Kokoro' },
+      { id: 'local-kitten', label: 'Local — Kitten' },
+      { id: 'local-custom', label: 'Local — Custom (my-voice)' },
+      { id: 'local-http', label: 'Local HTTP server (on this computer)' }
+    ]);
+
+    const noneReady = starterCatalog({
+      installed: { 'local-kokoro': false, 'local-kitten': false, 'local-piper': false, 'local-custom': false },
+      voices_by_model: {},
+      default_voices_by_model: {}
+    });
+    expect(radioModels(noneReady).filter((r) => r.id.startsWith('local'))).toEqual([
+      { id: 'local-kokoro', label: 'Local — Kokoro' },
+      { id: 'local-http', label: 'Local HTTP server (on this computer)' }
+    ]);
+
+    for (const [id, label] of [
+      ['local-kokoro', 'Local — Kokoro'],
+      ['local-kitten', 'Local — Kitten'],
+      ['local-piper', 'Local — Piper'],
+      ['local-custom', 'Local — Custom']
+    ] as const) {
+      expect(MODEL_LABELS[id]).toBe(label);
+      expect(SHORT_LABELS[id]).toBe(label);
+      expect(localNotReadyText(id)).toContain(label);
+    }
+
+    const model = new VoiceModel();
+    model.init(ready, 'all', 'local-kokoro');
+    const renderedReady = render(VoiceChoice, {
+      props: {
+        catalog: ready,
+        model,
+        locked: null,
+        modes: ['all'],
+        cost: { scenes: 2, characters: 100 },
+        canPress: true,
+        busy: false,
+        unavailable: false,
+        onpress: () => undefined
+      }
+    }).body;
+    expect(renderedReady).toContain('Local — Custom (my-voice)');
+    expect(renderedReady).toContain('af_heart');
+    expect(renderedReady).toContain('Free. Runs on this machine.');
+    expect(renderedReady).not.toMatch(/quota/i);
+
+    const modelNone = new VoiceModel();
+    modelNone.init(noneReady, 'all', 'local-kokoro');
+    const renderedNone = render(VoiceChoice, {
+      props: {
+        catalog: noneReady,
+        model: modelNone,
+        locked: null,
+        modes: ['all'],
+        cost: { scenes: 2, characters: 100 },
+        canPress: false,
+        busy: false,
+        unavailable: false,
+        onpress: () => undefined
+      }
+    }).body;
+    expect(renderedNone).toContain('Local — Kokoro is not ready on this computer yet.');
+    expect(renderedNone).toContain('href="/tools"');
+  });
+
+  it('P1 VoiceModel init and intra-provider chooseModel reset starter voice to default_voices_by_model[modelId]', () => {
+    const cat = starterCatalog();
+    const voice = new VoiceModel();
+    voice.init(cat, 'all', 'local-kokoro');
+    expect(voice.voiceFor(cat)).toBe('af_heart');
+
+    voice.geminiVoice = 'af_bella';
+    voice.chooseModel(cat, 'local-kitten');
+    expect(voice.voiceFor(cat)).toBe('expr-voice-2-m');
+
+    voice.chooseModel(cat, 'local-custom');
+    expect(voice.voiceFor(cat)).toBe('custom-b');
+  });
+
+  it('P1 VoiceModel.syncCatalog reconciles hidden default local-kokoro to first ready starter pack and preserves valid user voice', () => {
+    const checkingCat = starterCatalog({
+      checking: true,
+      installed: { 'local-kokoro': false, 'local-kitten': false, 'local-piper': false, 'local-custom': false },
+      voices_by_model: {},
+      default_voices_by_model: {}
+    });
+    const kittenOnlyCat = starterCatalog({
+      checking: false,
+      installed: { 'local-kokoro': false, 'local-kitten': true, 'local-piper': false, 'local-custom': false },
+      voices_by_model: { 'local-kitten': ['expr-voice-2-f', 'expr-voice-2-m'] },
+      default_voices_by_model: { 'local-kitten': 'expr-voice-2-m' }
+    });
+
+    const voice = new VoiceModel();
+    voice.init(checkingCat, 'all', 'local-kokoro');
+    expect(voice.modelId).toBe('local-kokoro');
+
+    voice.syncCatalog(kittenOnlyCat);
+    expect(voice.modelId).toBe('local-kitten');
+    expect(voice.voiceFor(kittenOnlyCat)).toBe('expr-voice-2-m');
+
+    voice.geminiVoice = 'expr-voice-2-f';
+    voice.syncCatalog(kittenOnlyCat);
+    expect(voice.modelId).toBe('local-kitten');
+    expect(voice.voiceFor(kittenOnlyCat)).toBe('expr-voice-2-f');
+  });
+});
+
+describe('Google Vertex and language retirement contracts (WS71 slice A2)', () => {
+  it('P1 retired Gemini Vertex models are omitted from MODEL_LABELS and SHORT_LABELS', () => {
+    expect(MODEL_LABELS['gemini-3.8-flash-tts']).toBeUndefined();
+    expect(MODEL_LABELS['gemini-3.8-flash-lite-tts']).toBeUndefined();
+    expect(SHORT_LABELS['gemini-3.8-flash-tts']).toBeUndefined();
+    expect(SHORT_LABELS['gemini-3.8-flash-lite-tts']).toBeUndefined();
+    expect(MODEL_LABELS.eleven_v4).toBeDefined();
+  });
+
+  it('P1 providerName never returns google', () => {
+    const unknownHosted = {
+      id: 'hosted',
+      models: ['m'],
+      env_names: [],
+      voices: null,
+      accepts_instruction: false,
+      installed: null
+    };
+    expect(providerName(unknownHosted as never)).toBe('elevenlabs');
+    expect(providerName(localHttp)).toBe('local_http');
+  });
+
+  it('P1 VoiceChoice renders no language input or locked language row while keeping Delivery style', () => {
+    const legacyCatalog = {
+      providers: {
+        local_http: {
+          ...localHttp,
+          accepts_language: true,
+          accepts_instruction: true,
+          installed: { 'local-http': true }
+        }
+      }
+    } as unknown as Catalog;
+    const model = new VoiceModel();
+    model.init(legacyCatalog, 'all', 'local-http');
+    const unlocked = render(VoiceChoice, {
+      props: {
+        catalog: legacyCatalog,
+        model,
+        locked: null,
+        modes: ['all'],
+        cost: { scenes: 1, characters: 10 },
+        canPress: true,
+        busy: false,
+        unavailable: false,
+        onpress: () => undefined
+      }
+    }).body;
+    expect(unlocked).not.toContain('id="voice-language"');
+    expect(unlocked).toContain('id="voice-style"');
+
+    const locked = render(VoiceChoice, {
+      props: {
+        catalog: legacyCatalog,
+        model,
+        locked: { voice: 'af_sky', model: 'local-http', language: 'en-GB', instruction: 'warm' } as never,
+        modes: ['rest'],
+        cost: { scenes: 1, characters: 10 },
+        canPress: true,
+        busy: false,
+        unavailable: false,
+        onpress: () => undefined
+      }
+    }).body;
+    expect(locked).not.toContain('en-GB');
+    expect(locked).toContain('warm');
+  });
+
+  it('P1 ReviewConfirmDialog renders no Language line while keeping Delivery style', () => {
+    const rendered = render(ReviewConfirmDialog, {
+      props: {
+        open: true,
+        snapshot: { scene: 2, model: 'local-http' } as never,
+        settings: { voice: 'af_sky', model: 'local-http', language: 'en-GB', instruction: 'warm' } as never,
+        catalog,
+        onconfirm: () => undefined,
+        ondismiss: () => undefined
+      }
+    }).body;
+    expect(rendered).not.toContain('Language:');
+    expect(rendered).toContain('Delivery style: warm');
   });
 });

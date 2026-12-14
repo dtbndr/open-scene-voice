@@ -17,7 +17,7 @@ SCRIPT = b"# One\nCaf\xc3\xa9 one.\n\n# Two\nTwo \xf0\x9f\x98\x80 here.\n"
 WAVS = {1: b"wav-one", 2: b"wav-two"}
 BODIES3 = [*BODIES, "Three."]
 SCRIPT3 = SCRIPT + b"\n# Three\nThree.\n"
-MODEL = "gemini-3.8-flash-tts"
+MODEL = "local-http"
 
 
 def confirm_for(data: bytes = SCRIPT, bodies: list[str] | None = None, model: str = MODEL) -> dict[str, Any]:
@@ -27,7 +27,7 @@ def confirm_for(data: bytes = SCRIPT, bodies: list[str] | None = None, model: st
 
 
 def synth_all(**changes: Any) -> dict[str, Any]:
-    body: dict[str, Any] = {"kind": "synth", "mode": "all", "voice": "Leda", "model": MODEL, "confirm": confirm_for()}
+    body: dict[str, Any] = {"kind": "synth", "mode": "all", "voice": "alloy", "model": MODEL, "confirm": confirm_for()}
     return {**body, **changes}
 
 
@@ -38,7 +38,7 @@ def synth_rest(bodies: list[str] | None = None, **changes: Any) -> dict[str, Any
 
 
 def synth_restart(**changes: Any) -> dict[str, Any]:
-    body: dict[str, Any] = {"kind": "synth", "mode": "restart", "voice": "Leda", "model": MODEL, "confirm": confirm_for()}
+    body: dict[str, Any] = {"kind": "synth", "mode": "restart", "voice": "alloy", "model": MODEL, "confirm": confirm_for()}
     return {**body, **changes}
 
 

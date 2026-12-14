@@ -1,8 +1,8 @@
-"""Contract-valid synth_record.json fixtures for align routing tests (no provider call).
+"""Contract-valid synth_record.json fixtures for align and web tests (no provider call).
 
 Entries are plain dicts that parse_record accepts: non-blank voice, 64 lowercase hex sha256,
-ElevenLabs eleven_flash_v2_5 with null language and instruction and a non-empty alignment of three
-equal-length arrays, Gemini gemini-3.8-flash-tts with null alignment. Pass entries to write_record in
+ElevenLabs eleven_flash_v2_5 with null instruction and a non-empty alignment of three
+equal-length arrays, local-http with null alignment. Pass entries to write_record in
 strictly increasing ordinal order.
 """
 
@@ -42,24 +42,8 @@ def eleven_entry(
         "sha256": sha256 if sha256 is not None else sha_of(wav),
         "voice": "voice-id",
         "model": "eleven_flash_v2_5",
-        "language": None,
         "instruction": None,
         "alignment": alignment if alignment is not None else per_char_alignment(text),
-    }
-
-
-def gemini_entry(
-    ordinal: int, wav: bytes, *, sha256: str | None = None
-) -> dict[str, Any]:
-    """Gemini entry (alignment null); sha256 defaults to the hash of wav."""
-    return {
-        "ordinal": ordinal,
-        "sha256": sha256 if sha256 is not None else sha_of(wav),
-        "voice": "Leda",
-        "model": "gemini-3.8-flash-tts",
-        "language": "en-GB",
-        "instruction": None,
-        "alignment": None,
     }
 
 
@@ -70,30 +54,15 @@ def write_record(directory: Path, *entries: dict[str, Any]) -> Path:
     return path
 
 
-def piper_entry(ordinal: int, wav: bytes, *, sha256: str | None = None) -> dict[str, Any]:
-    """Piper entry (alignment null, no language or instruction); sha256 defaults to the hash of wav."""
-    return {
-        "ordinal": ordinal,
-        "sha256": sha256 if sha256 is not None else sha_of(wav),
-        "voice": "en_US-lessac-medium",
-        "model": "piper",
-        "language": None,
-        "instruction": None,
-        "alignment": None,
-    }
-
-
-def hf_tts_entry(
-    ordinal: int, wav: bytes, *, sha256: str | None = None, model_ref: str = "org/voice"
+def local_http_entry(
+    ordinal: int, wav: bytes, *, sha256: str | None = None
 ) -> dict[str, Any]:
-    """HF TTS entry (alignment null, no language, with model_ref); sha256 defaults to the hash of wav."""
+    """Local HTTP entry (alignment null); sha256 defaults to the hash of wav."""
     return {
         "ordinal": ordinal,
         "sha256": sha256 if sha256 is not None else sha_of(wav),
-        "voice": "vivian",
-        "model": "hf-tts",
-        "language": None,
+        "voice": "alloy",
+        "model": "local-http",
         "instruction": None,
         "alignment": None,
-        "model_ref": model_ref,
     }

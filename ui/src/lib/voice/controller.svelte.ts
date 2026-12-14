@@ -6,6 +6,8 @@ import { snapshotFor, startBody, type Snapshot } from '$lib/api/confirm';
 import { ApiError, FIXED_MESSAGE, NetworkError } from '$lib/api/errors';
 import type { Catalog, CurrentJob, KeyName, ProjectDetail } from '$lib/api/types';
 import { jobs } from '$lib/app.svelte';
+import { AuditionController, type AuditionDeps } from '$lib/audition/controller.svelte';
+import { extractSceneOneSample } from '$lib/audition/sample';
 import { HeldRun } from '$lib/jobs/held-run.svelte';
 import { missingKeys } from '$lib/keys.svelte';
 import { offeredModes, runModelFor, sceneSets } from './cancelled';
@@ -13,7 +15,7 @@ import { providerName } from './failure';
 import { ownership } from './guard';
 import { cancelAnswer, resolveEnd, type EndVerdict } from './job-end';
 import { VoiceModel } from './voice.svelte';
-import { VOICE_WORDS, chooseKind, isChecking, isLocal, localNotReady, textFields, costFor, defaultMode, entryOf, neededKeys, pendingOrdinals, providerOf, radioModels, settleMode, type VoiceMode } from './flow';
+import { OPENROUTER_CUSTOM_SENTINEL, VOICE_WORDS, chooseKind, isChecking, isLocal, isOpenRouterModelId, isValidDeepgramVoice, localNotReady, textFields, costFor, defaultMode, entryOf, neededKeys, pendingOrdinals, providerOf, radioModels, settleMode, type VoiceMode } from './flow';
 
 const OWN_KINDS = ['synth', 'synth-scene'] as const;
 const NO_JOB: CurrentJob = { state: 'idle', job: null }; // forces the one lookup of the held run
@@ -24,6 +26,7 @@ function words(error: unknown): string {
 
 export class VoiceController {
   readonly voice = new VoiceModel();
+  readonly audition: AuditionController;
   readonly held = new HeldRun(); // from this page's own 202 or an own live run; never replaced from the store
   detail = $state.raw<ProjectDetail | null>(null);
   catalog = $state.raw<Catalog | null>(null);
@@ -33,14 +36,19 @@ export class VoiceController {
   popupMissing = $state.raw<KeyName[]>([]);
   /** The model of the run in progress or just ended: its keys feed the missing-key popup, not the current radio. */
   runModel = $state('');
+  preparing = $state(false);
   readonly #id: () => string;
   #visit = 0;
   #alive = true;
   #observing = false;
   #lastSeen: CurrentJob | null = null;
   #pollTimer: ReturnType<typeof setTimeout> | undefined;
-  constructor(id: () => string) {
+  constructor(id: () => string, auditionDeps: AuditionDeps = {}) {
     this.#id = id;
+    this.audition = new AuditionController(() => this.catalog, () => this.voice, {
+      ...auditionDeps,
+      locked: auditionDeps.locked ?? (() => this.locked)
+    });
   }
 
   readonly phase = $derived(this.voice.phase.phase);
@@ -57,10 +65,24 @@ export class VoiceController {
   readonly sets = $derived(this.detail ? sceneSets(this.detail) : { voiced: [], unvoiced: [] });
   readonly kind = $derived(this.detail ? chooseKind(this.detail.can, this.voice.mode) : null);
   readonly locked = $derived(this.voice.mode === 'rest' && this.detail ? (this.detail.audio?.settings ?? null) : null);
-  /** The model whose provider is used: the recorded one for the rest, the chosen radio otherwise. */
-  readonly usedModel = $derived(this.locked?.model ?? this.voice.modelId);
+  /** The model whose provider is used: the recorded one for the rest, the resolved model choice otherwise. */
+  readonly usedModel = $derived(this.locked?.model ?? this.voice.resolvedModelId);
   readonly cost = $derived(this.detail && this.kind ? costFor(this.detail, this.voice.mode, this.usedModel) : null);
-  readonly voiceReady = $derived(this.locked !== null || (this.catalog !== null && this.voice.voiceFor(this.catalog) !== ''));
+  readonly modelReady = $derived(
+    this.locked !== null ||
+      (this.voice.modelId === OPENROUTER_CUSTOM_SENTINEL
+        ? isOpenRouterModelId(this.voice.customOpenRouterModel.trim())
+        : this.voice.modelId !== '')
+  );
+  readonly voiceReady = $derived.by(() => {
+    if (this.locked !== null) return true;
+    if (this.catalog === null) return false;
+    const voice = this.voice.voiceFor(this.catalog);
+    if (voice === '') return false;
+    const spec = providerOf(this.catalog, this.voice.modelId);
+    if (spec?.id === 'deepgram') return isValidDeepgramVoice(this.voice.modelId, voice);
+    return true;
+  });
   readonly ownView = $derived(this.held.run !== null && jobs.view.current.job?.run === this.held.run);
   /** Cancel is in flight: this page's press, or the job JSON of the held run says so (never another run's). */
   readonly cancelling = $derived(this.held.stopping || (this.ownView && jobs.view.current.state === 'cancelling'));
@@ -70,7 +92,7 @@ export class VoiceController {
   readonly runLocal = $derived(this.catalog !== null && isLocal(providerOf(this.catalog, this.runModel)));
   readonly checking = $derived(this.catalog !== null && isChecking(providerOf(this.catalog, this.usedModel)));
   readonly notReady = $derived(this.catalog !== null && localNotReady(providerOf(this.catalog, this.usedModel), this.usedModel));
-  readonly canPress = $derived(this.kind !== null && this.cost !== null && this.voiceReady && !this.checking && !this.notReady && !jobs.active && this.phase === 'choose');
+  readonly canPress = $derived(this.kind !== null && this.cost !== null && this.modelReady && this.voiceReady && !this.checking && !this.notReady && !this.preparing && !jobs.active && this.phase === 'choose');
   /** The foreign-job view: a live job that is not this project's voicing shows the busy note only. */
   get foreignBusy(): boolean {
     return jobs.active && this.phase === 'choose' && ownership(jobs.view.current.job, this.#id(), OWN_KINDS) === 'foreign';
@@ -91,12 +113,15 @@ export class VoiceController {
     this.snapshot = null;
     this.pending = [];
     this.runModel = '';
+    this.preparing = false;
     this.held.clear();
     this.#observing = false;
     this.#lastSeen = null;
     this.#stopPoll();
     this.voice.reset();
+    this.audition.reset();
     void this.#load(mine, this.#visit);
+    void this.#loadAuditionSample(mine, this.#visit);
   }
 
   /** Every new job JSON (poll or stream) is an observation of the held run. */
@@ -109,10 +134,12 @@ export class VoiceController {
   /** Listen to the store's end events; returns the teardown. */
   mount(): () => void {
     this.#alive = true;
+    const stopAudition = this.audition.mount();
     const stopListening = jobs.listen(() => this.observe(jobs.view.current));
     return () => {
       this.#alive = false;
       this.#stopPoll();
+      stopAudition();
       stopListening();
     };
   }
@@ -164,6 +191,35 @@ export class VoiceController {
     }
   }
 
+  /** Prefill the inline audition strip from Scene 1 without blocking or erroring the Voice page (IC2). */
+  async #loadAuditionSample(mine: string, visit: number): Promise<void> {
+    try {
+      const script = await api.script(mine);
+      if (this.#stale(visit, mine)) return;
+      this.audition.prefill(extractSceneOneSample(script.text));
+    } catch {
+      // Degrade gracefully to DEFAULT_SAMPLE_TEXT without blocking or showing an error.
+    }
+  }
+
+  /** Apply a fresh project detail and freeze a snapshot of it. Never posts. Returns false with a notice when it cannot. */
+  #applyDetail(fresh: ProjectDetail, retry = false): boolean {
+    if (this.catalog === null) return false;
+    this.detail = fresh;
+    this.voice.mode = settleMode(fresh, this.voice.mode, retry);
+    const chosen = chooseKind(fresh.can, this.voice.mode);
+    if (chosen === null) {
+      this.voice.notice = VOICE_WORDS.unavailable;
+      return false;
+    }
+    const resolvedModel = this.voice.resolvedModelId;
+    this.snapshot = snapshotFor(chosen.kind, chosen.mode, fresh, undefined, resolvedModel, {
+      voice: this.voice.voiceFor(this.catalog),
+      ...textFields(providerOf(this.catalog, resolvedModel), this.voice.style)
+    });
+    return true;
+  }
+
   /** Re-read the detail and freeze a snapshot of it. Never posts. Returns false with a notice when it cannot. */
   async #prepare(retry = false): Promise<boolean> {
     const mine = this.#id();
@@ -171,18 +227,7 @@ export class VoiceController {
     try {
       const fresh = await api.project(mine);
       if (this.#stale(visit, mine) || this.catalog === null) return false;
-      this.detail = fresh;
-      this.voice.mode = settleMode(fresh, this.voice.mode, retry);
-      const chosen = chooseKind(fresh.can, this.voice.mode);
-      if (chosen === null) {
-        this.voice.notice = VOICE_WORDS.unavailable;
-        return false;
-      }
-      this.snapshot = snapshotFor(chosen.kind, chosen.mode, fresh, undefined, this.voice.modelId, {
-        voice: this.voice.voiceFor(this.catalog),
-        ...textFields(providerOf(this.catalog, this.voice.modelId), this.voice.language, this.voice.style)
-      });
-      return true;
+      return this.#applyDetail(fresh, retry);
     } catch (error) {
       if (!this.#stale(visit, mine)) this.voice.notice = words(error);
       return false;
@@ -194,20 +239,36 @@ export class VoiceController {
     const mine = this.#id();
     const visit = this.#visit;
     this.voice.notice = null;
-    const needed = neededKeys(providerOf(this.catalog, this.usedModel));
-    let missing: KeyName[];
+    this.preparing = true;
     try {
-      missing = missingKeys(needed, await api.keys());
-    } catch (error) {
-      if (!this.#stale(visit, mine)) this.voice.notice = words(error);
-      return;
-    }
-    if (this.#stale(visit, mine)) return;
-    if (missing.length > 0) {
-      this.popupMissing = missing;
-      this.voice.send({ type: 'press', keysMissing: true });
-    } else if (await this.#prepare()) {
-      this.voice.send({ type: 'press', keysMissing: false });
+      const needed = neededKeys(providerOf(this.catalog, this.usedModel));
+      if (needed.length === 0) {
+        if (await this.#prepare()) {
+          this.voice.send({ type: 'press', keysMissing: false });
+        }
+        return;
+      }
+      const [keysRes, projectRes] = await Promise.allSettled([api.keys(), api.project(mine)]);
+      if (this.#stale(visit, mine)) return;
+      if (keysRes.status === 'rejected') {
+        this.voice.notice = words(keysRes.reason);
+        return;
+      }
+      const missing = missingKeys(needed, keysRes.value);
+      if (missing.length > 0) {
+        this.popupMissing = missing;
+        this.voice.send({ type: 'press', keysMissing: true });
+        return;
+      }
+      if (projectRes.status === 'rejected') {
+        this.voice.notice = words(projectRes.reason);
+        return;
+      }
+      if (this.#applyDetail(projectRes.value, false)) {
+        this.voice.send({ type: 'press', keysMissing: false });
+      }
+    } finally {
+      if (!this.#stale(visit, mine)) this.preparing = false;
     }
   }
 

@@ -86,13 +86,17 @@ export type VoiceEntry = 'fresh' | 'partly' | 'full';
 
 // Approved wording (owner, 2026-11-21): every new string of the choice screen lives here. The radio labels are the approved long forms.
 export const MODEL_LABELS: Record<string, string> = {
-  'gemini-3.8-flash-tts': 'Gemini, standard quality (Google Cloud key)',
-  'gemini-3.8-flash-lite-tts': 'Gemini, lighter and quicker (Google Cloud key)',
+  'google/gemini-3.8-flash-tts': 'Gemini 3.8 Flash (OpenRouter key)',
+  'google/gemini-3.8-flash-lite-tts': 'Gemini 3.8 Flash-Lite (OpenRouter key)',
+  'deepgram-aura-2': 'Deepgram Aura-2 (Deepgram key)',
+  'deepgram-flux': 'Deepgram Flux (Deepgram key)',
   eleven_flash_v2_5: 'ElevenLabs, quick (ElevenLabs key)',
   eleven_v4: 'ElevenLabs, highest quality (ElevenLabs key)',
-  piper: 'Piper (on this computer)', // PROPOSED (owner gate, WS53)
-  'local-http': 'Local HTTP server (on this computer)',
-  'hf-tts': 'Hugging Face TTS (on this computer)'
+  'local-kokoro': 'Local — Kokoro',
+  'local-kitten': 'Local — Kitten',
+  'local-piper': 'Local — Piper',
+  'local-custom': 'Local — Custom',
+  'local-http': 'Local HTTP server (on this computer)'
 };
 export const VOICE_WORDS = {
   title: 'Voice',
@@ -101,8 +105,15 @@ export const VOICE_WORDS = {
   voiceId: 'Voice ID',
   voiceIdHint: 'Paste the voice ID from your ElevenLabs account.',
   localHttpVoiceHint: 'Pre-built voice name served by your local server.',
-  hfTtsVoiceHint: 'Pre-built voice name for your model (e.g. af_heart, ryan, or default).',
-  language: 'Language',
+  openRouterModelId: 'Model ID',
+  openRouterModelIdPlaceholder: 'e.g. openai/gpt-audio-mini',
+  openRouterModelIdHint: 'OpenRouter author/model slug (for example, openai/gpt-audio-mini).',
+  openRouterVoiceHint: 'Voice name supported by the OpenRouter model.',
+  otherOpenRouterModel: 'Other OpenRouter model',
+  deepgramAura2VoicePlaceholder: 'e.g. aura-2-thalia-en',
+  deepgramAura2VoiceHint: 'Deepgram Aura-2 voice slug starting with aura-2- (for example, aura-2-thalia-en).',
+  deepgramFluxVoicePlaceholder: 'e.g. flux-haley-en',
+  deepgramFluxVoiceHint: 'Deepgram Flux voice slug starting with flux- (for example, flux-haley-en).',
   style: 'Delivery style',
   stylePlaceholder: 'e.g. "warm, unhurried" (optional)',
   next: 'Next: Generate',
@@ -125,26 +136,32 @@ export const VOICE_WORDS = {
 
 // Approved wording (owner, 2026-11-21): the confirmation (spec text, short model names) and the running view.
 export const SHORT_LABELS: Record<string, string> = {
-  'gemini-3.8-flash-tts': 'Gemini standard',
-  'gemini-3.8-flash-lite-tts': 'Gemini lighter',
+  'google/gemini-3.8-flash-tts': 'Gemini 3.8 Flash',
+  'google/gemini-3.8-flash-lite-tts': 'Gemini 3.8 Flash-Lite',
+  'deepgram-aura-2': 'Deepgram Aura-2',
+  'deepgram-flux': 'Deepgram Flux',
   eleven_flash_v2_5: 'ElevenLabs quick',
   eleven_v4: 'ElevenLabs highest quality',
-  piper: 'Piper', // PROPOSED (owner gate, WS53)
-  'local-http': 'Local HTTP server',
-  'hf-tts': 'Hugging Face TTS'
+  'local-kokoro': 'Local — Kokoro',
+  'local-kitten': 'Local — Kitten',
+  'local-piper': 'Local — Piper',
+  'local-custom': 'Local — Custom',
+  'local-http': 'Local HTTP server'
 };
-const PIPER_NOT_READY =
-  'Piper is not ready on this computer yet. Open Local tools to see what is missing or set its voices folder.';
 const LOCAL_HTTP_NOT_READY =
   'Local HTTP server is not ready on this computer yet. Open Local tools to set its URL or check that it is running.';
-const HF_TTS_NOT_READY =
-  'Hugging Face TTS is not ready on this computer yet. Open Local tools to see what is missing or set its model.';
+
+/** Model display label, preferring dynamic `spec.model_labels[modelId]` when `catalog` is available. */
+export function modelLabel(catalog: Catalog | null | undefined, modelId: string, short = false): string {
+  const dynamic = catalog ? providerOf(catalog, modelId)?.model_labels?.[modelId] : undefined;
+  if (dynamic) return dynamic;
+  return (short ? SHORT_LABELS[modelId] : MODEL_LABELS[modelId]) ?? modelId;
+}
+
 /** the per-model not-ready sentence; points to Local tools. */
-export function localNotReadyText(model: string): string {
-  if (model === 'piper') return PIPER_NOT_READY;
+export function localNotReadyText(model: string, catalog?: Catalog | null): string {
   if (model === 'local-http') return LOCAL_HTTP_NOT_READY;
-  if (model === 'hf-tts') return HF_TTS_NOT_READY;
-  const label = SHORT_LABELS[model] ?? model;
+  const label = modelLabel(catalog, model, true);
   return `${label} is not ready on this computer yet.`;
 }
 export const CONFIRM_WORDS = {
@@ -160,11 +177,41 @@ export function confirmNote(local: boolean, modelId?: string | null): string {
   return local ? CONFIRM_WORDS.free : CONFIRM_WORDS.quota;
 }
 
-export function freeFormVoiceField(specId: string): { label: string; hint: string } {
+const DEEPGRAM_VOICE_PATTERNS: Record<string, RegExp> = {
+  'deepgram-aura-2': /^aura-2-[A-Za-z0-9][A-Za-z0-9._-]*$/,
+  'deepgram-flux': /^flux-[A-Za-z0-9][A-Za-z0-9._-]*$/
+};
+
+export function freeFormVoiceField(specId: string, modelId?: string): { label: string; hint: string; placeholder?: string } {
   if (specId === 'elevenlabs') return { label: VOICE_WORDS.voiceId, hint: VOICE_WORDS.voiceIdHint };
   if (specId === 'local_http') return { label: VOICE_WORDS.voice, hint: VOICE_WORDS.localHttpVoiceHint };
-  if (specId === 'hf_tts') return { label: VOICE_WORDS.voice, hint: VOICE_WORDS.hfTtsVoiceHint };
+  if (specId === 'openrouter') return { label: VOICE_WORDS.voice, hint: VOICE_WORDS.openRouterVoiceHint };
+  if (specId === 'deepgram') {
+    if (modelId === 'deepgram-flux') {
+      return {
+        label: VOICE_WORDS.voice,
+        hint: VOICE_WORDS.deepgramFluxVoiceHint,
+        placeholder: VOICE_WORDS.deepgramFluxVoicePlaceholder
+      };
+    }
+    return {
+      label: VOICE_WORDS.voice,
+      hint: VOICE_WORDS.deepgramAura2VoiceHint,
+      placeholder: VOICE_WORDS.deepgramAura2VoicePlaceholder
+    };
+  }
   return { label: VOICE_WORDS.voice, hint: '' };
+}
+
+/** Storage key for per-provider (or per-model for Deepgram) free-form voices so Aura-2 and Flux stay isolated. */
+export function freeFormKey(specId: string, modelId: string): string {
+  return specId === 'deepgram' ? modelId : specId;
+}
+
+/** Valid Deepgram voice slug check matching the backend's family-prefix regexes. */
+export function isValidDeepgramVoice(modelId: string, voice: string): boolean {
+  const pattern = DEEPGRAM_VOICE_PATTERNS[modelId];
+  return pattern !== undefined && pattern.test(voice);
 }
 export const PROGRESS_WORDS = {
   starting: 'Starting...',
@@ -181,9 +228,9 @@ export const PROGRESS_WORDS = {
   failed: 'Voicing did not finish.'
 } as const;
 
-export function confirmSummary(scenes: number, characters: number, modelId: string | null): string {
+export function confirmSummary(scenes: number, characters: number, modelId: string | null, catalog?: Catalog | null): string {
   const noun = scenes === 1 ? 'scene' : 'scenes';
-  const label = SHORT_LABELS[modelId ?? ''] ?? modelId ?? '';
+  const label = modelId ? modelLabel(catalog, modelId, true) : '';
   return `${scenes} ${noun}, ${characters.toLocaleString('en-GB')} characters, ${label}.`;
 }
 
@@ -230,21 +277,36 @@ export function localNotReady(spec: Catalog['providers'][string] | null, model: 
   return isLocal(spec) && !isChecking(spec) && spec?.installed?.[model] === false;
 }
 
-/** The language and style a synth job sends: only what the provider's capabilities accept (Piper and ElevenLabs send neither). */
+/** The delivery style a synth job sends: only when the provider's capabilities accept it. */
 export function textFields(
   spec: Catalog['providers'][string] | null,
-  language: string,
   style: string
-): { language?: string; instruction?: string } {
+): { instruction?: string } {
   return {
-    language: spec?.accepts_language === true ? language.trim() : undefined,
     instruction: spec?.accepts_instruction === true ? style.trim() : undefined
   };
 }
 
-/** The voice a provider's list starts on: Gemini keeps Leda, HF TTS Kokoro voices af_heart, Piper en_US-lessac-medium (PROPOSED, owner gate), HF TTS Qwen ryan when present, else the first. */
+/** The voice a provider's list starts on: prefers Leda when present, else the first listed. */
 export function defaultVoice(voices: readonly string[]): string {
-  return ['Leda', 'af_heart', 'en_US-lessac-medium', 'ryan'].find((name) => voices.includes(name)) ?? voices[0] ?? '';
+  return ['Leda'].find((name) => voices.includes(name)) ?? voices[0] ?? '';
+}
+
+/** Selectable voices for a provider + model: per-model list when `voices_by_model` exists, else provider-wide `voices` (null means free-form input). */
+export function voicesForModel(spec: Catalog['providers'][string] | null, modelId: string): string[] | null {
+  if (spec === null) return null;
+  if (spec.voices_by_model !== undefined) {
+    return spec.voices_by_model[modelId] ?? spec.voices;
+  }
+  return spec.voices;
+}
+
+/** Default voice for a provider + model: prefers `default_voices_by_model[modelId]` when present in the model's voices, else `defaultVoice(voices)`. */
+export function defaultVoiceForModel(spec: Catalog['providers'][string] | null, modelId: string): string {
+  const voices = voicesForModel(spec, modelId) ?? [];
+  const preferred = spec?.default_voices_by_model?.[modelId];
+  if (preferred && voices.includes(preferred)) return preferred;
+  return defaultVoice(voices);
 }
 
 export function entryOf(detail: ProjectDetail): VoiceEntry {
@@ -271,15 +333,43 @@ export function settleMode(detail: ProjectDetail, mode: VoiceMode, retry: boolea
   return chooseKind(detail.can, next) === null ? defaultMode(entryOf(detail), detail.can) : next;
 }
 
-/** The radios, in the catalog's order: [model id, label]; an unknown model shows its id. */
+/** The radios, in the catalog's order: [model id, label]. For `local` (starter packs), shows only ready starter models,
+ * or the first starter model (`local-kokoro`) alone when zero starter models are ready. Prefers dynamic `model_labels`. */
 export function radioModels(catalog: Catalog): { id: string; label: string }[] {
-  return Object.values(catalog.providers).flatMap((spec) =>
-    spec.models.map((id) => ({ id, label: MODEL_LABELS[id] ?? id }))
-  );
+  return Object.values(catalog.providers).flatMap((spec) => {
+    let models = spec.models;
+    if (spec.id === 'local' && spec.models.length > 0) {
+      const ready = spec.models.filter((id) => spec.installed?.[id] === true);
+      models = ready.length > 0 ? ready : [spec.models[0]];
+    }
+    const items = models.map((id) => ({ id, label: spec.model_labels?.[id] ?? MODEL_LABELS[id] ?? id }));
+    if (spec.accepts_custom_model === true) {
+      items.push({ id: OPENROUTER_CUSTOM_SENTINEL, label: VOICE_WORDS.otherOpenRouterModel });
+    }
+    return items;
+  });
+}
+
+/** Sentinel radio value for the free-form OpenRouter model escape hatch. */
+export const OPENROUTER_CUSTOM_SENTINEL = '__openrouter_custom__';
+
+const OPENROUTER_MODEL_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._:-]+$/;
+
+/** Valid OpenRouter `author/slug` model ID check, rejecting `..` in either segment. */
+export function isOpenRouterModelId(value: string): boolean {
+  if (!OPENROUTER_MODEL_RE.test(value)) return false;
+  const [author, slug] = value.split('/');
+  return !author.includes('..') && !slug.includes('..');
 }
 
 export function providerOf(catalog: Catalog, modelId: string): Catalog['providers'][string] | null {
-  return Object.values(catalog.providers).find((spec) => spec.models.includes(modelId)) ?? null;
+  const providers = Object.values(catalog.providers);
+  const exact = providers.find((spec) => spec.models.includes(modelId));
+  if (exact !== undefined) return exact;
+  if (modelId === OPENROUTER_CUSTOM_SENTINEL || isOpenRouterModelId(modelId)) {
+    return providers.find((spec) => spec.accepts_custom_model === true) ?? null;
+  }
+  return null;
 }
 
 /** The key names a provider needs (names the UI does not know are dropped). */

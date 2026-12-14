@@ -35,7 +35,7 @@ class FakePost:
 
 
 def request():
-    return ProviderRequest("It", None, "Next scene.", VOICE, None, None)
+    return ProviderRequest("It", None, "Next scene.", VOICE, None)
 
 
 def call(post, model="eleven_flash_v2_5", env=ENV):

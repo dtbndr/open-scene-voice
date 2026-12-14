@@ -14,10 +14,8 @@ from typing import Any
 
 import numpy as np
 from align_run_helper import BODIES, NoTerminal, pack_dir
-from cli_usage_helper import run_usage
 from record_helper import sha_of, write_record
 from scipy.io import wavfile
-from tools_helper import fake_whisper_tools
 
 from scenevoice.cli.main import main
 from scenevoice.pack import (
@@ -26,7 +24,11 @@ from scenevoice.pack import (
     check_pack_plan,
 )
 from scenevoice.synth import load_scene_wavs
-from scenevoice.tools.settings import LOCAL_HTTP_MODEL, LOCAL_HTTP_URL
+from scenevoice.tools.settings import (
+    LOCAL_HTTP_ASR_URL,
+    LOCAL_HTTP_MODEL,
+    LOCAL_HTTP_URL,
+)
 
 MODEL = "local-http"
 
@@ -75,27 +77,8 @@ def _http_stub(handler_fn):
         thread.join(5.0)
 
 
-def _error_line(captured) -> str:
-    lines = [ln for ln in captured.err.splitlines() if "error:" in ln]
-    assert len(lines) == 1
-    return lines[0]
-
-
-def test_p1_cli_rejects_language_with_local_http_hint(probes, capsys):
-    # P1: --language is refused at CLI parse time for local-http with its provider hint.
-    captured = run_usage(
-        probes,
-        ["plan.json", "--out", str(probes.out), "--model", MODEL, "--voice", "alloy", "--language", "en-GB"],
-        capsys,
-    )
-    assert _error_line(captured) == (
-        "scenevoice synth: error: argument --language: not supported with a Local HTTP model "
-        "(Local HTTP voices use the server's configured model language in this release)"
-    )
-
-
 def test_p1_align_unavailable_names_local_http_display_name(tmp_path, monkeypatch, capsys):
-    # P1: run_align displays "Local HTTP" (not "Local_http") when whisper-cli is unavailable on a local-http pack.
+    # P1: run_align displays "Local HTTP" (not "Local_http") when no local aligner is available on a local-http pack.
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.setattr(sys, "stdin", NoTerminal())
@@ -106,16 +89,10 @@ def test_p1_align_unavailable_names_local_http_display_name(tmp_path, monkeypatc
         "sha256": sha_of(wavs[0]),
         "voice": "alloy",
         "model": MODEL,
-        "language": None,
         "instruction": "Calm.",
         "alignment": None,
     }
     write_record(out, entry)
-
-    environ = fake_whisper_tools(tmp_path, b"{}")
-    (tmp_path / "user-bin" / ("whisper-cli.cmd" if sys.platform == "win32" else "whisper-cli")).unlink()
-    for name, value in environ.items():
-        monkeypatch.setenv(name, value)
 
     def poisoned_transcriber(key):
         raise AssertionError("OpenRouter must not be touched for a local-http pack")
@@ -124,6 +101,7 @@ def test_p1_align_unavailable_names_local_http_display_name(tmp_path, monkeypatc
     captured = capsys.readouterr()
     assert code == 1 and captured.out == ""
     assert "This pack uses Local HTTP, so line markers are found on your computer" in captured.err
+    assert LOCAL_HTTP_ASR_URL in captured.err and "scenevoice tools set" in captured.err
     assert "Local_http" not in captured.err
 
 
@@ -137,12 +115,44 @@ def test_p0_e2e_synth_redo_and_local_align_over_loopback_stub(tmp_path, monkeypa
     monkeypatch.setenv("ELEVENLABS_API_KEY", "el-SENTINEL-never-sent")
 
     received: list[tuple[str, dict[str, str], dict[str, Any]]] = []
+    asr_received: list[tuple[str, dict[str, str], bytes]] = []
     source_wav = _pcm16_wav(sample_rate=16000, frames=1600, amplitude=32000)
+    asr_replies = [
+        json.dumps(
+            {
+                "text": "Welcome back.",
+                "words": [
+                    {"word": "Welcome", "start": 0.05, "end": 0.3},
+                    {"word": "back.", "start": 0.32, "end": 0.6},
+                ],
+            }
+        ).encode("utf-8"),
+        json.dumps(
+            {
+                "text": "Here we go.",
+                "segments": [
+                    {
+                        "words": [
+                            {"word": "Here", "start": 0.1, "end": 0.25},
+                            {"word": "we", "start": 0.28, "end": 0.4},
+                            {"word": "go.", "start": 0.42, "end": 0.65},
+                        ]
+                    }
+                ],
+            }
+        ).encode("utf-8"),
+    ]
 
     def handler(path: str, headers: dict[str, str], body: bytes):
-        payload = json.loads(body.decode("utf-8"))
-        received.append((path, headers, payload))
-        return 200, {"Content-Type": "audio/wav"}, source_wav
+        if path == "/v1/audio/speech":
+            payload = json.loads(body.decode("utf-8"))
+            received.append((path, headers, payload))
+            return 200, {"Content-Type": "audio/wav"}, source_wav
+        if path == "/v1/audio/transcriptions":
+            reply = asr_replies[len(asr_received)]
+            asr_received.append((path, headers, body))
+            return 200, {"Content-Type": "application/json"}, reply
+        return 404, {"Content-Type": "text/plain"}, b"not found"
 
     plan_path = tmp_path / "plan.json"
     plan_doc = {
@@ -153,11 +163,6 @@ def test_p0_e2e_synth_redo_and_local_align_over_loopback_stub(tmp_path, monkeypa
     }
     plan_path.write_text(json.dumps(plan_doc), encoding="utf-8")
     out_dir = tmp_path / "pack"
-
-    whisper_out = b'{"transcription": [{"offsets": {"from": 100}, "text": " Welcome"}, {"offsets": {"from": 400}, "text": " back."}]}'
-    whisper_env = fake_whisper_tools(tmp_path, whisper_out)
-    for name, value in whisper_env.items():
-        monkeypatch.setenv(name, value)
 
     with _http_stub(handler) as port:
         monkeypatch.setenv(LOCAL_HTTP_URL, f"http://127.0.0.1:{port}")
@@ -186,12 +191,12 @@ def test_p0_e2e_synth_redo_and_local_align_over_loopback_stub(tmp_path, monkeypa
         assert samples.ndim == 1 and samples.dtype == np.int16
         assert int(np.max(np.abs(samples))) <= 29205
 
-        # Verify synth_record.json carries instruction and null language/alignment
+        # Verify synth_record.json carries instruction and null alignment (no language key)
         record = json.loads((out_dir / "synth_record.json").read_text(encoding="utf-8"))
         assert len(record["scenes"]) == 2
         assert record["scenes"][0]["model"] == MODEL
         assert record["scenes"][0]["instruction"] == "Speak calmly."
-        assert record["scenes"][0]["language"] is None
+        assert "language" not in record["scenes"][0]
         assert record["scenes"][0]["alignment"] is None
 
         # Redo --scene 1 with matching --instruction
@@ -205,15 +210,26 @@ def test_p0_e2e_synth_redo_and_local_align_over_loopback_stub(tmp_path, monkeypa
         assert cap_redo.out == ""
         assert len(received) == 3
 
-        # Local align runs without touching OpenRouter and writes fresh line_timings.json
+        # Local align runs end-to-end over the loopback stub via the real default local_aligner_factory,
+        # without touching OpenRouter or sending any Authorization header, and writes fresh line_timings.json.
         def poisoned_transcriber(key):
             raise AssertionError("OpenRouter must not be called for local-http align")
 
-        code_align = main(["align", str(plan_path), str(out_dir)], transcriber_factory=poisoned_transcriber)
+        code_align = main(
+            ["align", str(plan_path), str(out_dir)],
+            transcriber_factory=poisoned_transcriber,
+        )
         cap_align = capsys.readouterr()
         assert code_align == 0, cap_align.err
         assert cap_align.out == ""
-        assert (tmp_path / "whisper_argv").exists()
+        assert len(asr_received) == 2
+        for path, headers, body in asr_received:
+            assert path == "/v1/audio/transcriptions"
+            assert not any(k.lower() == "authorization" for k in headers)
+            assert b"SENTINEL" not in body
+            assert b'name="model"\r\n\r\nwhisper-1\r\n' in body
+            assert b'name="response_format"\r\n\r\nverbose_json\r\n' in body
+            assert b'name="timestamp_granularities[]"\r\n\r\nword\r\n' in body
 
         scenes = check_pack_plan(plan_path, None)
         wavs = load_scene_wavs(scenes, out_dir, SAMPLE_FRAMES_PER_TIMELINE_FRAME)

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from beats.test_sidecar_shape import good
-from record_helper import eleven_entry, gemini_entry, sha_of, write_record
+from record_helper import eleven_entry, local_http_entry, sha_of, write_record
 
 from scenevoice.beats import check_sidecar_shape
 from scenevoice.web import (
@@ -28,25 +28,65 @@ WAV = b"wav"
 
 def item(ordinal=1, **fields):
     base = {
-        "ordinal": ordinal, "sha256": "a" * 64, "voice": "Leda", "model": "gemini-3.8-flash-tts",
-        "language": "en-GB", "instruction": None, "characters": None,
+        "ordinal": ordinal, "sha256": "a" * 64, "voice": "alloy", "model": "local-http",
+        "instruction": None, "characters": None,
     }
     return RecordItem(**{**base, **fields})
+
+
+def test_p1_read_record_rejects_legacy_language_field(tmp_path):
+    # P1: web read_record rejects legacy "language" key as unreadable.
+    doc = {
+        "scenes": [
+            {
+                "ordinal": 1,
+                "sha256": "a" * 64,
+                "voice": "voice-1",
+                "model": "eleven_flash_v2_5",
+                "language": "en-GB",
+                "instruction": None,
+                "alignment": None,
+            }
+        ]
+    }
+    (tmp_path / "synth_record.json").write_text(json.dumps(doc))
+    assert read_record(tmp_path, None) == RecordRead("unreadable")
+
+
+def test_p1_read_record_accepts_six_field_schema(tmp_path):
+    # P1: web read_record accepts the exact 6-field schema (no "language" key).
+    doc = {
+        "scenes": [
+            {
+                "ordinal": 1,
+                "sha256": "a" * 64,
+                "voice": "voice-1",
+                "model": "eleven_flash_v2_5",
+                "instruction": None,
+                "alignment": None,
+            }
+        ]
+    }
+    (tmp_path / "synth_record.json").write_text(json.dumps(doc))
+    got = read_record(tmp_path, None)
+    assert got.state == "ok"
+    assert len(got.items) == 1
+    assert got.items[0].ordinal == 1
 
 
 def test_no_record_is_none(tmp_path):
     assert read_record(tmp_path, None) == RecordRead("none")
 
 
-def test_a_gemini_and_an_elevenlabs_entry_become_items_in_file_order(tmp_path):
-    write_record(tmp_path, gemini_entry(1, WAV), eleven_entry(3, WAV, "Hi there"))
+def test_a_local_and_an_elevenlabs_entry_become_items_in_file_order(tmp_path):
+    write_record(tmp_path, local_http_entry(1, WAV), eleven_entry(3, WAV, "Hi there"))
     got = read_record(tmp_path, None)
     assert got.state == "ok"
-    assert [(i.ordinal, i.model, i.language, i.instruction, i.characters) for i in got.items] == [
-        (1, "gemini-3.8-flash-tts", "en-GB", None, None),
-        (3, "eleven_flash_v2_5", None, None, "Hi there"),
+    assert [(i.ordinal, i.model, i.instruction, i.characters) for i in got.items] == [
+        (1, "local-http", None, None),
+        (3, "eleven_flash_v2_5", None, "Hi there"),
     ]
-    assert got.items[0].sha256 == sha_of(WAV) and got.items[0].voice == "Leda"
+    assert got.items[0].sha256 == sha_of(WAV) and got.items[0].voice == "alloy"
 
 
 def test_an_empty_scene_list_is_an_ok_record_with_no_items(tmp_path):
@@ -55,7 +95,7 @@ def test_an_empty_scene_list_is_an_ok_record_with_no_items(tmp_path):
 
 
 def altered(**changes):
-    entry = gemini_entry(1, WAV)
+    entry = local_http_entry(1, WAV)
     entry.update(changes)
     return entry
 
@@ -65,8 +105,8 @@ def altered(**changes):
     [
         pytest.param([], id="not-an-object"),
         pytest.param({"scenes": {}}, id="scenes-not-a-list"),
-        pytest.param({"scenes": [{k: v for k, v in gemini_entry(1, WAV).items() if k != "voice"}]}, id="missing-key"),
-        pytest.param({"scenes": [gemini_entry(2, WAV), gemini_entry(2, WAV)]}, id="repeated-ordinal"),
+        pytest.param({"scenes": [{k: v for k, v in local_http_entry(1, WAV).items() if k != "voice"}]}, id="missing-key"),
+        pytest.param({"scenes": [local_http_entry(2, WAV), local_http_entry(2, WAV)]}, id="repeated-ordinal"),
     ],
 )
 def test_a_record_of_the_wrong_shape_is_unreadable(tmp_path, document):
@@ -87,9 +127,9 @@ def test_the_record_is_read_through_the_bounded_json_reader_with_a_32_mib_cap(tm
 def test_the_common_settings_are_the_shared_values_or_none_when_entries_disagree_or_are_absent():
     assert common_settings(()) is None
     assert common_settings((item(1), item(2))) == {
-        "voice": "Leda", "model": "gemini-3.8-flash-tts", "language": "en-GB", "instruction": None,
+        "voice": "alloy", "model": "local-http", "instruction": None,
     }
-    for changes in ({"voice": "Zephyr"}, {"model": "other"}, {"language": None}, {"instruction": "slow"}):
+    for changes in ({"voice": "nova"}, {"model": "other"}, {"instruction": "slow"}):
         assert common_settings((item(1), item(2, **changes))) is None
 
 

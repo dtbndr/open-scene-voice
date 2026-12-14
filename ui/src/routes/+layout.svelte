@@ -9,14 +9,11 @@
   import { connection } from '$lib/app.svelte';
   import EarlierRunPage from '$lib/components/EarlierRunPage.svelte';
   import StoppedPage from '$lib/components/StoppedPage.svelte';
-  import { launchCheck } from '$lib/first-launch.svelte';
   import { SHELL_WORDS } from '$lib/shell/words';
 
   let { children } = $props();
 
   onMount(() => {
-    // The first-launch check belongs to a page load that opens on `/`.
-    if (page.url.pathname !== '/') launchCheck.done = true;
     connection.start();
     return () => connection.stop();
   });
@@ -24,6 +21,7 @@
   // Inside a project the breadcrumb names it (the folder name is the project's only name).
   const projectId = $derived(isProjectId(page.params.id ?? '') ? (page.params.id ?? '') : null);
   const onProjects = $derived(page.url.pathname === '/');
+  const onTry = $derived(page.url.pathname === '/try');
   const onProject = $derived(projectId !== null && page.url.pathname === `/projects/${encodeURIComponent(projectId)}`);
   const onKeys = $derived(page.url.pathname === '/keys');
   const onTools = $derived(page.url.pathname === '/tools');
@@ -50,6 +48,7 @@
       </AppBar.Lead>
       <AppBar.Trail class="items-center" aria-label={SHELL_WORDS.mainNav}>
         <a href="/" class={[NAV_LINK, onProjects && 'preset-tonal font-semibold']} aria-current={onProjects ? 'page' : undefined}>{SHELL_WORDS.projects}</a>
+        <a href="/try" class={[NAV_LINK, onTry && 'preset-tonal font-semibold']} aria-current={onTry ? 'page' : undefined}>{SHELL_WORDS.try}</a>
         <a href="/keys" class={[NAV_LINK, onKeys && 'preset-tonal font-semibold']} aria-current={onKeys ? 'page' : undefined}>{SHELL_WORDS.keys}</a>
         <a href="/tools" class={[NAV_LINK, onTools && 'preset-tonal font-semibold']} aria-current={onTools ? 'page' : undefined}>{SHELL_WORDS.tools}</a>
         <a href="/guide" class={[NAV_LINK, onGuide && 'preset-tonal font-semibold']} aria-current={onGuide ? 'page' : undefined} target="_blank" rel="noopener">{SHELL_WORDS.guide}<ExternalLink size={14} class="opacity-70" aria-hidden="true" /></a>

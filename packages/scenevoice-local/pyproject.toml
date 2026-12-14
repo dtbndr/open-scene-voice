@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "scenevoice-local"
+version = "0.6.0"
+requires-python = ">=3.12"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
+dependencies = [
+    "sherpa-onnx>=2.0,<3",
+    "espeakng-loader>=0.2.4,<1",
+    "phonemizer-fork>=3.3,<4",
+    "faster-whisper>=1.2,<2",
+    "numpy>=1.26,<3",
+]
+
+[project.scripts]
+scenevoice-local = "scenevoice_local.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

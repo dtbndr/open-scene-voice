@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scenevoice"
-version = "0.5.1"
+version = "0.6.0"
 requires-python = ">=3.12"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
@@ -19,13 +19,16 @@ where = ["src"]
 [tool.setuptools.package-data]
 "scenevoice.web" = ["static/**/*"]
 
+[tool.ruff]
+src = ["src", "packages/scenevoice-local/src"]
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
 ignore = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"
-files = ["src", "packages/scenevoice-hf-tts/src"]
+files = ["src", "packages/scenevoice-local/src"]
 
 [[tool.mypy.overrides]]
 module = ["scipy", "scipy.*"]
@@ -33,20 +36,20 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = [
-  "mlx_audio",
-  "mlx_audio.*",
-  "qwen_tts",
-  "qwen_tts.*",
-  "transformers",
-  "transformers.*",
-  "torch",
-  "torch.*",
+    "sherpa_onnx",
+    "sherpa_onnx.*",
+    "espeakng_loader",
+    "espeakng_loader.*",
+    "phonemizer",
+    "phonemizer.*",
+    "faster_whisper",
+    "faster_whisper.*",
 ]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]
-pythonpath = ["tests"]
+pythonpath = ["tests", "packages/scenevoice-local/src"]
 testpaths = ["tests"]
 
 [tool.coverage.report]

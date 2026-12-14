@@ -19,7 +19,6 @@ def run_synth_command(args, provider_factory: ProviderFactory) -> int:
         out_dir=args.out,
         voice=args.voice,
         model=args.model,
-        language=args.language,
         instruction=args.instruction,
         scene=args.scene,
         provider_factory=provider_factory,

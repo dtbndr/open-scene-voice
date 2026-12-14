@@ -12,12 +12,14 @@ from pathlib import Path
 from typing import Any, Literal
 
 from scenevoice.tools.checks import TOOL_CHECKS
-from scenevoice.tools.hf_tts import HF_TTS_COMMAND
-from scenevoice.tools.local_http import LOCAL_HTTP_TOOL
+from scenevoice.tools.local_http import LOCAL_HTTP_ASR_TOOL, LOCAL_HTTP_TOOL
+from scenevoice.tools.local_starter import LOCAL_STARTER_TOOL
 from scenevoice.tools.settings import (
-    HF_TTS_MODEL,
+    LOCAL_HTTP_ASR_MODEL,
+    LOCAL_HTTP_ASR_URL,
     LOCAL_HTTP_MODEL,
     LOCAL_HTTP_URL,
+    LOCAL_TTS_MODEL,
     SETTING_NAMES,
 )
 
@@ -32,31 +34,29 @@ ToolState = Literal["checking", "ready", "not_ready"]
 
 TOOL_NAMES: tuple[str, ...] = tuple(tool.name for tool in TOOL_CHECKS)
 
-# Distinct per-tool time limits (not one shared value): HF TTS only probes `--check`, while local-http only probes HTTP.
+# Per-tool time limits: starter status and local-http/asr only probe offline/loopback.
 TOOL_TIMEOUTS: dict[str, float] = {
-    "whisper-cli": 75.0,
-    "piper": 75.0,
+    LOCAL_STARTER_TOOL: 15.0,
     LOCAL_HTTP_TOOL: 15.0,
-    HF_TTS_COMMAND: 30.0,
+    LOCAL_HTTP_ASR_TOOL: 15.0,
 }
 
 PROVIDER_TOOLS: dict[str, str] = {
-    "piper": "piper",
-    "hf_tts": HF_TTS_COMMAND,
+    "local": LOCAL_STARTER_TOOL,
     "local_http": LOCAL_HTTP_TOOL,
 }
 
-SETTING_TOOLS: dict[str, str] = {
-    "SCENEVOICE_WHISPER_MODEL": "whisper-cli",
-    "SCENEVOICE_PIPER_VOICES_DIR": "piper",
-    LOCAL_HTTP_URL: LOCAL_HTTP_TOOL,
-    LOCAL_HTTP_MODEL: LOCAL_HTTP_TOOL,
-    HF_TTS_MODEL: HF_TTS_COMMAND,
+SETTING_TOOLS: dict[str, tuple[str, ...]] = {
+    LOCAL_TTS_MODEL: (LOCAL_STARTER_TOOL,),
+    LOCAL_HTTP_URL: (LOCAL_HTTP_TOOL, LOCAL_HTTP_ASR_TOOL),
+    LOCAL_HTTP_MODEL: (LOCAL_HTTP_TOOL,),
+    LOCAL_HTTP_ASR_URL: (LOCAL_HTTP_ASR_TOOL,),
+    LOCAL_HTTP_ASR_MODEL: (LOCAL_HTTP_ASR_TOOL,),
 }
 
 _CHECK_TIMED_OUT = "`{name}` check timed out"
 _CHECK_FAILED = "SceneVoice could not check this tool."
-_FALLBACK_VERSION = "0.5.1"
+_FALLBACK_VERSION = "0.6.0"
 
 
 def detect_platform(
@@ -99,11 +99,62 @@ def app_version() -> str:
 
 
 @dataclass(frozen=True)
+class CachedStarterModel:
+    id: str
+    pack: str | None
+    model_type: str
+    speakers: tuple[str, ...]
+    default_speaker: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "pack": self.pack,
+            "model_type": self.model_type,
+            "speakers": list(self.speakers),
+            "default_speaker": self.default_speaker,
+        }
+
+
+def _parse_starter_model(raw: object) -> CachedStarterModel | None:
+    if not isinstance(raw, dict):
+        return None
+    model_id = raw.get("id")
+    pack = raw.get("pack")
+    model_type = raw.get("model_type")
+    speakers = raw.get("speakers")
+    default_speaker = raw.get("default_speaker")
+    if (
+        not isinstance(model_id, str)
+        or not model_id.strip()
+        or (pack is not None and not isinstance(pack, str))
+        or not isinstance(model_type, str)
+        or not isinstance(speakers, list)
+        or not all(isinstance(s, str) and s.strip() != "" for s in speakers)
+        or not isinstance(default_speaker, str)
+        or not default_speaker.strip()
+    ):
+        return None
+    return CachedStarterModel(
+        id=model_id,
+        pack=pack,
+        model_type=model_type,
+        speakers=tuple(speakers),
+        default_speaker=default_speaker,
+    )
+
+
+@dataclass(frozen=True)
 class CachedTool:
     state: ToolState
     path: str | None = None
     message: str | None = None
     speakers: tuple[str, ...] | None = None
+    models: tuple[CachedStarterModel, ...] | None = None
+    espeak_ready: bool | None = None
+    asr_ready: bool | None = None
+    custom_model: CachedStarterModel | None = None
+    custom_error: str | None = None
 
 
 def _read_pipe(stream: Any, bucket: list[bytes]) -> None:
@@ -273,11 +324,33 @@ class ToolsCache:
                                 and all(isinstance(s, str) and s.strip() != "" for s in raw_speakers)
                             ):
                                 speakers = tuple(raw_speakers)
+                        models: tuple[CachedStarterModel, ...] | None = None
+                        espeak_ready: bool | None = None
+                        asr_ready: bool | None = None
+                        custom_model: CachedStarterModel | None = None
+                        custom_error: str | None = None
+                        if name == LOCAL_STARTER_TOOL or isinstance(entry.get("models"), list):
+                            raw_models = entry.get("models")
+                            models = (
+                                tuple(m for m in (_parse_starter_model(item) for item in raw_models) if m is not None)
+                                if isinstance(raw_models, list)
+                                else ()
+                            )
+                            espeak_ready = entry.get("espeak_ready") is True
+                            asr_ready = entry.get("asr_ready") is True
+                            custom_model = _parse_starter_model(entry.get("custom_model"))
+                            raw_err = entry.get("custom_error")
+                            custom_error = raw_err if isinstance(raw_err, str) else None
                         parsed_tool = CachedTool(
                             "ready" if available else "not_ready",
                             entry.get("path") if isinstance(entry.get("path"), str) else None,
                             entry.get("message") if isinstance(entry.get("message"), str) else None,
                             speakers,
+                            models=models,
+                            espeak_ready=espeak_ready,
+                            asr_ready=asr_ready,
+                            custom_model=custom_model,
+                            custom_error=custom_error,
                         )
                         break
 
@@ -308,18 +381,34 @@ class ToolsCache:
                 return None
             return entry.speakers
 
+    def starter_snapshot(self) -> CachedTool:
+        with self._lock:
+            return self._tools.get(LOCAL_STARTER_TOOL, CachedTool("not_ready"))
+
+    def starter_asr_ready(self) -> bool:
+        with self._lock:
+            entry = self._tools.get(LOCAL_STARTER_TOOL)
+            return entry is not None and entry.asr_ready is True
+
     def view(self) -> dict[str, Any]:
         with self._lock:
-            tools = [
-                {
+            tools: list[dict[str, Any]] = []
+            for name in TOOL_NAMES:
+                tool = self._tools[name]
+                item: dict[str, Any] = {
                     "name": name,
-                    "state": self._tools[name].state,
-                    "available": self._tools[name].state == "ready",
-                    "path": self._tools[name].path,
-                    "message": self._tools[name].message,
+                    "state": tool.state,
+                    "available": tool.state == "ready",
+                    "path": tool.path,
+                    "message": tool.message,
                 }
-                for name in TOOL_NAMES
-            ]
+                if name == LOCAL_STARTER_TOOL:
+                    item["models"] = [m.to_dict() for m in tool.models] if tool.models is not None else []
+                    item["espeak_ready"] = bool(tool.espeak_ready)
+                    item["asr_ready"] = bool(tool.asr_ready)
+                    item["custom_model"] = tool.custom_model.to_dict() if tool.custom_model is not None else None
+                    item["custom_error"] = tool.custom_error
+                tools.append(item)
             return {
                 "path": self._path,
                 "tools": tools,

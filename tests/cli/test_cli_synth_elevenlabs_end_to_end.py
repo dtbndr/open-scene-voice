@@ -7,7 +7,7 @@ import pytest
 from paths_helper import FIXTURES
 
 from scenevoice.cli.main import main
-from scenevoice.synth import ELEVENLABS_ENV_NAMES, ENV_NAMES, make_elevenlabs_provider
+from scenevoice.synth import ELEVENLABS_ENV_NAMES, make_elevenlabs_provider
 from scenevoice.synth.provider import ProviderError
 
 ELEVEN = FIXTURES / "elevenlabs"
@@ -35,7 +35,7 @@ class FakePost:
 @pytest.fixture
 def run(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    for name in (*ENV_NAMES, *ELEVENLABS_ENV_NAMES):
+    for name in ELEVENLABS_ENV_NAMES:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("ELEVENLABS_API_KEY", KEY)
     plan = {"scenes": [{"ordinal": i + 1, "title": f"t{i}", "body": b} for i, b in enumerate(BODIES)]}
@@ -88,7 +88,7 @@ def test_full_run_posts_in_order_and_writes_wavs_and_record(run, capsys, model):
     entries = record(run.out)
     assert [e["ordinal"] for e in entries] == [1, 2, 3]
     assert all(
-        e["language"] is None and e["instruction"] is None and e["model"] == model
+        "language" not in e and e["instruction"] is None and e["model"] == model
         and e["voice"] == VOICE for e in entries)
     expected_end = [0.08, 0.15, 0.15] if model == V4 else [0.128, 0.186]
     assert entries[0]["alignment"]["character_end_times_seconds"] == expected_end

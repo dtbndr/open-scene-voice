@@ -4,6 +4,7 @@
   import { page } from '$app/state';
   import { jobs } from '$lib/app.svelte';
   import { useDetailStore } from '$lib/project-detail.svelte';
+  import LoadingState from '$lib/components/LoadingState.svelte';
   import MissingKeyPopup from '$lib/components/MissingKeyPopup.svelte';
   import PageHeader from '$lib/components/PageHeader.svelte';
   import NextStep from '$lib/components/NextStep.svelte';
@@ -51,10 +52,14 @@
   const markPending = $derived(ctl.entry?.voiced === true && !store.approved(ctl.scene));
   onMount(() => ctl.mount());
 </script>
+<svelte:head>
+  <title>{id ? `${id} · ` : ''}Review — SceneVoice</title>
+</svelte:head>
+
 {#if ctl.problem}
   <p class="text-error-950-50" role="alert">{ctl.problem}</p>
 {:else if !ctl.detail}
-  <p>Loading...</p>
+  <LoadingState />
 {:else}
   <!-- One h1: while a redo is running, VoiceProgress renders the page's header. -->
   {#if ctl.redoing === null || ctl.held.run === null}
@@ -65,7 +70,7 @@
   {/if}
   {#if ctl.redoing !== null}
     {#if ctl.held.run === null}
-      <p>{PROGRESS_WORDS.starting}</p>
+      <LoadingState label={PROGRESS_WORDS.starting} immediate />
     {:else}
       <VoiceProgress
         projectId={id}
@@ -96,16 +101,16 @@
       approved={store.approved(ctl.scene)}
       primary={!failure}
       playing={player.playing && player.ordinal === ctl.scene}
-      position={player.timeMs}
-      duration={player.durationMs}
+      position={player.ordinal === ctl.scene ? player.timeMs : 0}
+      duration={player.ordinal === ctl.scene && player.durationMs > 0 ? player.durationMs : (ctl.entry?.duration_ms ?? 0)}
       loaded={player.ordinal === ctl.scene}
       lines={ctl.timings.lines}
       lit={ctl.timings.lit}
-      ontoggle={() => ctl.playback.toggle(ctl.scene)}
+      ontoggle={() => ctl.toggle(ctl.scene)}
       onseek={(ms) => player.seek(ms)}
       onselect={(ordinal) => ctl.select(ordinal)}
       onprevious={() => ctl.goto(ctl.previous)}
-      onnext={() => ctl.goto(ctl.next)}
+      onnext={() => ctl.nextScene()}
       onredo={() => ctl.askRedo()}
       onapprove={() => ctl.approve(store, id)}
     />

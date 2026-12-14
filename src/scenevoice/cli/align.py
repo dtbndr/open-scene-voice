@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 from scenevoice.align import TranscriberFactory, run_align
-from scenevoice.align.whisper_line_timer import LocalAlignerFactory
+from scenevoice.align.local_aligner import LocalAlignerFactory
 from scenevoice.keys import key_file_path as default_key_file_path
 
 

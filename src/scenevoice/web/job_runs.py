@@ -32,5 +32,5 @@ def job_runs(
         return rest_runs(plan_file, directory, tuple(scenes), settings)
     return [build_synth_argv(
         plan_file, directory, voice=str(settings["voice"]), model=str(settings["model"]),
-        language=settings["language"], instruction=settings["instruction"], scene=request.scene,
+        instruction=settings["instruction"], scene=request.scene,
     )]

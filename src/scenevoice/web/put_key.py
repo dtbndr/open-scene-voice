@@ -10,7 +10,7 @@ from .response import Response
 from .route_table import Handler
 
 
-def put_key(run: CliRunner, lock: threading.Lock, region: str, ignored: list[str]) -> Handler:
+def put_key(run: CliRunner, lock: threading.Lock, ignored: list[str]) -> Handler:
     """PUT /api/keys/NAME with {"value": str}: the value goes to `keys set NAME` on stdin only, under the lock."""
 
     def handle(request: Request) -> Response:
@@ -25,6 +25,6 @@ def put_key(run: CliRunner, lock: threading.Lock, region: str, ignored: list[str
             result = run(["keys", "set", name], value.encode("utf-8"))
         if result.timed_out or result.returncode != 0:
             return keys_failure(result, value)
-        return read_keys(run, region, ignored, after_write=True)
+        return read_keys(run, ignored, after_write=True)
 
     return handle

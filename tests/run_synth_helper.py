@@ -5,19 +5,18 @@ import json
 from collections import namedtuple
 
 from common_helper import Stdin
-from wav_helper import wav_audio
+from wav_helper import make_wav
 
-from scenevoice.synth import run_synth
+from scenevoice.synth import Alignment, ProviderAudio, run_synth
 
 KEY = "SeCrEt-key-0123456789"
 ENV = {
-    "GOOGLE_CLOUD_PROJECT": "proj",
-    "GOOGLE_CLOUD_LOCATION": "loc",
-    "VERTEX_AUTHORIZATION_KEY": KEY,
+    "ELEVENLABS_API_KEY": KEY,
 }
-AUDIO = wav_audio()
+AUDIO = ProviderAudio("audio/wav", make_wav())
+ELEVEN_AUDIO = ProviderAudio("audio/wav", make_wav(), Alignment(("a",), (0.0,), (0.1,)))
 PREFIX = "scenevoice synth: "
-Call = namedtuple("Call", "body voice language style env_count")
+Call = namedtuple("Call", "body voice style env_count")
 
 
 def plan_json(n=3, title="a title"):
@@ -43,11 +42,11 @@ class Recorder:
 
         def provider(request):
             self.calls.append(
-                Call(request.body, request.voice, request.language, request.instruction, len(self.envs))
+                Call(request.body, request.voice, request.instruction, len(self.envs))
             )
             if self.provider_impl is not None:
                 return self.provider_impl(len(self.calls))
-            return AUDIO
+            return ELEVEN_AUDIO if model.startswith("eleven") else AUDIO
 
         return provider
 
@@ -63,9 +62,8 @@ def run(tmp_path, rec, plan=None, stdin=None, stderr=None, env=ENV, **kw):
         process_env=env,
         dotenv_path=tmp_path / "missing.env",
         out_dir=tmp_path / "out",
-        voice="Callirrhoe",
-        model="gemini-3.8-flash-tts",
-        language="en-GB",
+        voice="voice-id",
+        model="eleven_flash_v2_5",
         instruction=None,
         provider_factory=rec.factory,
         stderr=stderr,

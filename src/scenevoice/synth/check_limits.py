@@ -10,7 +10,7 @@ _RULE = "synth-limit"
 def check_limits(
     scenes: list[PlanScene], *, body_check: BodyCheck | None = None
 ) -> Violation | None:
-    """Scene count first, then the provider's body check (default: the Vertex byte check).
+    """Scene count first, then the provider's body check (default: the UTF-8 byte check).
 
     Assumes encodable text (the plan check runs first).
     """

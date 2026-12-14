@@ -28,7 +28,7 @@ from synth_scene_helper import (
 )
 from wav_helper import make_wav
 
-from scenevoice.synth import ENV_NAMES, ProviderAudio, ProviderError
+from scenevoice.synth import ProviderAudio, ProviderError
 from scenevoice.synth.regen_notes import missing_record_note
 
 WRITE_MODULE = "scenevoice.synth.write_wav"
@@ -40,7 +40,7 @@ def test_replaces_only_selected_scene_with_one_call(tmp_path, capsys):
     rec = Rec()
     code, err = run(tmp_path, rec, scene=2)
     assert code == 0
-    assert rec.calls == [Call("body 2", "Callirrhoe", "en-GB", "calm")]
+    assert rec.calls == [Call("body 2", "voice-id", None)]
     after = snapshot(out)
     assert after["002.wav"] == NEW_AUDIO.wav != before["002.wav"]
     assert after["001.wav"] == before["001.wav"]
@@ -191,32 +191,26 @@ def env(tmp_path, monkeypatch):
     [
         (el(FLASH, "other", "--scene", "2"), f'voice recorded "{VOICE}", passed "other"'),
         (el(V4, VOICE, "--scene", "2"), f'model recorded "{FLASH}", passed "{V4}"'),
-        (
-            ("--voice", "Charon", "--model", "gemini-3.8-flash-tts", "--scene", "2"),
-            f'model recorded "{FLASH}", passed "gemini-3.8-flash-tts"',
-        ),
     ],
-    ids=["voice", "model", "gemini-run-on-elevenlabs-entry"],
+    ids=["voice", "model"],
 )
-def test_settings_that_differ_from_the_record_are_refused_untouched(env, capsys, monkeypatch, args, recorded):
+def test_settings_that_differ_from_the_record_are_refused_untouched(env, capsys, args, recorded):
     out = full_run(env, capsys)
-    for name in ENV_NAMES:
-        monkeypatch.setenv(name, "vertex-dummy-value")
     code, err = untouched(out, lambda p: synth(capsys, p, *args))
     assert code == 1
     assert err.startswith(DIFF) and recorded in err
 
 
-def test_elevenlabs_run_on_a_gemini_entry_is_refused_untouched(env, capsys):
+def test_elevenlabs_run_on_a_local_http_entry_is_refused_untouched(env, capsys):
     out = env / "out"
     (out / "audio").mkdir(parents=True)
     (out / "audio" / "002.wav").write_bytes(b"old")
-    entry = {"ordinal": 2, "sha256": "a" * 64, "voice": "Charon", "model": "gemini-3.8-flash-tts",
-             "language": "en-GB", "instruction": "calm", "alignment": None}  # fmt: skip
+    entry = {"ordinal": 2, "sha256": "a" * 64, "voice": "alloy", "model": "local-http",
+             "instruction": "calm", "alignment": None}  # fmt: skip
     (out / "synth_record.json").write_text(json.dumps({"scenes": [entry]}))
     code, err = untouched(out, lambda p: synth(capsys, p, *el(FLASH, VOICE, "--scene", "2")))
     assert code == 1
-    assert err.startswith(DIFF) and 'language recorded "en-GB", passed (none)' in err
+    assert err.startswith(DIFF) and 'instruction recorded "calm", passed (none)' in err
 
 
 def test_empty_alignment_entry_is_a_malformed_record(env, capsys):

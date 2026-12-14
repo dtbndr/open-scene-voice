@@ -9,7 +9,6 @@ class RecordItem:
     sha256: str
     voice: str
     model: str
-    language: str | None
     instruction: str | None
     characters: str | None
-    model_ref: str | None = None
+    custom_model: str | None = None
