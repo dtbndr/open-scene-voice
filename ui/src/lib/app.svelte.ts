@@ -12,3 +12,17 @@ export const connection = new Connection({
   poll: () => jobs.refresh(),
   streamOpen: () => jobs.streamOpen
 });
+
+// One-shot in-memory handoff from /voices ("Try") to /try; never persisted in URL or browser storage.
+let pendingTryVoice: string | null = null;
+
+export function setPendingTryVoice(slug: string): void {
+  const trimmed = slug.trim();
+  pendingTryVoice = trimmed === '' ? null : trimmed;
+}
+
+export function takePendingTryVoice(): string | null {
+  const next = pendingTryVoice;
+  pendingTryVoice = null;
+  return next;
+}

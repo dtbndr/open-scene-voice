@@ -49,6 +49,8 @@ def _model_to_dict(model: DiscoveredTtsModel, default_tts: str | None) -> dict[s
         "speakers": list(model.speakers),
         "default_speaker": model.default_speaker,
         "supports_instructions": False,
+        "supports_cloning": model.supports_cloning,
+        "requires_espeak": model.requires_espeak,
         "default": model.id == default_tts,
     }
 
@@ -196,14 +198,17 @@ def _cmd_serve(args: argparse.Namespace) -> int:
                         _emit_error(str(exc))
                     return 1
 
-                if not espeak_ready(data_dir):
+                if model.requires_espeak and not espeak_ready(data_dir):
                     _emit_error(_espeak_failure_reason(data_dir))
                     return 1
 
                 try:
                     from scenevoice_local.tts_engine import TtsEngine
 
-                    tts_engine = TtsEngine(model, espeak_data_dir(data_dir))
+                    tts_engine = TtsEngine(
+                        model,
+                        espeak_data_dir(data_dir) if model.requires_espeak else None,
+                    )
                 except Exception as exc:
                     _emit_error(f"Failed to load TTS model {model.id!r}: {exc}")
                     return 1

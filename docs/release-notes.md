@@ -2,6 +2,24 @@
 
 Changes that users of the `scenevoice` command will notice. Backward compatibility is not kept between releases; anything that changes how you run a command is listed here.
 
+## 0.7.0 (2026-12-16)
+
+### New
+
+- Added a per-user Voice Library (`scenevoice voices list|add|show|remove`, stored under `~/.config/scenevoice/voices/` or `SCENEVOICE_VOICES_DIR`) that validates and normalizes reference WAV clips (1.5–30 seconds) to 24 kHz mono 16-bit WAV alongside `voice.json`, strictly offline with no keys or network calls.
+- Added offline zero-shot voice cloning via `scenevoice-local` Pocket TTS:
+  - `scenevoice-local setup --voice-pack pocket` stages the Pocket TTS ONNX pack (requiring no `espeak-ng`); `scenevoice-local status --json` and `serve` expose `supports_cloning` / `requires_espeak` metadata and accept base64 reference audio on `POST /v1/audio/speech`.
+  - `scenevoice synth` and `scenevoice speak` add `--model local-pocket` with `--voice custom:<slug>` (and support `custom:<slug>` on cloning-capable `local-custom` models), recording `voice_ref_sha256` and `voice_ref_text` provenance in `synth_record.json` and failing closed during `--scene` regeneration if the referenced voice has drifted.
+  - Updated the Python web server (`GET /api/catalog`, `GET /api/tools`, `synth_record.json` reader, `common_settings` drift checks, and `SCENEVOICE_VOICES_DIR` absolutization) and local tools setup recipes (`docs/local-tools.md`) for `local-pocket` and `custom:<slug>` compatibility.
+- Added loopback-only `local-http` zero-shot voice cloning and prompt-based VoiceDesign (targeting stock `mlx_audio.server` and `vLLM-Omni` servers with no saved API keys):
+  - `scenevoice synth` and `scenevoice speak` with `--model local-http` now accept `--voice custom:<slug>` from your Voice Library (sending `ref_audio` as a base64 WAV data URI by default with automatic short-lived loopback temp-file fallback for stock `mlx_audio.server`, `task_type: "Base"`, `ref_text` or `x_vector_only_mode: true`, and optional `--instruction`), recording `voice_ref_sha256` and `voice_ref_text` provenance in `synth_record.json` and failing closed on voice drift during `--scene` regeneration, while preserving existing preset voice behavior.
+  - Added `scenevoice voices design [SLUG] --prompt TEXT [--text TEXT] [--out FILE] [--name NAME] [--model MODEL] [--force]` to synthesize a reference voice from a text description via a loopback VoiceDesign server (`SCENEVOICE_LOCAL_HTTP_DESIGN_URL` falling back to `SCENEVOICE_LOCAL_HTTP_URL`; model from `--model`, `SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL`, `SCENEVOICE_LOCAL_HTTP_MODEL`, or `tts-1`), either saving directly into the Voice Library (`source: "design"`) or writing a normalized preview WAV atomically to `--out FILE`.
+  - Added `--source {upload,record,design}` and `--design-prompt` metadata options to `scenevoice voices add`, added `SCENEVOICE_LOCAL_HTTP_DESIGN_URL` and `SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL` to `scenevoice tools status|set|remove` (and `GET/PUT/DELETE /api/tools`), and updated `docs/cli.md` and `docs/local-tools.md` with Qwen3-TTS Base + VoiceDesign recipes.
+- Added the **Voices** workspace (`/voices`) and custom-voice picking across the local web client (`scenevoice web`):
+  - Added `/api/voices` and `/api/voices/design` routes (plus `custom_voices` and `cloning_by_model` on `/api/catalog`), a top-bar **Voices** screen to list, play, delete, upload (client-side mono WAV decode; server-side 24 kHz normalization), microphone-record, or VoiceDesign-generate reference clips, and a one-click **Try** handoff to `/try`.
+  - Updated **Local tools** (`/tools`) to expose `SCENEVOICE_LOCAL_HTTP_DESIGN_URL` and `SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL` inputs and updated `local-http` setup instructions (`docs/local-tools.md`).
+  - Updated the shared voice picker on `/try` and each project's **Voice** screen to show the Voice Library selector for cloning-only models (`local-pocket`, cloning `local-custom`) and a **Server voice** / **Cloned voice** switch for `local-http` (blocking reserved `custom:` names in **Server voice** mode with inline guidance).
+
 ## 0.6.0 (2026-12-14)
 
 ### New

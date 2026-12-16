@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import base64
 import http.client
 import io
 import json
+import math
 import socket
 import sys
 import threading
@@ -15,6 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 from scenevoice.align.parse_transcription import parse_transcription
@@ -440,6 +443,8 @@ def test_models_endpoint_lists_only_loaded_engines_with_exact_metadata() -> None
                     "language": "en-us",
                     "sample_rate": 24000,
                     "supports_instructions": False,
+                    "supports_cloning": False,
+                    "requires_espeak": True,
                 },
                 {"id": "base.en", "object": "model", "kind": "asr"},
             ],
@@ -629,3 +634,207 @@ def test_ws68_cross_contract_round_trip_with_scenevoice_local_http() -> None:
 
         heard = parse_transcription(raw_json, allow_segment_words=True)
         assert heard == [("hello", 0.0), ("world", 0.45)]
+
+
+# ---------------------------------------------------------------------------
+# P0: Pocket TTS cloning HTTP contract (GET /v1/models & POST /v1/audio/speech)
+# ---------------------------------------------------------------------------
+
+
+def _make_pocket_model() -> DiscoveredTtsModel:
+    return DiscoveredTtsModel(
+        id="sherpa-onnx-pocket-tts-int8-2026-01-26",
+        pack="pocket",
+        model_dir=Path("/tmp/fake-pocket"),
+        onnx_path=None,
+        tokens_path=None,
+        voices_path=None,
+        model_type="pocket",
+        language="en-us",
+        display_language=None,
+        sample_rate=24000,
+        n_speakers=1,
+        speakers=[],
+        speaker_map={},
+        default_speaker=None,
+        max_token_len=None,
+        per_sentence=False,
+        metadata={},
+        pocket_files=None,
+        supports_cloning=True,
+        requires_espeak=False,
+    )
+
+
+def _make_non_silent_wav(sample_rate: int = 8000, duration_s: float = 2.0) -> bytes:
+    nframes = int(round(sample_rate * duration_s))
+    t = np.arange(nframes, dtype=np.float64) / sample_rate
+    pcm = (np.sin(2.0 * math.pi * 440.0 * t) * 16000.0).astype("<i2")
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(pcm.tobytes())
+    return buf.getvalue()
+
+
+class _StubCloningTtsEngine:
+    def __init__(self, model: DiscoveredTtsModel | None = None) -> None:
+        self.model = model or _make_pocket_model()
+        self.calls: list[dict[str, Any]] = []
+        self._wav = _make_wav_bytes(sample_rate=self.model.sample_rate)
+
+    def synthesize(
+        self,
+        text: str,
+        *,
+        voice: str | None = None,
+        speed: float = 1.0,
+        reference_audio: Any = None,
+        reference_sample_rate: int | None = None,
+        reference_text: str | None = None,
+    ) -> bytes:
+        self.calls.append(
+            {
+                "text": text,
+                "voice": voice,
+                "speed": speed,
+                "reference_audio": reference_audio,
+                "reference_sample_rate": reference_sample_rate,
+                "reference_text": reference_text,
+            }
+        )
+        return self._wav
+
+
+def test_p0_models_endpoint_emits_pocket_cloning_capabilities() -> None:
+    """P0: GET /v1/models emits supports_cloning=True, requires_espeak=False, default_speaker=None for Pocket."""
+    engine = _StubCloningTtsEngine(_make_pocket_model())
+    with _running_server(mode="tts", tts_engine=engine) as (_srv, port):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5.0)
+        conn.request("GET", "/v1/models")
+        resp = conn.getresponse()
+        data = json.loads(resp.read())
+        conn.close()
+        assert resp.status == 200
+        assert data == {
+            "object": "list",
+            "data": [
+                {
+                    "id": "sherpa-onnx-pocket-tts-int8-2026-01-26",
+                    "object": "model",
+                    "kind": "tts",
+                    "speakers": [],
+                    "default_speaker": None,
+                    "model_type": "pocket",
+                    "language": "en-us",
+                    "sample_rate": 24000,
+                    "supports_instructions": False,
+                    "supports_cloning": True,
+                    "requires_espeak": False,
+                }
+            ],
+        }
+
+
+def test_p0_speech_cloning_contract_happy_path_and_400_413_bounds() -> None:
+    """P0: POST /v1/audio/speech enforces cloning wire contract, voice/reference_text rules, and exact 400/413 status codes."""
+    valid_wav = _make_non_silent_wav(sample_rate=8000, duration_s=2.0)
+    valid_b64 = base64.b64encode(valid_wav).decode("ascii")
+    short_b64 = base64.b64encode(_make_non_silent_wav(sample_rate=8000, duration_s=0.5)).decode("ascii")
+
+    # 1. Non-cloning model rejects reference_audio with 400
+    with _running_server(mode="tts", tts_engine=_StubTtsEngine(_make_model())) as (_srv, port):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5.0)
+        conn.request(
+            "POST",
+            "/v1/audio/speech",
+            body=json.dumps({"model": "tts-1", "input": "hi", "reference_audio": valid_b64}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        resp = conn.getresponse()
+        assert resp.status == 400
+        assert "error" in json.loads(resp.read())
+        conn.close()
+
+    # 2. Cloning model happy paths + 400 + 413
+    engine = _StubCloningTtsEngine(_make_pocket_model())
+    with _running_server(mode="tts", tts_engine=engine) as (_srv, port):
+        # Happy paths: omitted voice, null voice, arbitrary non-blank voice; omitted vs null vs str reference_text
+        for payload, exp_voice, exp_ref_text in [
+            ({"model": "pocket", "input": "hello", "reference_audio": valid_b64}, None, None),
+            ({"model": "tts-1", "input": "hello", "voice": None, "reference_audio": valid_b64, "reference_text": None}, None, None),
+            ({"model": "default", "input": "hello", "voice": "custom:alice", "reference_audio": valid_b64, "reference_text": "hi"}, "custom:alice", "hi"),
+        ]:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5.0)
+            conn.request("POST", "/v1/audio/speech", body=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+            resp = conn.getresponse()
+            wav = resp.read()
+            conn.close()
+            assert resp.status == 200, f"failed for {payload!r}"
+            assert wav.startswith(b"RIFF")
+            last = engine.calls[-1]
+            assert last["voice"] == exp_voice
+            assert last["reference_text"] == exp_ref_text
+            assert last["reference_sample_rate"] == 8000
+            assert isinstance(last["reference_audio"], np.ndarray)
+
+        # Body > 64 KiB (non-cloning cap) succeeds on cloning model up to 4 MiB
+        med_wav = _make_non_silent_wav(sample_rate=24000, duration_s=2.0)  # ~96 KiB raw -> ~128 KiB b64
+        med_body = json.dumps({"model": "pocket", "input": "hello", "reference_audio": base64.b64encode(med_wav).decode("ascii")}).encode()
+        assert len(med_body) > server_mod.MAX_TTS_BODY_BYTES
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5.0)
+        conn.request("POST", "/v1/audio/speech", body=med_body, headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        resp.read()
+        conn.close()
+        assert resp.status == 200
+
+        # 400 cases on cloning model
+        bad_400_payloads: list[dict[str, Any]] = [
+            {"model": "pocket", "input": "hello"},  # missing reference_audio
+            {"model": "pocket", "input": "hello", "reference_audio": "   "},  # blank reference_audio
+            {"model": "pocket", "input": "hello", "reference_audio": 123},  # non-string reference_audio
+            {"model": "pocket", "input": "hello", "reference_audio": "!!!not-base64!!!"},  # invalid base64
+            {"model": "pocket", "input": "hello", "reference_audio": base64.b64encode(b"not-wav").decode("ascii")},  # corrupt WAV
+            {"model": "pocket", "input": "hello", "reference_audio": short_b64},  # out-of-bounds duration (<1.5s)
+            {"model": "pocket", "input": "hello", "reference_audio": valid_b64, "reference_text": 123},  # bad reference_text type
+            {"model": "pocket", "input": "hello", "reference_audio": valid_b64, "reference_text": True},  # bool reference_text
+            {"model": "pocket", "input": "hello", "reference_audio": valid_b64, "voice": "   "},  # blank voice
+        ]
+        for bad in bad_400_payloads:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5.0)
+            conn.request("POST", "/v1/audio/speech", body=json.dumps(bad).encode(), headers={"Content-Type": "application/json"})
+            resp = conn.getresponse()
+            err = json.loads(resp.read())
+            conn.close()
+            assert resp.status == 400, f"expected 400 for {bad!r}, got {resp.status}"
+            assert "error" in err
+
+        # 413: decoded reference_audio WAV > 2 MiB (body is ~2.7 MiB, below 4 MiB body cap)
+        over_2mib_b64 = base64.b64encode(b"R" * (2 * 1024 * 1024 + 1)).decode("ascii")
+        over_2mib_body = json.dumps({"model": "pocket", "input": "hello", "reference_audio": over_2mib_b64}).encode()
+        assert len(over_2mib_body) < 4 * 1024 * 1024
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5.0)
+        conn.request("POST", "/v1/audio/speech", body=over_2mib_body, headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        err_2mib = json.loads(resp.read())
+        conn.close()
+        assert resp.status == 413
+        assert "error" in err_2mib
+
+        # 413: request body Content-Length > 4 MiB rejected before reading unbounded bytes
+        over_4mib_len = 4 * 1024 * 1024 + 1
+        status_4mib, _, body_4mib = _raw_http(
+            port,
+            (
+                f"POST /v1/audio/speech HTTP/1.1\r\n"
+                f"Host: 127.0.0.1:{port}\r\n"
+                f"Content-Type: application/json\r\n"
+                f"Content-Length: {over_4mib_len}\r\n"
+                f"Connection: close\r\n\r\n"
+            ).encode(),
+        )
+        assert status_4mib == 413
+        assert "error" in json.loads(body_4mib)

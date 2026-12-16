@@ -225,6 +225,8 @@ def test_p0_status_json_populated_and_selected_tts_model(
         "speakers": ["expr-voice-2-f"],
         "default_speaker": "expr-voice-2-f",
         "supports_instructions": False,
+        "supports_cloning": False,
+        "requires_espeak": True,
         "default": False,
     }
     kokoro_entry = next(m for m in payload["tts_models"] if m["id"] == "kokoro-en-v0_19")
@@ -677,3 +679,71 @@ def test_p0_serve_signal_handler_registration_shutdown_and_fd_restore(
     assert (before_stat.st_dev, before_stat.st_ino) == (after_stat.st_dev, after_stat.st_ino)
     # Also allow time for daemon thread exit without flakiness
     time.sleep(0.01)
+
+
+def test_p0_status_json_and_serve_pocket_without_espeak(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """P0: status --json emits Pocket capability fields and serve starts Pocket without espeak-ng-data or <=140-char path."""
+    import scenevoice_local.server as server_mod
+    import scenevoice_local.tts_engine as tts_mod
+
+    # Build a data_dir with path > ESPEAK_MAX_PATH_LEN and NO espeak-ng-data
+    data_dir = tmp_path
+    while len(str(espeak_data_dir(data_dir).resolve())) <= ESPEAK_MAX_PATH_LEN:
+        data_dir = data_dir / ("p" * 25)
+    pocket_dir = tts_models_dir(data_dir) / "sherpa-onnx-pocket-tts-int8-2026-01-26"
+    pocket_dir.mkdir(parents=True)
+    for stem in ("lm_flow", "lm_main", "encoder", "decoder", "text_conditioner"):
+        (pocket_dir / f"{stem}.int8.onnx").write_bytes(b"")
+    (pocket_dir / "vocab.json").write_text("{}", encoding="utf-8")
+    (pocket_dir / "token_scores.json").write_text("{}", encoding="utf-8")
+
+    rc_status = cli.main(["status", "--json", "--tts-model", "pocket", "--data-dir", str(data_dir)])
+    out_status = capsys.readouterr().out
+    assert rc_status == 0
+    payload = json.loads(out_status)
+    assert payload["ok"] is True
+    assert payload["espeak_ready"] is False
+    assert payload["selected_tts"] == {
+        "id": "sherpa-onnx-pocket-tts-int8-2026-01-26",
+        "pack": "pocket",
+        "path": str(pocket_dir),
+        "model_type": "pocket",
+        "language": "en-us",
+        "sample_rate": 24000,
+        "speakers": [],
+        "default_speaker": None,
+        "supports_instructions": False,
+        "supports_cloning": True,
+        "requires_espeak": False,
+        "default": True,
+    }
+
+    init_args: list[tuple[str, Path | None]] = []
+
+    class _FakePocketTts:
+        def __init__(self, model: Any, edir: Path | None = None) -> None:
+            init_args.append((model.id, edir))
+            self.model = model
+
+    class _NoopServer:
+        server_port = 40002
+
+        def serve_forever(self) -> None:
+            return
+
+        def shutdown(self) -> None:
+            return
+
+        def server_close(self) -> None:
+            return
+
+    monkeypatch.setattr(tts_mod, "TtsEngine", _FakePocketTts)
+    monkeypatch.setattr(server_mod, "create_server", lambda **_kw: _NoopServer())
+
+    rc_serve = cli.main(["serve", "--mode", "tts", "--tts-model", "pocket", "--data-dir", str(data_dir)])
+    assert rc_serve == 0
+    assert init_args == [("sherpa-onnx-pocket-tts-int8-2026-01-26", None)]

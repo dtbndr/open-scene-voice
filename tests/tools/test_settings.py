@@ -5,6 +5,8 @@ import pytest
 from scenevoice.tools.settings import (
     LOCAL_HTTP_ASR_MODEL,
     LOCAL_HTTP_ASR_URL,
+    LOCAL_HTTP_DESIGN_MODEL,
+    LOCAL_HTTP_DESIGN_URL,
     LOCAL_HTTP_MODEL,
     LOCAL_HTTP_URL,
     LOCAL_TTS_MODEL,
@@ -36,14 +38,16 @@ def test_p1_the_environment_wins_over_the_tools_file_and_dot_env_is_never_read(t
     assert resolve_setting(LOCAL_HTTP_URL, {**xdg, LOCAL_HTTP_URL: from_env}).value == from_env
 
 
-def test_p1_setting_names_include_tts_and_asr():
-    # P1: SETTING_NAMES exposes starter custom model plus TTS and ASR local-http settings in canonical order.
+def test_p1_setting_names_include_tts_asr_and_design():
+    # P1: SETTING_NAMES exposes starter custom model plus TTS, ASR, and VoiceDesign local-http settings in canonical order.
     assert SETTING_NAMES == (
         LOCAL_TTS_MODEL,
         LOCAL_HTTP_URL,
         LOCAL_HTTP_MODEL,
         LOCAL_HTTP_ASR_URL,
         LOCAL_HTTP_ASR_MODEL,
+        LOCAL_HTTP_DESIGN_URL,
+        LOCAL_HTTP_DESIGN_MODEL,
     )
 
 
@@ -62,6 +66,13 @@ def test_p1_setting_names_include_tts_and_asr():
         (LOCAL_HTTP_ASR_URL, "https://example.com", False),
         (LOCAL_HTTP_ASR_MODEL, "whisper-1", True),
         (LOCAL_HTTP_ASR_MODEL, "bad\nmodel", False),
+        # security (loopback perimeter): VoiceDesign URL must be loopback http:// without userinfo/query/fragment
+        (LOCAL_HTTP_DESIGN_URL, "http://127.0.0.1:8002", True),
+        (LOCAL_HTTP_DESIGN_URL, "https://example.com", False),
+        (LOCAL_HTTP_DESIGN_URL, "http://user:pass@127.0.0.1:8002", False),
+        (LOCAL_HTTP_DESIGN_URL, "http://127.0.0.1:8002?q=1#frag", False),
+        (LOCAL_HTTP_DESIGN_MODEL, "Qwen3-TTS-VoiceDesign", True),
+        (LOCAL_HTTP_DESIGN_MODEL, "bad\nmodel", False),
     ],
 )
 def test_p1_a_setting_value_is_checked(tmp_path, name, value, accepted):

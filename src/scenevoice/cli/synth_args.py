@@ -26,7 +26,9 @@ def add_synth_parser(subparsers) -> None:
         "with an ElevenLabs model, an ElevenLabs voice ID (checked only as non-blank); "
         "with a Local starter model (local-kokoro, local-kitten, local-piper, local-custom), "
         "one of the speakers discovered for that model by scenevoice-local; "
-        "with local-http, a pre-built voice name accepted by your server (checked only as non-blank)",
+        "with local-pocket (or a cloning local-custom model), custom:<slug> from `scenevoice voices`; "
+        "with local-http, either a pre-built voice name accepted by your server (checked only as non-blank) "
+        "or custom:<slug> from `scenevoice voices`",
     )
     synth.add_argument(
         "--model", required=True, metavar="MODEL",
@@ -35,7 +37,7 @@ def add_synth_parser(subparsers) -> None:
         "TTS model ID use OpenRouter (OPENROUTER_API_KEY), "
         "deepgram-aura-2 and deepgram-flux use Deepgram (DEEPGRAM_API_KEY), "
         "eleven_flash_v2_5 and eleven_v4 use ElevenLabs, "
-        "local-kokoro, local-kitten, local-piper and local-custom run offline on this computer "
+        "local-kokoro, local-kitten, local-piper, local-pocket and local-custom run offline on this computer "
         "via the scenevoice-local companion (local-custom uses SCENEVOICE_LOCAL_TTS_MODEL), "
         "local-http posts to your loopback server at SCENEVOICE_LOCAL_HTTP_URL "
         "(SceneVoice sends no saved API keys, makes no direct hosted call, and posts only to loopback; "

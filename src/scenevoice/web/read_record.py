@@ -33,7 +33,13 @@ def _optional(value: object) -> bool:
 def _item(entry: object, previous: int) -> RecordItem | None:
     if not isinstance(entry, dict):
         return None
-    expected_keys = _KEYS | {"custom_model"} if entry.get("model") == "local-custom" else _KEYS
+    raw_voice = entry.get("voice")
+    is_custom_voice = isinstance(raw_voice, str) and raw_voice.startswith("custom:")
+    expected_keys = _KEYS
+    if entry.get("model") == "local-custom":
+        expected_keys = expected_keys | {"custom_model"}
+    if is_custom_voice:
+        expected_keys = expected_keys | {"voice_ref_sha256", "voice_ref_text"}
     if set(entry) != expected_keys:
         return None
     ordinal, sha256, alignment = entry["ordinal"], entry["sha256"], entry["alignment"]
@@ -51,6 +57,17 @@ def _item(entry: object, previous: int) -> RecordItem | None:
         if not _name(entry["custom_model"]):
             return None
         custom_model = entry["custom_model"]
+    voice_ref_sha256: str | None = None
+    voice_ref_text: str | None = None
+    if is_custom_voice:
+        raw_ref_sha = entry["voice_ref_sha256"]
+        if not isinstance(raw_ref_sha, str) or _SHA256.fullmatch(raw_ref_sha) is None:
+            return None
+        raw_ref_text = entry["voice_ref_text"]
+        if raw_ref_text is not None and not isinstance(raw_ref_text, str):
+            return None
+        voice_ref_sha256 = raw_ref_sha
+        voice_ref_text = raw_ref_text
     characters: str | None = None
     if alignment is not None:
         if not isinstance(alignment, dict):
@@ -71,7 +88,17 @@ def _item(entry: object, previous: int) -> RecordItem | None:
             if not isinstance(letters, list) or not all(isinstance(letter, str) for letter in letters):
                 return None
             characters = "".join(letters)
-    return RecordItem(ordinal, sha256, voice, model, entry["instruction"], characters, custom_model)
+    return RecordItem(
+        ordinal,
+        sha256,
+        voice,
+        model,
+        entry["instruction"],
+        characters,
+        custom_model,
+        voice_ref_sha256,
+        voice_ref_text,
+    )
 
 
 def read_record(directory: Path, key_file: Path | None) -> RecordRead:

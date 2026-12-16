@@ -90,6 +90,11 @@ from scenevoice.synth.record_settings import RecordSettings
 from scenevoice.synth.redact_secret import redact_secret
 from scenevoice.synth.regen_notes import missing_entry_note, missing_record_note
 from scenevoice.synth.resolve_env import resolve_env
+from scenevoice.synth.resolved_custom_voice import (
+    ResolvedCustomVoice,
+    check_custom_voice_syntax,
+    resolve_custom_voice,
+)
 from scenevoice.synth.routes_local import routes_local
 from scenevoice.synth.run_preflight import run_preflight
 from scenevoice.synth.run_speak import run_speak
@@ -143,6 +148,7 @@ __all__ = [
     "RECORD_NAME",
     "RecordEntry",
     "RecordSettings",
+    "ResolvedCustomVoice",
     "Provider",
     "ProviderAudio",
     "ProviderError",
@@ -158,6 +164,7 @@ __all__ = [
     "check_audio_dir_scene",
     "check_body_bytes",
     "check_body_chars",
+    "check_custom_voice_syntax",
     "check_deepgram_voice",
     "check_elevenlabs_options",
     "check_instruction",
@@ -188,6 +195,7 @@ __all__ = [
     "read_plan_input",
     "read_wav_frames",
     "redact_secret",
+    "resolve_custom_voice",
     "resolve_env",
     "routes_local",
     "run_preflight",

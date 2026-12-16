@@ -1,9 +1,11 @@
 import sys
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from .absolute_keys_file import absolute_keys_file
 from .absolute_tools_file import absolute_tools_file
+from .absolute_voices_dir import absolute_voices_dir
 from .audition_routes import register_audition_routes
 from .bind_runner import bind_runner
 from .bind_socket import bind_socket
@@ -38,6 +40,7 @@ from .serve_static import serve_static
 from .serve_until_stopped import serve_until_stopped
 from .stop_signals import StopSignals
 from .tools_cache import ToolsCache
+from .voice_routes import register_voice_routes
 from .workspace_error import KEY_FILE_MESSAGE, WorkspaceError
 
 
@@ -85,7 +88,9 @@ def run_web(
         token = make_token()
         bound_port = sock.getsockname()[1]
         ignored = ignored_environment(environ)
-        child_environment = child_env(absolute_tools_file(absolute_keys_file(environ)))
+        child_environment = child_env(
+            absolute_voices_dir(absolute_tools_file(absolute_keys_file(environ)))
+        )
         tools_cache = ToolsCache(cwd=launch_dir, env=child_environment, prefix=prefix)
         tools_cache.start()
         runner = JobRunner(cwd=launch_dir, env=child_environment, prefix=prefix)
@@ -110,13 +115,25 @@ def run_web(
             workspace=workspace_path,
             key_file=key_file,
         )
+        voices_lock = threading.Lock()
+        voices = register_voice_routes(
+            env=child_environment,
+            runner=runner,
+            launch_dir=launch_dir,
+            workspace=workspace_path,
+            key_file=key_file,
+            voices_lock=voices_lock,
+        )
         handler = chain_routes(
             chain_routes(
                 chain_routes(
-                    chain_routes(chain_routes(routes, tools_routes), jobs),
-                    get_catalog(child_environment, tools_cache=tools_cache),
+                    chain_routes(
+                        chain_routes(chain_routes(routes, tools_routes), jobs),
+                        get_catalog(child_environment, tools_cache=tools_cache, voices_lock=voices_lock),
+                    ),
+                    audition,
                 ),
-                audition,
+                voices,
             ),
             projects,
         )

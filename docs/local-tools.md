@@ -18,7 +18,7 @@ Natural English voices (11 speakers) plus Whisper base.en line timing. Best star
 1. Open Terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
    ```
 
 2. Verify in SceneVoice:
@@ -32,7 +32,7 @@ Natural English voices (11 speakers) plus Whisper base.en line timing. Best star
 1. Open Terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
    ```
 
 2. Verify in SceneVoice:
@@ -46,7 +46,7 @@ Natural English voices (11 speakers) plus Whisper base.en line timing. Best star
 1. Open your terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
    ```
 
 2. Verify in SceneVoice:
@@ -60,7 +60,7 @@ Natural English voices (11 speakers) plus Whisper base.en line timing. Best star
 1. Open PowerShell, paste this command, and press Enter:
 
    ```powershell
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack kokoro }
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack kokoro }
    ```
 
 2. Verify in SceneVoice:
@@ -78,7 +78,7 @@ Smaller, faster English voice pack (8 speakers) plus Whisper base.en line timing
 1. Open Terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack kitten
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack kitten
    ```
 
 2. Verify in SceneVoice:
@@ -92,7 +92,7 @@ Smaller, faster English voice pack (8 speakers) plus Whisper base.en line timing
 1. Open Terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack kitten
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack kitten
    ```
 
 2. Verify in SceneVoice:
@@ -106,7 +106,7 @@ Smaller, faster English voice pack (8 speakers) plus Whisper base.en line timing
 1. Open your terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack kitten
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack kitten
    ```
 
 2. Verify in SceneVoice:
@@ -120,7 +120,7 @@ Smaller, faster English voice pack (8 speakers) plus Whisper base.en line timing
 1. Open PowerShell, paste this command, and press Enter:
 
    ```powershell
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack kitten }
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack kitten }
    ```
 
 2. Verify in SceneVoice:
@@ -138,7 +138,7 @@ Compact English starter voice (1 speaker) plus Whisper base.en line timing. Pair
 1. Open Terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack piper
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack piper
    ```
 
 2. Verify in SceneVoice:
@@ -152,7 +152,7 @@ Compact English starter voice (1 speaker) plus Whisper base.en line timing. Pair
 1. Open Terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack piper
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack piper
    ```
 
 2. Verify in SceneVoice:
@@ -166,7 +166,7 @@ Compact English starter voice (1 speaker) plus Whisper base.en line timing. Pair
 1. Open your terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack piper
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack piper
    ```
 
 2. Verify in SceneVoice:
@@ -180,7 +180,67 @@ Compact English starter voice (1 speaker) plus Whisper base.en line timing. Pair
 1. Open PowerShell, paste this command, and press Enter:
 
    ```powershell
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack piper }
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack piper }
+   ```
+
+2. Verify in SceneVoice:
+
+   ```powershell
+   scenevoice tools check --tool scenevoice-local
+   ```
+
+### Pocket (voice cloning)
+
+Offline zero-shot English voice cloning from a short reference clip in your Voice Library (scenevoice voices add) plus Whisper base.en line timing. Does not require espeak-ng.
+
+#### macOS (Apple Silicon)
+
+1. Open Terminal, paste this command, and press Enter:
+
+   ```bash
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack pocket
+   ```
+
+2. Verify in SceneVoice:
+
+   ```bash
+   scenevoice tools check --tool scenevoice-local
+   ```
+
+#### macOS (Intel)
+
+1. Open Terminal, paste this command, and press Enter:
+
+   ```bash
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack pocket
+   ```
+
+2. Verify in SceneVoice:
+
+   ```bash
+   scenevoice tools check --tool scenevoice-local
+   ```
+
+#### Linux
+
+1. Open your terminal, paste this command, and press Enter:
+
+   ```bash
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack pocket
+   ```
+
+2. Verify in SceneVoice:
+
+   ```bash
+   scenevoice tools check --tool scenevoice-local
+   ```
+
+#### Windows
+
+1. Open PowerShell, paste this command, and press Enter:
+
+   ```powershell
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack pocket }
    ```
 
 2. Verify in SceneVoice:
@@ -197,55 +257,67 @@ Use this only if you already run your own OpenAI-compatible local speech or tran
 
 ### Local HTTP voices (local-http)
 
-Connects to your own OpenAI-compatible speech server on this computer (POST /v1/audio/speech returning WAV on 127.0.0.1).
+Connects to your own OpenAI-compatible speech server on this computer (POST /v1/audio/speech returning WAV on 127.0.0.1). Supports preset voices, zero-shot voice cloning (--voice custom:<slug> from your Voice Library), and prompt-based VoiceDesign (scenevoice voices design).
 
 > SceneVoice sends no saved API keys and posts script text only to your loopback URL. You verify what your server runs and whether it incurs charges; tools check verifies HTTP reachability only.
 
 #### macOS (Apple Silicon)
 
-1. Start your own local speech server on 127.0.0.1 (for example mlx_audio.server, Kokoro-FastAPI, or Speaches).
+1. Start your own local speech server on 127.0.0.1 (for example mlx_audio.server with Qwen3-TTS Base / VoiceDesign, vLLM-Omni, Kokoro-FastAPI, or Speaches).
 
 2. Point SceneVoice at it and verify:
 
    ```bash
    scenevoice tools set SCENEVOICE_LOCAL_HTTP_URL http://127.0.0.1:8000
+   # Optional: Qwen3-TTS Base cloning + VoiceDesign via mlx_audio.server (or set SCENEVOICE_LOCAL_HTTP_DESIGN_URL for a separate server):
+   scenevoice tools set SCENEVOICE_LOCAL_HTTP_MODEL mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16
+   scenevoice tools set SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16
    scenevoice tools check --tool local-http
    ```
 
 #### macOS (Intel)
 
-1. Start your own local speech server on 127.0.0.1 (for example Kokoro-FastAPI or Speaches).
+1. Start your own local speech server on 127.0.0.1 (for example vLLM-Omni with Qwen3-TTS Base / VoiceDesign, Kokoro-FastAPI, or Speaches).
 
 2. Point SceneVoice at it and verify:
 
    ```bash
    scenevoice tools set SCENEVOICE_LOCAL_HTTP_URL http://127.0.0.1:8000
+   # Optional: Qwen3-TTS Base cloning + VoiceDesign via vLLM-Omni (or set SCENEVOICE_LOCAL_HTTP_DESIGN_URL for a separate server):
+   scenevoice tools set SCENEVOICE_LOCAL_HTTP_MODEL Qwen/Qwen3-TTS-12Hz-1.7B-Base
+   scenevoice tools set SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign
    scenevoice tools check --tool local-http
    ```
 
 #### Linux
 
-1. Start your own local speech server on 127.0.0.1 (for example Kokoro-FastAPI or Speaches).
+1. Start your own local speech server on 127.0.0.1 (for example vLLM-Omni with Qwen3-TTS Base / VoiceDesign, Kokoro-FastAPI, or Speaches).
 
 2. Point SceneVoice at it and verify:
 
    ```bash
    scenevoice tools set SCENEVOICE_LOCAL_HTTP_URL http://127.0.0.1:8000
+   # Optional: Qwen3-TTS Base cloning + VoiceDesign via vLLM-Omni (or set SCENEVOICE_LOCAL_HTTP_DESIGN_URL for a separate server):
+   scenevoice tools set SCENEVOICE_LOCAL_HTTP_MODEL Qwen/Qwen3-TTS-12Hz-1.7B-Base
+   scenevoice tools set SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign
    scenevoice tools check --tool local-http
    ```
 
 #### Windows
 
-1. Start your own local speech server on 127.0.0.1 (for example Kokoro-FastAPI or Speaches).
+1. Start your own local speech server on 127.0.0.1 (for example vLLM-Omni with Qwen3-TTS Base / VoiceDesign, Kokoro-FastAPI, or Speaches).
 
 2. Point SceneVoice at it and verify:
 
    ```powershell
    scenevoice tools set SCENEVOICE_LOCAL_HTTP_URL http://127.0.0.1:8000
+   # Optional: Qwen3-TTS Base cloning + VoiceDesign via vLLM-Omni (or set SCENEVOICE_LOCAL_HTTP_DESIGN_URL for a separate server):
+   scenevoice tools set SCENEVOICE_LOCAL_HTTP_MODEL Qwen/Qwen3-TTS-12Hz-1.7B-Base
+   scenevoice tools set SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign
    scenevoice tools check --tool local-http
    ```
 
-If your server requires a specific model name or repo ID (for example mlx_audio.server), also set SCENEVOICE_LOCAL_HTTP_MODEL (default: tts-1). If the same server also serves POST /v1/audio/transcriptions, local-http-asr reuses SCENEVOICE_LOCAL_HTTP_URL automatically.
+If your server requires a specific model name or repo ID (for example mlx_audio.server with Qwen3-TTS Base or vLLM-Omni), also set SCENEVOICE_LOCAL_HTTP_MODEL (default: tts-1). For zero-shot cloning, use a Voice Library clip (Voices in the web app, or scenevoice voices add / scenevoice voices design) with --voice custom:<slug> or Cloned voice in the web picker. For prompt-based VoiceDesign, save SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL (and optionally SCENEVOICE_LOCAL_HTTP_DESIGN_URL if VoiceDesign runs on a separate port; otherwise it reuses SCENEVOICE_LOCAL_HTTP_URL) above or via scenevoice tools set. If the same server also serves POST /v1/audio/transcriptions, local-http-asr reuses SCENEVOICE_LOCAL_HTTP_URL automatically.
 
 ### Local HTTP line timing (local-http-asr)
 

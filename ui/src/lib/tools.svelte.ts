@@ -5,7 +5,12 @@ import type { ToolEntry, ToolPlatform, ToolSetting, ToolsView } from './api/type
 
 export const TOOL_SETTINGS_FOR: Record<string, readonly string[]> = {
   'scenevoice-local': ['SCENEVOICE_LOCAL_TTS_MODEL'],
-  'local-http': ['SCENEVOICE_LOCAL_HTTP_URL', 'SCENEVOICE_LOCAL_HTTP_MODEL'],
+  'local-http': [
+    'SCENEVOICE_LOCAL_HTTP_URL',
+    'SCENEVOICE_LOCAL_HTTP_MODEL',
+    'SCENEVOICE_LOCAL_HTTP_DESIGN_URL',
+    'SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL'
+  ],
   'local-http-asr': ['SCENEVOICE_LOCAL_HTTP_ASR_URL', 'SCENEVOICE_LOCAL_HTTP_ASR_MODEL']
 };
 
@@ -42,6 +47,9 @@ export const TOOLS_WORDS = {
     SCENEVOICE_LOCAL_TTS_MODEL: 'Custom ONNX voice folder or pack name (SCENEVOICE_LOCAL_TTS_MODEL)',
     SCENEVOICE_LOCAL_HTTP_URL: 'Server URL (SCENEVOICE_LOCAL_HTTP_URL)',
     SCENEVOICE_LOCAL_HTTP_MODEL: 'Model name, optional (SCENEVOICE_LOCAL_HTTP_MODEL)',
+    SCENEVOICE_LOCAL_HTTP_DESIGN_URL:
+      'VoiceDesign server URL, optional — falls back to SCENEVOICE_LOCAL_HTTP_URL (SCENEVOICE_LOCAL_HTTP_DESIGN_URL)',
+    SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL: 'VoiceDesign model name, optional (SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL)',
     SCENEVOICE_LOCAL_HTTP_ASR_URL: 'Server URL, optional — falls back to SCENEVOICE_LOCAL_HTTP_URL (SCENEVOICE_LOCAL_HTTP_ASR_URL)',
     SCENEVOICE_LOCAL_HTTP_ASR_MODEL: 'Model name, optional (SCENEVOICE_LOCAL_HTTP_ASR_MODEL)'
   } as Record<string, string>
@@ -50,7 +58,8 @@ export const TOOLS_WORDS = {
 const PACK_DISPLAY_NAMES: Record<string, string> = {
   kokoro: 'Kokoro',
   kitten: 'Kitten',
-  piper: 'Piper'
+  piper: 'Piper',
+  pocket: 'Pocket'
 };
 
 function shownMessage(error: unknown): string {
@@ -70,8 +79,12 @@ export function starterReadySummary(tool: ToolEntry): string | null {
     if (seen.has(model.id)) continue;
     seen.add(model.id);
     const label = (model.pack && PACK_DISPLAY_NAMES[model.pack]) || model.id;
-    const count = model.speakers.length;
-    parts.push(`${label} (${count} ${count === 1 ? 'speaker' : 'speakers'})`);
+    if (model.supports_cloning === true) {
+      parts.push(`${label} (voice cloning)`);
+    } else {
+      const count = model.speakers.length;
+      parts.push(`${label} (${count} ${count === 1 ? 'speaker' : 'speakers'})`);
+    }
   }
   if (tool.asr_ready) {
     parts.push('Whisper base.en line timing');

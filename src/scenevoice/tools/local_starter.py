@@ -48,7 +48,9 @@ class LocalStarterModel:
     path: str
     model_type: str
     speakers: tuple[str, ...]
-    default_speaker: str
+    default_speaker: str | None
+    supports_cloning: bool = False
+    requires_espeak: bool = True
 
     def to_wire_dict(self) -> dict[str, Any]:
         return {
@@ -57,6 +59,8 @@ class LocalStarterModel:
             "model_type": self.model_type,
             "speakers": list(self.speakers),
             "default_speaker": self.default_speaker,
+            "supports_cloning": self.supports_cloning,
+            "requires_espeak": self.requires_espeak,
         }
 
 
@@ -92,6 +96,16 @@ def _parse_model(raw: object) -> LocalStarterModel | None:
     speakers = raw.get("speakers")
     default_speaker = raw.get("default_speaker")
     pack = raw.get("pack")
+    raw_cloning = raw.get("supports_cloning", False)
+    raw_espeak = raw.get("requires_espeak", True)
+    if not isinstance(raw_cloning, bool) or not isinstance(raw_espeak, bool):
+        return None
+    supports_cloning = raw_cloning
+    requires_espeak = raw_espeak
+    default_speaker_ok = (
+        (isinstance(default_speaker, str) and bool(default_speaker.strip()))
+        or (default_speaker is None and supports_cloning)
+    )
     if (
         not isinstance(model_id, str)
         or not model_id.strip()
@@ -99,8 +113,7 @@ def _parse_model(raw: object) -> LocalStarterModel | None:
         or not isinstance(model_type, str)
         or not isinstance(speakers, list)
         or not all(isinstance(s, str) and s.strip() for s in speakers)
-        or not isinstance(default_speaker, str)
-        or not default_speaker.strip()
+        or not default_speaker_ok
         or (pack is not None and not isinstance(pack, str))
     ):
         return None
@@ -111,6 +124,8 @@ def _parse_model(raw: object) -> LocalStarterModel | None:
         model_type=model_type,
         speakers=tuple(speakers),
         default_speaker=default_speaker,
+        supports_cloning=supports_cloning,
+        requires_espeak=requires_espeak,
     )
 
 
@@ -184,7 +199,9 @@ def probe_local_starter(
             f"Invalid {LOCAL_TTS_MODEL}"
         )
 
-    tts_ready = espeak_ready and (bool(models) or custom_model is not None)
+    tts_ready = any(not m.requires_espeak or espeak_ready for m in models) or (
+        custom_model is not None and (not custom_model.requires_espeak or espeak_ready)
+    )
     available = tts_ready or asr_ready
 
     message: str | None = None

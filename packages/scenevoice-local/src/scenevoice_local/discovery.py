@@ -23,6 +23,18 @@ class BuiltinTtsPack:
     name: str
     dir_name: str
     url: str
+    requires_espeak: bool = True
+
+
+@dataclass(frozen=True)
+class PocketModelFiles:
+    lm_flow: Path
+    lm_main: Path
+    encoder: Path
+    decoder: Path
+    text_conditioner: Path
+    vocab_json: Path
+    token_scores_json: Path
 
 
 _RELEASE_BASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models"
@@ -30,6 +42,12 @@ BUILTIN_TTS_PACKS: tuple[BuiltinTtsPack, ...] = (
     BuiltinTtsPack("kokoro", "kokoro-en-v0_19", f"{_RELEASE_BASE}/kokoro-en-v0_19.tar.bz2"),
     BuiltinTtsPack("kitten", "kitten-nano-en-v0_8-int8", f"{_RELEASE_BASE}/kitten-nano-en-v0_8-int8.tar.bz2"),
     BuiltinTtsPack("piper", "vits-piper-en_US-lessac-medium", f"{_RELEASE_BASE}/vits-piper-en_US-lessac-medium.tar.bz2"),
+    BuiltinTtsPack(
+        "pocket",
+        "sherpa-onnx-pocket-tts-int8-2026-01-26",
+        f"{_RELEASE_BASE}/sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2",
+        requires_espeak=False,
+    ),
 )
 
 PACK_BY_NAME: dict[str, BuiltinTtsPack] = {pack.name: pack for pack in BUILTIN_TTS_PACKS}
@@ -39,9 +57,10 @@ BUILTIN_FALLBACK_ORDER: tuple[str, ...] = tuple(pack.dir_name for pack in BUILTI
 
 ASR_REPO_DIR_NAME: str = "models--Systran--faster-whisper-base.en"
 ASR_MARKER_FILES: tuple[str, ...] = ("config.json", "model.bin", "tokenizer.json")
-SUPPORTED_MODEL_TYPES: frozenset[str] = frozenset({"kokoro", "kitten-tts", "vits"})
+SUPPORTED_MODEL_TYPES: frozenset[str] = frozenset({"kokoro", "kitten-tts", "vits", "pocket"})
 _VOICES_REQUIRED_TYPES: frozenset[str] = frozenset({"kokoro", "kitten-tts"})
 _PREFERRED_ONNX_NAMES: tuple[str, ...] = ("model.onnx", "model.int8.onnx")
+_POCKET_ONNX_STEMS: tuple[str, ...] = ("lm_flow", "lm_main", "encoder", "decoder", "text_conditioner")
 
 
 @dataclass(frozen=True)
@@ -49,8 +68,8 @@ class DiscoveredTtsModel:
     id: str
     pack: str | None
     model_dir: Path
-    onnx_path: Path
-    tokens_path: Path
+    onnx_path: Path | None
+    tokens_path: Path | None
     voices_path: Path | None
     model_type: str
     language: str
@@ -59,10 +78,13 @@ class DiscoveredTtsModel:
     n_speakers: int
     speakers: list[str]
     speaker_map: dict[str, int]
-    default_speaker: str
+    default_speaker: str | None
     max_token_len: int | None
     per_sentence: bool
     metadata: dict[str, str]
+    pocket_files: PocketModelFiles | None = None
+    supports_cloning: bool = False
+    requires_espeak: bool = True
 
 
 @dataclass(frozen=True)
@@ -163,10 +185,82 @@ def _build_speakers(meta: dict[str, str], n_speakers: int) -> tuple[list[str], d
     return ordered, {str(i): i for i in range(n_speakers)}
 
 
+def _detect_pocket_files(model_dir: Path) -> PocketModelFiles | None:
+    """Detect and validate the 7-file Pocket TTS layout (int8 or fp32 ONNX stems + JSON vocab/scores)."""
+    has_any_stem = any(
+        (model_dir / f"{stem}.int8.onnx").is_file() or (model_dir / f"{stem}.onnx").is_file()
+        for stem in _POCKET_ONNX_STEMS
+    )
+    vocab_path = model_dir / "vocab.json"
+    token_scores_path = model_dir / "token_scores.json"
+    has_pocket_json = vocab_path.is_file() or token_scores_path.is_file()
+    if not has_any_stem and not (has_pocket_json and not (model_dir / "tokens.txt").is_file()):
+        return None
+
+    resolved_stems: dict[str, Path] = {}
+    for stem in _POCKET_ONNX_STEMS:
+        int8_path = model_dir / f"{stem}.int8.onnx"
+        fp32_path = model_dir / f"{stem}.onnx"
+        has_int8 = int8_path.is_file()
+        has_fp32 = fp32_path.is_file()
+        if has_int8 and has_fp32:
+            raise ModelDiscoveryError(
+                f"Ambiguous Pocket TTS files in {model_dir}: both {int8_path.name} and {fp32_path.name} exist"
+            )
+        if not has_int8 and not has_fp32:
+            raise ModelDiscoveryError(
+                f"Missing required Pocket TTS ONNX file for {stem!r} ({int8_path.name} or {fp32_path.name}) in {model_dir}"
+            )
+        resolved_stems[stem] = int8_path if has_int8 else fp32_path
+
+    if not vocab_path.is_file():
+        raise ModelDiscoveryError(f"Missing required vocab.json for Pocket TTS model in {model_dir}")
+    if not token_scores_path.is_file():
+        raise ModelDiscoveryError(f"Missing required token_scores.json for Pocket TTS model in {model_dir}")
+
+    return PocketModelFiles(
+        lm_flow=resolved_stems["lm_flow"],
+        lm_main=resolved_stems["lm_main"],
+        encoder=resolved_stems["encoder"],
+        decoder=resolved_stems["decoder"],
+        text_conditioner=resolved_stems["text_conditioner"],
+        vocab_json=vocab_path,
+        token_scores_json=token_scores_path,
+    )
+
+
 def discover_tts_model(model_dir: Path) -> DiscoveredTtsModel:
-    """Validate and discover a TTS model directory via its ONNX metadata."""
+    """Validate and discover a TTS model directory via Pocket 7-file layout or ONNX metadata."""
     if not model_dir.is_dir():
         raise ModelDiscoveryError(f"TTS model directory does not exist: {model_dir}")
+
+    model_id = model_dir.name if model_dir.name not in ("", ".", "..") else model_dir.resolve().name
+    builtin = PACK_BY_DIR_NAME.get(model_id)
+
+    pocket_files = _detect_pocket_files(model_dir)
+    if pocket_files is not None:
+        return DiscoveredTtsModel(
+            id=model_id,
+            pack=builtin.name if builtin is not None else None,
+            model_dir=model_dir,
+            onnx_path=None,
+            tokens_path=None,
+            voices_path=None,
+            model_type="pocket",
+            language="en-us",
+            display_language=None,
+            sample_rate=24000,
+            n_speakers=1,
+            speakers=[],
+            speaker_map={},
+            default_speaker=None,
+            max_token_len=None,
+            per_sentence=False,
+            metadata={},
+            pocket_files=pocket_files,
+            supports_cloning=True,
+            requires_espeak=False,
+        )
 
     onnx_path = _select_onnx_file(model_dir)
     tokens_path = model_dir / "tokens.txt"
@@ -179,7 +273,7 @@ def discover_tts_model(model_dir: Path) -> DiscoveredTtsModel:
         raise ModelDiscoveryError(f"Failed to read ONNX metadata from {onnx_path}: {exc}") from exc
 
     model_type = meta.get("model_type", "").strip()
-    if model_type not in SUPPORTED_MODEL_TYPES:
+    if model_type not in SUPPORTED_MODEL_TYPES or model_type == "pocket":
         raise ModelDiscoveryError(
             f"Unsupported or missing model_type {model_type!r} in {onnx_path}"
         )
@@ -205,9 +299,6 @@ def discover_tts_model(model_dir: Path) -> DiscoveredTtsModel:
     language = meta.get("voice", "").strip().lower() or "en-us"
     display_language = meta.get("language", "").strip() or None
 
-    model_id = model_dir.name if model_dir.name not in ("", ".", "..") else model_dir.resolve().name
-    builtin = PACK_BY_DIR_NAME.get(model_id)
-
     return DiscoveredTtsModel(
         id=model_id,
         pack=builtin.name if builtin is not None else None,
@@ -226,6 +317,9 @@ def discover_tts_model(model_dir: Path) -> DiscoveredTtsModel:
         max_token_len=max_token_len,
         per_sentence=per_sentence,
         metadata=meta,
+        pocket_files=None,
+        supports_cloning=False,
+        requires_espeak=True,
     )
 
 

@@ -2,6 +2,7 @@
 // approved nav labels; everything marked PROPOSED waits for the owner's OK at the final smoke.
 export const SHELL_WORDS = {
   projects: 'Projects',
+  voices: 'Voices',
   try: 'Try',
   keys: 'Keys',
   tools: 'Local tools',
@@ -12,6 +13,7 @@ export const SHELL_WORDS = {
 
 // One line under each step page's title.
 export const SUBTITLES = {
+  voices: 'Upload, record, or design reusable voices for local cloning.',
   try: 'Test any voice, model, and style before writing or voicing a script.',
   voice: 'Choose a voice and a model, then voice every scene.', // PROPOSED (owner gate)
   review: 'Play each scene and mark the ones that sound good.', // PROPOSED (owner gate)

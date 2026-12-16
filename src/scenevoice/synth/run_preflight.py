@@ -26,6 +26,7 @@ from scenevoice.synth.record_settings import RecordSettings
 from scenevoice.synth.regen_notes import missing_entry_note, missing_record_note
 from scenevoice.synth.resolve_env import resolve_env
 from scenevoice.synth.settings_mismatch import settings_mismatch
+from scenevoice.synth.wav_name import wav_name
 from scenevoice.validation import Violation
 
 
@@ -135,20 +136,52 @@ def run_preflight(
             loaded = load_record(Path(out_dir))
             if isinstance(loaded, Violation):
                 return _text(loaded)
+            fail_closed = settings.voice.startswith("custom:") or (
+                loaded is not None and any(e.voice.startswith("custom:") for e in loaded)
+            )
             if loaded is None:
+                if fail_closed:
+                    return (
+                        "synth_record.json is missing; cannot verify voice provenance "
+                        "for --scene regeneration (re-run a full synth)"
+                    )
                 note(missing_record_note(requested[0]))
+            elif not loaded and fail_closed:
+                return (
+                    "synth_record.json has no recorded scenes; cannot verify voice provenance "
+                    "for --scene regeneration (re-run a full synth)"
+                )
             else:
                 entries = loaded
                 by_ordinal = {e.ordinal: e for e in entries}
-                for ordinal in requested:
-                    recorded = by_ordinal.get(ordinal)
-                    if recorded is not None:
-                        mismatch = settings_mismatch(ordinal, recorded, settings)
-                        if mismatch is not None:
-                            return mismatch
-                for ordinal in requested:
-                    if ordinal not in by_ordinal:
-                        note(missing_entry_note(ordinal))
+                if fail_closed:
+                    for ordinal in requested:
+                        recorded = by_ordinal.get(ordinal)
+                        if recorded is not None:
+                            mismatch = settings_mismatch(ordinal, recorded, settings)
+                            if mismatch is not None:
+                                return mismatch
+                        elif (Path(out_dir) / AUDIO_DIR / wav_name(ordinal)).exists():
+                            return (
+                                f"{audio_rel_path(ordinal)} exists on disk without a "
+                                "synth_record.json entry; cannot verify voice provenance "
+                                "(re-run a full synth)"
+                            )
+                        else:
+                            for existing in entries:
+                                mismatch = settings_mismatch(existing.ordinal, existing, settings)
+                                if mismatch is not None:
+                                    return mismatch
+                else:
+                    for ordinal in requested:
+                        recorded = by_ordinal.get(ordinal)
+                        if recorded is not None:
+                            mismatch = settings_mismatch(ordinal, recorded, settings)
+                            if mismatch is not None:
+                                return mismatch
+                    for ordinal in requested:
+                        if ordinal not in by_ordinal:
+                            note(missing_entry_note(ordinal))
         unwritable = probe_out_dir(Path(out_dir) / AUDIO_DIR)
         if unwritable is not None:
             return _text(unwritable)

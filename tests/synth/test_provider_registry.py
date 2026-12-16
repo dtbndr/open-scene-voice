@@ -43,6 +43,7 @@ ALL_MODELS = (
     "local-kokoro",
     "local-kitten",
     "local-piper",
+    "local-pocket",
     "local-custom",
     "local-http",
 )
@@ -71,6 +72,7 @@ def test_char_limits():
         "local-kokoro": 2500,
         "local-kitten": 2500,
         "local-piper": 2500,
+        "local-pocket": 2500,
         "local-custom": 2500,
         "local-http": 2500,
     }

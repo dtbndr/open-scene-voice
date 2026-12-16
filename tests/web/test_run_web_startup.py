@@ -285,8 +285,11 @@ def test_p1_catalog_route_is_merged_by_run_web_and_equals_the_registry_voices(re
     from scenevoice.synth import PROVIDERS
 
     serve, results = probe(recorder, [("GET", "/api/catalog", None)])
-    # The tools path points at tmp_path: `installed` and `voices` must never read the real per-user file.
-    env = {"SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env")}
+    # The tools/voices paths point at tmp_path: `installed`, `voices`, and `custom_voices` must never read real per-user files.
+    env = {
+        "SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env"),
+        "SCENEVOICE_VOICES_DIR": str(tmp_path / "voices"),
+    }
     assert recorder.run(serve=serve, no_open=True, environ=env) == 0
     assert results[0].status == 200
     by_id = {spec.id: spec for spec in PROVIDERS}
@@ -312,11 +315,14 @@ def test_p1_catalog_route_is_merged_by_run_web_and_equals_the_registry_voices(re
                         "local-kokoro": "Local \u2014 Kokoro",
                         "local-kitten": "Local \u2014 Kitten",
                         "local-piper": "Local \u2014 Piper",
+                        "local-pocket": "Local \u2014 Pocket (Clone)",
                         "local-custom": "Local \u2014 Custom",
                     },
+                    "cloning_by_model": {"local-pocket": "only"},
                 }
                 if name == "local"
                 else {
+                    **({"cloning_by_model": {"local-http": "both"}} if name == "local_http" else {}),
                     **(
                         {"voices_by_model": {m: list(vs) for m, vs in spec.voices_by_model.items()}}
                         if spec.voices_by_model is not None
@@ -334,6 +340,7 @@ def test_p1_catalog_route_is_merged_by_run_web_and_equals_the_registry_voices(re
     }
     assert body == {
         "providers": expected_providers,
+        "custom_voices": [],
         "aligner_checking": body["aligner_checking"],
         "local_http_aligner_checking": body["local_http_aligner_checking"],
     }

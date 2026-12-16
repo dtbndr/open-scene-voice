@@ -18,12 +18,16 @@ LOCAL_HTTP_URL = "SCENEVOICE_LOCAL_HTTP_URL"
 LOCAL_HTTP_MODEL = "SCENEVOICE_LOCAL_HTTP_MODEL"
 LOCAL_HTTP_ASR_URL = "SCENEVOICE_LOCAL_HTTP_ASR_URL"
 LOCAL_HTTP_ASR_MODEL = "SCENEVOICE_LOCAL_HTTP_ASR_MODEL"
+LOCAL_HTTP_DESIGN_URL = "SCENEVOICE_LOCAL_HTTP_DESIGN_URL"
+LOCAL_HTTP_DESIGN_MODEL = "SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL"
 SETTING_NAMES = (
     LOCAL_TTS_MODEL,
     LOCAL_HTTP_URL,
     LOCAL_HTTP_MODEL,
     LOCAL_HTTP_ASR_URL,
     LOCAL_HTTP_ASR_MODEL,
+    LOCAL_HTTP_DESIGN_URL,
+    LOCAL_HTTP_DESIGN_MODEL,
 )
 _RULE = "tools-file"
 
@@ -50,11 +54,11 @@ def setting_problem(name: str, value: str) -> str | None:
     """Why `value` cannot be used for `name`, else None. The one check for both sources."""
     if not value.strip() or not value.isprintable():
         return f"{name} must be a non-blank line of text"
-    if name in (LOCAL_HTTP_URL, LOCAL_HTTP_ASR_URL):
+    if name in (LOCAL_HTTP_URL, LOCAL_HTTP_ASR_URL, LOCAL_HTTP_DESIGN_URL):
         from scenevoice.tools.local_http import local_http_url_problem
 
         return local_http_url_problem(value, setting_name=name)
-    if name in (LOCAL_TTS_MODEL, LOCAL_HTTP_MODEL, LOCAL_HTTP_ASR_MODEL):
+    if name in (LOCAL_TTS_MODEL, LOCAL_HTTP_MODEL, LOCAL_HTTP_ASR_MODEL, LOCAL_HTTP_DESIGN_MODEL):
         return None
     return f"unknown tool setting: {name}"
 

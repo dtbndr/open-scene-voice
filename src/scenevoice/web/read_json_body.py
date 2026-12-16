@@ -5,7 +5,8 @@ from .json_body import JsonBody
 from .request import Request
 from .response import Response
 
-BODY_CAP = 64 * 1024
+DEFAULT_BODY_CAP = 64 * 1024
+BODY_CAP = DEFAULT_BODY_CAP
 BODYLESS = ("GET", "HEAD", "DELETE")
 
 
@@ -31,7 +32,7 @@ def has_lone_surrogate(value: object) -> bool:
     return False
 
 
-def read_json_body(request: Request) -> JsonBody | Response:
+def read_json_body(request: Request, *, cap: int = DEFAULT_BODY_CAP) -> JsonBody | Response:
     """Framing and JSON rules for one request body; the cap is decided from Content-Length before any read."""
     if request.header("transfer-encoding") is not None:
         return bad("This request uses an unsupported transfer encoding.")
@@ -47,7 +48,7 @@ def read_json_body(request: Request) -> JsonBody | Response:
     media_type = (request.header("content-type") or "").split(";")[0].strip().lower()
     if media_type != "application/json":
         return bad("The request body must be JSON.", status=415)
-    if len(digits) > 9 or int(digits) > BODY_CAP:
+    if len(digits) > 9 or int(digits) > cap:
         return bad("The request body is too large.", status=413)
     count = int(digits)
     try:

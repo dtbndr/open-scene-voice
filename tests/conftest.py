@@ -23,6 +23,9 @@ def _isolate_tool_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
         "SCENEVOICE_LOCAL_HTTP_MODEL",
         "SCENEVOICE_LOCAL_HTTP_ASR_URL",
         "SCENEVOICE_LOCAL_HTTP_ASR_MODEL",
+        "SCENEVOICE_LOCAL_HTTP_DESIGN_URL",
+        "SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL",
+        "SCENEVOICE_VOICES_DIR",
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("SCENEVOICE_LOCAL_DATA_DIR", str(tmp_path / "local-starter-data"))

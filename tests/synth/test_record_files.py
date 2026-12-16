@@ -274,3 +274,71 @@ def test_full_run_stops_with_the_write_failure_and_no_traceback(tmp_path, monkey
     scenes = json.loads((out / "synth_record.json").read_text(encoding="utf-8"))["scenes"]
     assert [s["ordinal"] for s in scenes] == [1]
     assert len(calls) == 2
+
+
+REF_SHA_A = "c" * 64
+REF_SHA_B = "d" * 64
+
+
+def test_p0_serialize_record_custom_voice_provenance_key_set():
+    # P0: custom:<slug> entries always serialize voice_ref_sha256 and voice_ref_text (including null); non-custom entries omit both.
+    custom_null = _entry(
+        ordinal=1,
+        voice="custom:alice",
+        model="local-kokoro",
+        voice_ref_sha256=REF_SHA_A,
+        voice_ref_text=None,
+    )
+    custom_text = _entry(
+        ordinal=2,
+        voice="custom:bob",
+        model="local-custom",
+        custom_model="/packs/pocket",
+        voice_ref_sha256=REF_SHA_B,
+        voice_ref_text="Hello there.",
+    )
+    non_custom = _entry(
+        ordinal=3,
+        voice="af_heart",
+        model="local-kokoro",
+        voice_ref_sha256=REF_SHA_A,
+        voice_ref_text="ignored",
+    )
+    scenes = json.loads(serialize_record([custom_null, custom_text, non_custom]).decode("utf-8"))["scenes"]
+    assert set(scenes[0]) == {"ordinal", "sha256", "voice", "model", "instruction", "alignment", "voice_ref_sha256", "voice_ref_text"}
+    assert scenes[0]["voice_ref_sha256"] == REF_SHA_A
+    assert scenes[0]["voice_ref_text"] is None
+    assert set(scenes[1]) == {"ordinal", "sha256", "voice", "model", "instruction", "alignment", "custom_model", "voice_ref_sha256", "voice_ref_text"}
+    assert scenes[1]["voice_ref_text"] == "Hello there."
+    assert "voice_ref_sha256" not in scenes[2] and "voice_ref_text" not in scenes[2]
+
+
+def test_p0_settings_mismatch_detects_voice_ref_provenance_drift():
+    # P0: settings_mismatch detects drift on voice_ref_sha256 and voice_ref_text (including None vs str).
+    rec = RecordEntry(2, "0" * 64, "custom:alice", "local-kokoro", None, None, voice_ref_sha256=REF_SHA_A, voice_ref_text=None)
+    same = RecordSettings("custom:alice", "local-kokoro", None, voice_ref_sha256=REF_SHA_A, voice_ref_text=None)
+    assert settings_mismatch(2, rec, same) is None
+
+    diff_sha = RecordSettings("custom:alice", "local-kokoro", None, voice_ref_sha256=REF_SHA_B, voice_ref_text=None)
+    got_sha = settings_mismatch(2, rec, diff_sha)
+    assert got_sha == HEAD + f'voice_ref_sha256 recorded "{REF_SHA_A}", passed "{REF_SHA_B}"'
+
+    diff_text = RecordSettings("custom:alice", "local-kokoro", None, voice_ref_sha256=REF_SHA_A, voice_ref_text="Hello.")
+    got_text = settings_mismatch(2, rec, diff_text)
+    assert got_text == HEAD + 'voice_ref_text recorded (none), passed "Hello."'
+
+
+def test_p0_make_record_hook_writes_voice_ref_provenance(tmp_path):
+    # P0: make_record_hook forwards voice_ref_sha256 and voice_ref_text from RecordSettings into synth_record.json.
+    settings = RecordSettings(
+        "custom:alice",
+        "local-kokoro",
+        None,
+        voice_ref_sha256=REF_SHA_A,
+        voice_ref_text="Reference transcript.",
+    )
+    hook = make_record_hook(tmp_path, settings, [])
+    assert hook(1, ProviderAudio("audio/wav", make_wav(5))) is None
+    scene = read(tmp_path)[0]
+    assert scene.get("voice_ref_sha256") == REF_SHA_A
+    assert scene.get("voice_ref_text") == "Reference transcript."

@@ -161,8 +161,8 @@ def _status_payload(
 
 
 def test_p0_local_starter_spec_and_char_limits_registered() -> None:
-    # P0: LOCAL_STARTER is registered with 4 models, CHAR_LIMITS=2500 each, and PROVIDER_TOOLS["local"].
-    expected_models = ("local-kokoro", "local-kitten", "local-piper", "local-custom")
+    # P0: LOCAL_STARTER is registered with 5 models (including local-pocket), CHAR_LIMITS=2500 each, and PROVIDER_TOOLS["local"].
+    expected_models = ("local-kokoro", "local-kitten", "local-piper", "local-pocket", "local-custom")
     spec = provider_for_model("local-kokoro")
     assert spec is not None
     from scenevoice.synth import DEEPGRAM
@@ -448,3 +448,383 @@ def test_p0_local_custom_record_parse_serialize_read_record_and_common_settings(
     r2 = read_record(d2, None)
     assert r2.state == "ok" and len(r2.items) == 2
     assert common_settings(r2.items) is None
+
+
+def _make_voice_library(tmp_path: Path, slug: str = "alice", *, transcript: str | None = "Hello ref.") -> tuple[Path, bytes]:
+    """Create a normalized Voice Library entry under `tmp_path / 'voices'` and return (voices_dir, reference_wav_bytes)."""
+    from scenevoice.voices import add_voice, voice_wav_path
+
+    voices_root = tmp_path / "voices"
+    src_wav = tmp_path / f"{slug}_src.wav"
+    # 2 seconds of valid 24 kHz mono PCM16 WAV (meets Voice Library >= 1.5s duration rule).
+    src_wav.write_bytes(_pcm16_wav(sample_rate=24000, frames=48000))
+    env = {"SCENEVOICE_VOICES_DIR": str(voices_root)}
+    add_voice(slug, src_wav, transcript=transcript, env=env)
+    wav_bytes = voice_wav_path(slug, env=env).read_bytes()
+    return voices_root, wav_bytes
+
+
+def _pocket_status_payload(
+    *,
+    espeak_ready: bool = False,
+    include_pocket: bool = True,
+    include_kokoro: bool = False,
+    custom_path: str | None = None,
+    custom_cloning: bool = False,
+    custom_requires_espeak: bool = True,
+) -> dict[str, object]:
+    models: list[dict[str, object]] = []
+    if include_pocket:
+        models.append(
+            {
+                "id": "pocket-tts-int8",
+                "pack": "pocket",
+                "path": "/data/tts/pocket",
+                "model_type": "pocket",
+                "speakers": [],
+                "default_speaker": None,
+                "supports_cloning": True,
+                "requires_espeak": False,
+            }
+        )
+    if include_kokoro:
+        models.append(
+            {
+                "id": "kokoro-v1",
+                "pack": "kokoro",
+                "path": "/data/tts/kokoro",
+                "model_type": "kokoro",
+                "speakers": ["af_heart"],
+                "default_speaker": "af_heart",
+                "supports_cloning": False,
+                "requires_espeak": True,
+            }
+        )
+    payload: dict[str, object] = {
+        "ok": True,
+        "data_dir": "/data",
+        "espeak_data_dir": "/data/espeak-ng-data",
+        "espeak_ready": espeak_ready,
+        "default_tts": models[0]["id"] if models else None,
+        "tts_models": models,
+        "asr": {"id": "base.en", "ready": False, "path": "/data/asr"},
+    }
+    if custom_path is not None:
+        payload["selected_tts"] = {
+            "id": Path(custom_path).name or "custom",
+            "pack": None,
+            "path": custom_path,
+            "model_type": "pocket" if custom_cloning else "vits",
+            "speakers": [] if custom_cloning else ["default"],
+            "default_speaker": None if custom_cloning else "default",
+            "supports_cloning": custom_cloning,
+            "requires_espeak": custom_requires_espeak,
+        }
+    return payload
+
+
+def test_p0_local_starter_not_ready_espeak_gate4_checks_target_model_requires_espeak(tmp_path: Path) -> None:
+    # P0 (espeak gate 4): local_starter_not_ready resolves target model FIRST and checks espeak_ready
+    # ONLY when target.requires_espeak is True.
+    user_bin = tmp_path / "bin"
+    custom_dir = tmp_path / "pocket-fp32"
+    custom_dir.mkdir()
+    payload = _pocket_status_payload(
+        espeak_ready=False,
+        include_pocket=True,
+        include_kokoro=True,
+        custom_path=str(custom_dir),
+        custom_cloning=True,
+        custom_requires_espeak=False,
+    )
+    _write_fake_starter(user_bin, f"import json; print(json.dumps({payload!r}))\n")
+    env = _starter_env(user_bin, tmp_path, **{LOCAL_TTS_MODEL: str(custom_dir)})
+
+    assert local_starter_not_ready(env, "local-pocket") is None
+    assert local_starter_not_ready(env, "local-custom") is None
+    kokoro_err = local_starter_not_ready(env, "local-kokoro")
+    assert kokoro_err is not None and "espeak" in kokoro_err.lower()
+
+
+def test_p0_resolved_custom_voice_computes_live_sha256_ignoring_stale_voice_json(tmp_path: Path) -> None:
+    # P0: resolve_custom_voice computes live SHA-256 of reference.wav bytes read, never trusting voice.json sha256.
+    from scenevoice.synth.resolved_custom_voice import (
+        ResolvedCustomVoice,
+        resolve_custom_voice,
+    )
+
+    voices_root, wav_bytes = _make_voice_library(tmp_path, "alice", transcript="Original transcript.")
+    # Tamper voice.json with a stale sha256 while leaving reference.wav intact.
+    meta_path = voices_root / "alice" / "voice.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    stale_sha = "0" * 64
+    meta["sha256"] = stale_sha
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+
+    env = {"SCENEVOICE_VOICES_DIR": str(voices_root)}
+    resolved = resolve_custom_voice("custom:alice", env)
+    live_sha = hashlib.sha256(wav_bytes).hexdigest()
+    assert isinstance(resolved, ResolvedCustomVoice)
+    assert resolved.slug == "alice"
+    assert resolved.wav_bytes == wav_bytes
+    assert resolved.sha256 == live_sha
+    assert resolved.sha256 != stale_sha
+    assert resolved.transcript == "Original transcript."
+
+
+def test_p0_check_synth_args_custom_voice_rules_offline(tmp_path: Path, monkeypatch) -> None:
+    # P0: check_synth_args is 100% offline (zero subprocess calls): requires custom:<slug> for local-pocket,
+    # rejects custom:<slug> for all statically non-cloning models (including voices=None providers),
+    # and accepts both custom:<slug> and preset strings for local-custom.
+    import argparse
+
+    from scenevoice.cli.check_synth_args import check_synth_args
+    from scenevoice.tools import local_starter as ls_mod
+
+    def _forbid_probe(*_a, **_k):
+        raise AssertionError("check_synth_args must be 100% offline (zero subprocess calls)")
+
+    monkeypatch.setattr(ls_mod, "probe_local_starter", _forbid_probe)
+
+    def _run_check(model: str, voice: str) -> str | None:
+        parser = argparse.ArgumentParser(prog="scenevoice synth")
+        errors: list[str] = []
+
+        def _err(msg: str) -> None:
+            errors.append(msg)
+            raise SystemExit(2)
+
+        parser.error = _err  # type: ignore[method-assign]
+        ns = argparse.Namespace(model=model, voice=voice, instruction=None, synth_parser=parser)
+        try:
+            check_synth_args(ns)
+        except SystemExit:
+            return errors[0] if errors else "exit"
+        return None
+
+    # Statically cloning (local-pocket): requires custom:<slug>, rejects presets.
+    assert _run_check("local-pocket", "custom:alice") is None
+    assert _run_check("local-pocket", "af_heart") is not None
+    assert _run_check("local-pocket", "custom:BAD SLUG") is not None
+
+    # Statically non-cloning (including voices=None providers): rejects custom:<slug>.
+    for non_cloning_model in (
+        "local-kokoro",
+        "local-kitten",
+        "local-piper",
+        "eleven_flash_v2_5",
+        "deepgram-aura-2",
+        "openai/tts-1",
+        "google/gemini-3.8-flash-tts",
+    ):
+        err = _run_check(non_cloning_model, "custom:alice")
+        assert err is not None, f"expected {non_cloning_model} to reject custom:alice"
+
+    # Dynamic (local-custom) and optional (local-http): accept both custom:<slug> and preset strings offline.
+    for dual_model in ("local-custom", "local-http"):
+        assert _run_check(dual_model, "custom:alice") is None
+        assert _run_check(dual_model, "default") is None
+        assert _run_check(dual_model, "custom:BAD SLUG") is not None
+        assert _run_check(dual_model, "   ") is not None
+
+
+def test_p0_run_synth_local_pocket_cloning_transport_provenance_and_fail_closed_regen(tmp_path: Path) -> None:
+    # P0: full local-pocket cloning flow via run_synth + make_provider: resolves custom voice once,
+    # forwards SCENEVOICE_VOICES_DIR, base64-encodes once per invocation, omits "voice"/"reference_text"
+    # in POST /v1/audio/speech, writes live voice_ref_sha256 + voice_ref_text:null, and fails closed
+    # on --scene 1 when reference.wav bytes drift on disk.
+    import base64
+
+    from scenevoice.synth.make_provider import make_provider
+
+    voices_root, ref_wav = _make_voice_library(tmp_path, "alice", transcript="Should not be sent to Pocket.")
+    ref_b64 = base64.b64encode(ref_wav).decode("ascii")
+    live_sha = hashlib.sha256(ref_wav).hexdigest()
+
+    user_bin = tmp_path / "bin"
+    requests_log = tmp_path / "requests.jsonl"
+    status_payload = _pocket_status_payload(espeak_ready=False, include_pocket=True)
+    out_wav = _pcm16_wav()
+    _write_fake_starter(
+        user_bin,
+        "import http.server, json, os, pathlib, signal, sys\n"
+        f"STATUS = {status_payload!r}\n"
+        f"LOG = pathlib.Path({str(requests_log)!r})\n"
+        f"WAV = {out_wav!r}\n"
+        "if sys.argv[1:2] == ['status']:\n"
+        "    print(json.dumps(STATUS))\n"
+        "    raise SystemExit(0)\n"
+        "class H(http.server.BaseHTTPRequestHandler):\n"
+        "    def log_message(self, *a): pass\n"
+        "    def do_POST(self):\n"
+        "        length = int(self.headers.get('Content-Length', '0'))\n"
+        "        body = json.loads(self.rfile.read(length).decode('utf-8'))\n"
+        "        with LOG.open('a', encoding='utf-8') as f:\n"
+        "            f.write(json.dumps({'argv': sys.argv[1:], 'body': body, 'voices_dir': os.environ.get('SCENEVOICE_VOICES_DIR')}) + '\\n')\n"
+        "        self.send_response(200)\n"
+        "        self.send_header('Content-Type', 'audio/wav')\n"
+        "        self.send_header('Content-Length', str(len(WAV)))\n"
+        "        self.end_headers()\n"
+        "        self.wfile.write(WAV)\n"
+        "srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)\n"
+        "signal.signal(signal.SIGTERM, lambda *_: os._exit(0))\n"
+        "sys.stdout.write(f'READY http://127.0.0.1:{srv.server_address[1]}\\n')\n"
+        "sys.stdout.flush()\n"
+        "srv.serve_forever()\n",
+    )
+
+    plan = tmp_path / "plan.json"
+    plan.write_text(plan_json(2), encoding="utf-8")
+    out = tmp_path / "out"
+    env = _starter_env(user_bin, tmp_path, SCENEVOICE_VOICES_DIR=str(voices_root))
+    err = io.StringIO()
+    code = run_synth(
+        plan, None, env, tmp_path / ".env", out,
+        "custom:alice", "local-pocket", None, make_provider, err,
+    )
+    assert code == 0, err.getvalue()
+
+    logged = [json.loads(line) for line in requests_log.read_text(encoding="utf-8").splitlines()]
+    assert len(logged) == 2
+    assert logged[0]["argv"] == ["serve", "--mode", "tts", "--port", "0", "--tts-model=pocket"]
+    assert logged[0]["voices_dir"] == str(voices_root)
+    assert logged[0]["body"] == {
+        "model": "tts-1",
+        "input": "body 1",
+        "response_format": "wav",
+        "reference_audio": ref_b64,
+    }
+    assert "voice" not in logged[0]["body"]
+    assert "reference_text" not in logged[0]["body"]
+
+    recorded = json.loads((out / "synth_record.json").read_text(encoding="utf-8"))
+    assert recorded["scenes"][0]["voice"] == "custom:alice"
+    assert recorded["scenes"][0]["model"] == "local-pocket"
+    assert recorded["scenes"][0]["voice_ref_sha256"] == live_sha
+    assert recorded["scenes"][0]["voice_ref_text"] is None
+
+    # Mutate reference.wav bytes on disk (leaving voice.json untouched) -> --scene 1 must fail closed!
+    (voices_root / "alice" / "reference.wav").write_bytes(_pcm16_wav(sample_rate=24000, frames=48100))
+    err_regen = io.StringIO()
+    code_regen = run_synth(
+        plan, None, env, tmp_path / ".env", out,
+        "custom:alice", "local-pocket", None, make_provider, err_regen, scene=1,
+    )
+    assert code_regen == 1
+    assert "voice_ref_sha256" in err_regen.getvalue()
+    # Provider was NOT invoked for the refused regen.
+    assert len(requests_log.read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_p0_run_synth_local_custom_dynamic_cloning_vs_preset_enforcement(tmp_path: Path) -> None:
+    # P0: local-custom dynamically enforces custom:<slug> when supports_cloning=True (bypassing empty speakers),
+    # rejects presets when cloning, and rejects custom:<slug> when supports_cloning=False.
+    voices_root, ref_wav = _make_voice_library(tmp_path, "alice")
+    live_sha = hashlib.sha256(ref_wav).hexdigest()
+    custom_dir = tmp_path / "pocket-fp32"
+    custom_dir.mkdir()
+    user_bin = tmp_path / "bin"
+
+    # Case 1: supports_cloning=True -> accepts custom:alice, rejects preset "default".
+    cloning_payload = _pocket_status_payload(
+        espeak_ready=False,
+        include_pocket=False,
+        custom_path=str(custom_dir),
+        custom_cloning=True,
+        custom_requires_espeak=False,
+    )
+    _write_fake_starter(user_bin, f"import json; print(json.dumps({cloning_payload!r}))\n")
+    env = _starter_env(
+        user_bin,
+        tmp_path,
+        SCENEVOICE_VOICES_DIR=str(voices_root),
+        **{LOCAL_TTS_MODEL: str(custom_dir)},
+    )
+    plan = tmp_path / "plan.json"
+    plan.write_text(plan_json(1), encoding="utf-8")
+
+    # Rejects preset string when cloning.
+    err_preset = io.StringIO()
+    code_preset = run_synth(
+        plan, None, env, tmp_path / ".env", tmp_path / "out_preset",
+        "default", "local-custom", None, lambda *a, **k: (_ for _ in ()).throw(AssertionError("should not spawn")), err_preset,
+    )
+    assert code_preset == 1
+
+    # Accepts custom:alice and records custom_model + voice_ref_sha256 + voice_ref_text:null.
+    seen_custom_voices: list[object] = []
+
+    def _cloning_factory(factory_env, model, *, directory=None, custom_voice=None):
+        seen_custom_voices.append(custom_voice)
+        return lambda req: AUDIO
+
+    out_clone = tmp_path / "out_clone"
+    err_clone = io.StringIO()
+    code_clone = run_synth(
+        plan, None, env, tmp_path / ".env", out_clone,
+        "custom:alice", "local-custom", None, _cloning_factory, err_clone,
+    )
+    assert code_clone == 0, err_clone.getvalue()
+    assert len(seen_custom_voices) == 1 and getattr(seen_custom_voices[0], "sha256", None) == live_sha
+    rec = json.loads((out_clone / "synth_record.json").read_text(encoding="utf-8"))
+    assert rec["scenes"][0]["custom_model"] == str(custom_dir.resolve())
+    assert rec["scenes"][0]["voice_ref_sha256"] == live_sha
+    assert rec["scenes"][0]["voice_ref_text"] is None
+
+    # Case 2: supports_cloning=False -> rejects custom:alice.
+    non_cloning_payload = _pocket_status_payload(
+        espeak_ready=True,
+        include_pocket=False,
+        custom_path=str(custom_dir),
+        custom_cloning=False,
+        custom_requires_espeak=True,
+    )
+    _write_fake_starter(user_bin, f"import json; print(json.dumps({non_cloning_payload!r}))\n")
+    err_non_clone = io.StringIO()
+    code_non_clone = run_synth(
+        plan, None, env, tmp_path / ".env", tmp_path / "out_non_clone",
+        "custom:alice", "local-custom", None, lambda *a, **k: (_ for _ in ()).throw(AssertionError("should not spawn")), err_non_clone,
+    )
+    assert code_non_clone == 1
+
+
+def test_p0_run_speak_local_pocket_cloning_writes_single_wav_without_record(tmp_path: Path) -> None:
+    # P0: run_speak with local-pocket + custom:<slug> shares resolve_custom_voice and cloning transport,
+    # writing one WAV with no synth_record.json or audio/ directory (SPEC.md).
+    from scenevoice.synth.run_speak import run_speak
+
+    voices_root, ref_wav = _make_voice_library(tmp_path, "alice")
+    live_sha = hashlib.sha256(ref_wav).hexdigest()
+    user_bin = tmp_path / "bin"
+    payload = _pocket_status_payload(espeak_ready=False, include_pocket=True)
+    _write_fake_starter(user_bin, f"import json; print(json.dumps({payload!r}))\n")
+    env = _starter_env(user_bin, tmp_path, SCENEVOICE_VOICES_DIR=str(voices_root))
+
+    seen_custom_voices: list[object] = []
+
+    def _factory(factory_env, model, *, directory=None, custom_voice=None):
+        seen_custom_voices.append(custom_voice)
+        return lambda req: AUDIO
+
+    out_dir = tmp_path / "speak_out"
+    out_dir.mkdir()
+    out_wav = out_dir / "clip.wav"
+    err = io.StringIO()
+    code = run_speak(
+        "Hello cloned speak.", None, env, tmp_path / ".env", out_wav,
+        "custom:alice", "local-pocket", None, _factory, err,
+    )
+    assert code == 0, err.getvalue()
+    assert out_wav.read_bytes() == AUDIO.wav
+    assert len(seen_custom_voices) == 1 and getattr(seen_custom_voices[0], "sha256", None) == live_sha
+    assert not (out_dir / "synth_record.json").exists()
+    assert not (out_dir / "audio").exists()
+
+    # Negative: non-cloning model rejects custom:alice in run_speak.
+    err_bad = io.StringIO()
+    code_bad = run_speak(
+        "Hello.", None, env, tmp_path / ".env", out_dir / "bad.wav",
+        "custom:alice", "eleven_flash_v2_5", None, _factory, err_bad,
+    )
+    assert code_bad == 1
+    assert not (out_dir / "bad.wav").exists()

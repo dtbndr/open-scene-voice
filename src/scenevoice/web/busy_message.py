@@ -6,6 +6,8 @@ _MESSAGES = {
     "align": "SceneVoice is busy updating line markers.",
     "pack": "SceneVoice is busy packing.",
     "audition": "SceneVoice is busy testing a voice.",
+    "voice_design": "SceneVoice is busy designing a voice.",
+    "voice_library": "SceneVoice is busy updating voices.",
     "download": "SceneVoice is busy preparing a download.",
     "stopping": "SceneVoice is stopping.",
 }

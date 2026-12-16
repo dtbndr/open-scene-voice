@@ -6,6 +6,7 @@ import KeysPanel from '../src/lib/components/KeysPanel.svelte';
 import VoiceSetupCard from '../src/lib/components/VoiceSetupCard.svelte';
 import { KeysModel } from '../src/lib/keys.svelte';
 import {
+  STARTER_PACKS,
   localVoiceStatus,
   saveKeyWithCallback,
   showContinueToProjects,
@@ -115,6 +116,78 @@ describe('P1 showVoiceSetupCard & localVoiceStatus', () => {
       expectedShow: false
     },
     {
+      label: 'keyless Pocket-only install (requires_espeak: false, espeak_ready: false) hides card',
+      keys: makeKeys(),
+      tools: makeTools([
+        makeTool({
+          name: 'scenevoice-local',
+          state: 'ready',
+          available: true,
+          espeak_ready: false,
+          models: [
+            makeModel({
+              id: 'pocket-tts',
+              pack: 'pocket',
+              model_type: 'pocket',
+              speakers: [],
+              default_speaker: null,
+              supports_cloning: true,
+              requires_espeak: false
+            })
+          ]
+        })
+      ]),
+      expectedStatus: 'ready',
+      expectedShow: false
+    },
+    {
+      label: 'recognized pack with omitted requires_espeak fails closed when espeak_ready is false',
+      keys: makeKeys(),
+      tools: makeTools([
+        makeTool({
+          name: 'scenevoice-local',
+          state: 'ready',
+          available: true,
+          espeak_ready: false,
+          models: [makeModel({ id: 'pocket-tts', pack: 'pocket', default_speaker: null })]
+        })
+      ]),
+      expectedStatus: 'not_ready',
+      expectedShow: true
+    },
+    {
+      label: 'custom_model with requires_espeak: false hides card even when espeak_ready is false',
+      keys: makeKeys(),
+      tools: makeTools([
+        makeTool({
+          name: 'scenevoice-local',
+          state: 'ready',
+          available: true,
+          espeak_ready: false,
+          models: [],
+          custom_model: makeModel({ id: 'my-pocket', pack: null, default_speaker: null, requires_espeak: false })
+        })
+      ]),
+      expectedStatus: 'ready',
+      expectedShow: false
+    },
+    {
+      label: 'custom_model with omitted requires_espeak fails closed when espeak_ready is false',
+      keys: makeKeys(),
+      tools: makeTools([
+        makeTool({
+          name: 'scenevoice-local',
+          state: 'ready',
+          available: true,
+          espeak_ready: false,
+          models: [],
+          custom_model: makeModel({ id: 'my-custom', pack: null })
+        })
+      ]),
+      expectedStatus: 'not_ready',
+      expectedShow: true
+    },
+    {
       label: 'scenevoice-local ready with custom_model + espeak_ready hides card',
       keys: makeKeys(),
       tools: makeTools([
@@ -219,6 +292,10 @@ describe('P1 showVoiceSetupCard & localVoiceStatus', () => {
   it.each(cases)('P1: $label', ({ keys, tools, expectedStatus, expectedShow }) => {
     expect(localVoiceStatus(tools)).toBe(expectedStatus);
     expect(showVoiceSetupCard(keys, tools)).toBe(expectedShow);
+  });
+
+  it('P1: STARTER_PACKS includes pocket', () => {
+    expect(STARTER_PACKS.has('pocket')).toBe(true);
   });
 });
 

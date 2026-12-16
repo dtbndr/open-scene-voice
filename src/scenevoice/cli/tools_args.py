@@ -36,17 +36,19 @@ def add_tools_parser(subparsers) -> None:
         help="save one tool setting",
         description="Saves one setting in the per-user tools file. "
         "SCENEVOICE_LOCAL_TTS_MODEL is a local folder path for --model local-custom; "
-        "SCENEVOICE_LOCAL_HTTP_URL and SCENEVOICE_LOCAL_HTTP_ASR_URL must be "
-        "loopback http:// URLs; SCENEVOICE_LOCAL_HTTP_MODEL and "
-        "SCENEVOICE_LOCAL_HTTP_ASR_MODEL are model names.",
+        "SCENEVOICE_LOCAL_HTTP_URL, SCENEVOICE_LOCAL_HTTP_ASR_URL, and "
+        "SCENEVOICE_LOCAL_HTTP_DESIGN_URL must be loopback http:// URLs; "
+        "SCENEVOICE_LOCAL_HTTP_MODEL, SCENEVOICE_LOCAL_HTTP_ASR_MODEL, and "
+        "SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL are model names.",
     )
     set_parser.add_argument("name", metavar="NAME", choices=SETTING_NAMES, help="one of: " + ", ".join(SETTING_NAMES))
     set_parser.add_argument(
         "value",
         metavar="VALUE",
         help="a local folder path (SCENEVOICE_LOCAL_TTS_MODEL), a loopback http:// URL "
-        "(SCENEVOICE_LOCAL_HTTP_URL, SCENEVOICE_LOCAL_HTTP_ASR_URL), "
-        "or a model name (SCENEVOICE_LOCAL_HTTP_MODEL, SCENEVOICE_LOCAL_HTTP_ASR_MODEL)",
+        "(SCENEVOICE_LOCAL_HTTP_URL, SCENEVOICE_LOCAL_HTTP_ASR_URL, SCENEVOICE_LOCAL_HTTP_DESIGN_URL), "
+        "or a model name (SCENEVOICE_LOCAL_HTTP_MODEL, SCENEVOICE_LOCAL_HTTP_ASR_MODEL, "
+        "SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL)",
     )
     remove_parser = commands.add_parser(
         "remove",

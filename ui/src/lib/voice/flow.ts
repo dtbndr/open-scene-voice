@@ -4,7 +4,7 @@
 import { snapshotFor } from '../api/confirm';
 import { tryAgainMode } from './failure';
 import type { SceneStatus } from '../jobs/reduce';
-import { KEY_NAMES, type Catalog, type FailureKind, type JobMode, type KeyName, type ProjectDetail } from '../api/types';
+import { KEY_NAMES, type Catalog, type CatalogCustomVoice, type CloningMode, type FailureKind, type JobMode, type KeyName, type ProjectDetail } from '../api/types';
 
 export interface VoiceFailure {
   kind: FailureKind;
@@ -95,6 +95,7 @@ export const MODEL_LABELS: Record<string, string> = {
   'local-kokoro': 'Local — Kokoro',
   'local-kitten': 'Local — Kitten',
   'local-piper': 'Local — Piper',
+  'local-pocket': 'Local — Pocket (Clone)',
   'local-custom': 'Local — Custom',
   'local-http': 'Local HTTP server (on this computer)'
 };
@@ -131,7 +132,14 @@ export const VOICE_WORDS = {
   doneModel: 'Model', // PROPOSED (owner gate, WS57): summary-card label for the model the scenes were voiced with
   doneScenes: 'Scenes voiced',
   checkingLocal: 'Checking local tools on this computer…',
-  openLocalTools: 'Open Local tools'
+  openLocalTools: 'Open Local tools',
+  voiceSource: 'Voice source',
+  serverVoice: 'Server voice',
+  clonedVoice: 'Cloned voice',
+  manageVoices: 'Manage voices',
+  noCustomVoices: 'No cloned voices saved yet. Add one in Voices to use this model.',
+  openVoices: 'Open Voices',
+  reservedCustomPrefix: 'Names starting with custom: are reserved for cloned voices. Switch to Cloned voice instead.'
 } as const;
 
 // Approved wording (owner, 2026-11-21): the confirmation (spec text, short model names) and the running view.
@@ -145,6 +153,7 @@ export const SHORT_LABELS: Record<string, string> = {
   'local-kokoro': 'Local — Kokoro',
   'local-kitten': 'Local — Kitten',
   'local-piper': 'Local — Piper',
+  'local-pocket': 'Local — Pocket (Clone)',
   'local-custom': 'Local — Custom',
   'local-http': 'Local HTTP server'
 };
@@ -307,6 +316,16 @@ export function defaultVoiceForModel(spec: Catalog['providers'][string] | null, 
   const preferred = spec?.default_voices_by_model?.[modelId];
   if (preferred && voices.includes(preferred)) return preferred;
   return defaultVoice(voices);
+}
+
+/** Voice cloning capability for a provider + model from the catalog (`'only'`, `'both'`, or `null`). */
+export function cloningModeFor(spec: Catalog['providers'][string] | null, modelId: string): CloningMode | null {
+  return spec?.cloning_by_model?.[modelId] ?? null;
+}
+
+/** Saved Voice Library entries reported by `/api/catalog`. */
+export function customVoicesOf(catalog: Catalog | null | undefined): CatalogCustomVoice[] {
+  return catalog?.custom_voices ?? [];
 }
 
 export function entryOf(detail: ProjectDetail): VoiceEntry {

@@ -100,10 +100,18 @@ if "spawn_grandchild" in spec:
     Path(spec["spawn_grandchild"]).write_text(str(grandchild.pid), encoding="utf-8")
 for file_path, text in spec.get("write_files", {}).items():
     Path(file_path).write_text(text, encoding="utf-8")
-if "write_out_hex" in spec and "--out" in sys.argv:
-    out_path = sys.argv[sys.argv.index("--out") + 1]
-    with open(out_path, "xb") as out_file:
-        out_file.write(bytes.fromhex(spec["write_out_hex"]))
+if "write_out_hex" in spec:
+    out_path = None
+    if "--out" in sys.argv:
+        out_path = sys.argv[sys.argv.index("--out") + 1]
+    else:
+        for arg in sys.argv[1:]:
+            if arg.startswith("--out="):
+                out_path = arg[len("--out=") :]
+                break
+    if out_path is not None:
+        with open(out_path, "xb") as out_file:
+            out_file.write(bytes.fromhex(spec["write_out_hex"]))
 start_stamp = time.monotonic_ns()
 write_entry("events", {"event": "start", "argv": sys.argv[1:], "t": start_stamp}, stamp=start_stamp)
 time.sleep(spec.get("sleep", 0))

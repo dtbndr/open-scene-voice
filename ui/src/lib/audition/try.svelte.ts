@@ -3,7 +3,8 @@
 import { api } from '$lib/api/client';
 import { ApiError, FIXED_MESSAGE, NetworkError } from '$lib/api/errors';
 import type { Catalog } from '$lib/api/types';
-import { providerOf, radioModels } from '$lib/voice/flow';
+import { takePendingTryVoice } from '$lib/app.svelte';
+import { customVoicesOf, providerOf, radioModels } from '$lib/voice/flow';
 import { VoiceModel } from '$lib/voice/voice.svelte';
 import { AuditionController, type AuditionDeps } from './controller.svelte';
 
@@ -52,6 +53,21 @@ export class TryController {
       if (this.#stale(visit)) return;
       this.catalog = listed;
       this.voice.init(listed, 'all', radioModels(listed)[0]?.id ?? '');
+      const pending = takePendingTryVoice();
+      if (pending !== null && customVoicesOf(listed).some((v) => v.slug === pending)) {
+        const local = listed.providers.local;
+        const targetModel =
+          local?.installed?.['local-pocket'] === true
+            ? 'local-pocket'
+            : local?.installed?.['local-custom'] === true && local.cloning_by_model?.['local-custom'] === 'only'
+              ? 'local-custom'
+              : 'local-http';
+        this.voice.chooseModel(listed, targetModel);
+        this.voice.customVoiceSlug = pending;
+        if (targetModel === 'local-http') {
+          this.voice.localHttpMode = 'clone';
+        }
+      }
       if (Object.values(listed.providers).some((spec) => spec.checking === true)) {
         this.#schedulePoll(visit);
       }

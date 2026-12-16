@@ -324,14 +324,15 @@ def run_setup(
         raise SetupError(f"Unknown TTS pack {tts!r}; expected one of: {', '.join(PACK_BY_NAME)}")
     pack = PACK_BY_NAME[tts]
     resolved_data_dir = resolve_data_dir(data_dir)
-    espeak_resolved = espeak_data_dir(resolved_data_dir).resolve()
-    if len(str(espeak_resolved)) > ESPEAK_MAX_PATH_LEN:
-        raise SetupError(
-            f"Resolved espeak-ng-data path is {len(str(espeak_resolved))} chars (max {ESPEAK_MAX_PATH_LEN}): "
-            f"{espeak_resolved}. Set SCENEVOICE_LOCAL_DATA_DIR to a shorter directory."
-        )
+    if pack.requires_espeak:
+        espeak_resolved = espeak_data_dir(resolved_data_dir).resolve()
+        if len(str(espeak_resolved)) > ESPEAK_MAX_PATH_LEN:
+            raise SetupError(
+                f"Resolved espeak-ng-data path is {len(str(espeak_resolved))} chars (max {ESPEAK_MAX_PATH_LEN}): "
+                f"{espeak_resolved}. Set SCENEVOICE_LOCAL_DATA_DIR to a shorter directory."
+            )
     tts_downloaded = _install_tts_pack(resolved_data_dir, pack, force=force, https_handler=https_handler)
-    espeak_staged = _stage_espeak_data(resolved_data_dir, force=force)
+    espeak_staged = _stage_espeak_data(resolved_data_dir, force=force) if pack.requires_espeak else False
     asr_downloaded = False if skip_asr else _setup_asr_model(resolved_data_dir, force=force)
     cfg = read_config(resolved_data_dir)
     cfg["default_tts"] = pack.dir_name

@@ -23,6 +23,8 @@ from scenevoice.cli.synth import run_synth_command
 from scenevoice.cli.synth_args import add_synth_parser
 from scenevoice.cli.tools import run_tools_command
 from scenevoice.cli.tools_args import add_tools_parser
+from scenevoice.cli.voices import run_voices_command
+from scenevoice.cli.voices_args import add_voices_parser
 from scenevoice.cli.web import run_web_command
 from scenevoice.cli.web_args import add_web_parser
 from scenevoice.openrouter import ChatFactory, make_openrouter_chat
@@ -42,6 +44,7 @@ def _build_parser() -> argparse.ArgumentParser:
     add_beats_parser(subparsers)
     add_keys_parser(subparsers)
     add_tools_parser(subparsers)
+    add_voices_parser(subparsers)
     add_web_parser(subparsers)
     return parser
 
@@ -90,6 +93,8 @@ def main(
         return run_keys_command(args)
     if args.command == "tools":
         return run_tools_command(args)
+    if args.command == "voices":
+        return run_voices_command(args)
     if args.command == "web":
         return run_web_command(args, browser_opener if browser_opener is not None else webbrowser.open)
     return run_plan(args.file_path, progress_mode=args.progress)

@@ -15,7 +15,12 @@ import type {
   ProjectList,
   ScriptText,
   StartBody,
-  ToolsView
+  ToolsView,
+  VoiceCreateRequest,
+  VoiceDesignRequest,
+  VoiceDesignResponse,
+  VoiceRecord,
+  VoicesView
 } from './types';
 
 async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
@@ -63,6 +68,15 @@ function projectPath(id: string, tail = ''): string {
   return `/api/projects/${encodeURIComponent(id)}${tail}`;
 }
 
+// A voice slug is strictly ASCII [a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?; preview ids are 32 lowercase hex chars.
+const VOICE_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+const DESIGN_PREVIEW_ID = /^[0-9a-f]{32}$/;
+
+function voicePath(slug: string, tail = ''): string {
+  if (!VOICE_SLUG.test(slug)) throw new Error('not a voice slug');
+  return `/api/voices/${slug}${tail}`;
+}
+
 export const api = {
   keys: () => request<KeysView>('GET', '/api/keys'),
   saveKey: (name: KeyName, value: string) =>
@@ -91,7 +105,11 @@ export const api = {
   currentJob: () => request<CurrentJob>('GET', '/api/jobs/current'),
   cancelJob: (run: string) => request<{ cancelling: boolean }>('POST', '/api/jobs/current/cancel', { run }),
   getJobByRun: (run: string) => request<CurrentJob>('GET', `/api/jobs/current?run=${encodeURIComponent(run)}`),
-  audition: (body: AuditionRequest) => request<AuditionResponse>('POST', '/api/audition', body)
+  audition: (body: AuditionRequest) => request<AuditionResponse>('POST', '/api/audition', body),
+  voices: () => request<VoicesView>('GET', '/api/voices'),
+  addVoice: (body: VoiceCreateRequest) => request<{ voice: VoiceRecord }>('POST', '/api/voices', body),
+  deleteVoice: (slug: string) => request<{ deleted: string }>('DELETE', voicePath(slug)),
+  designVoice: (body: VoiceDesignRequest) => request<VoiceDesignResponse>('POST', '/api/voices/design', body)
 };
 
 export const getCatalog = api.catalog;
@@ -112,3 +130,14 @@ export function packZipUrl(projectId: string): string {
 
 /** The same-origin stream URL; the job store opens it. */
 export const EVENTS_URL = '/api/jobs/current/events';
+
+/** Validated voice reference audio URL (`/api/voices/{slug}/audio.wav`). */
+export function voiceAudioUrl(slug: string): string {
+  return voicePath(slug, '/audio.wav');
+}
+
+/** Validated VoiceDesign preview audio URL (`/api/voices/design/previews/{id}.wav`). */
+export function designPreviewAudioUrl(id: string): string {
+  if (!DESIGN_PREVIEW_ID.test(id)) throw new Error('not a design preview id');
+  return `/api/voices/design/previews/${id}.wav`;
+}

@@ -248,3 +248,288 @@ def test_p1_local_http_scene_redo_checks_instruction_mismatch(tmp_path):
     code_bad, err_bad = run(tmp_path, rec_bad, env=env, model=MODEL, voice="alloy", instruction="Fast.", scene=1)
     assert code_bad == 1 and "instruction" in err_bad
     assert rec_bad.models == []
+
+
+def _make_voice_library(
+    tmp_path: Path,
+    slug: str = "alice",
+    *,
+    transcript: str | None = "Hello reference.",
+    raw_transcript: str | None = None,
+) -> tuple[Path, bytes]:
+    import json
+
+    from scenevoice.voices import add_voice, voice_wav_path
+
+    voices_root = tmp_path / "voices"
+    src_wav = tmp_path / f"{slug}_src.wav"
+    src_wav.write_bytes(_pcm16_wav(sample_rate=24000, frames=48000))
+    env = {"SCENEVOICE_VOICES_DIR": str(voices_root)}
+    add_voice(slug, src_wav, transcript=transcript, env=env)
+    if raw_transcript is not None:
+        meta_path = voices_root / slug / "voice.json"
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        meta["transcript"] = raw_transcript
+        meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    wav_bytes = voice_wav_path(slug, env=env).read_bytes()
+    return voices_root, wav_bytes
+
+
+def test_p0_check_custom_voice_syntax_local_http_dual_mode_and_explicit_override() -> None:
+    # P0: local-http is in OPTIONAL_CLONING_MODELS; check_custom_voice_syntax accepts both preset and valid
+    # custom:<slug> when supports_cloning is None, rejects invalid custom:<slug>, and honors explicit overrides.
+    from scenevoice.synth.resolved_custom_voice import (
+        OPTIONAL_CLONING_MODELS,
+        check_custom_voice_syntax,
+    )
+
+    assert MODEL in OPTIONAL_CLONING_MODELS
+    assert check_custom_voice_syntax(MODEL, "alloy") is None
+    assert check_custom_voice_syntax(MODEL, "custom:alice") is None
+    assert check_custom_voice_syntax(MODEL, "custom:BAD_SLUG") is not None
+
+    # Explicit supports_cloning=False / True still overrides OPTIONAL_CLONING_MODELS.
+    assert check_custom_voice_syntax(MODEL, "custom:alice", supports_cloning=False) is not None
+    assert check_custom_voice_syntax(MODEL, "alloy", supports_cloning=False) is None
+    assert check_custom_voice_syntax(MODEL, "alloy", supports_cloning=True) is not None
+    assert check_custom_voice_syntax(MODEL, "custom:alice", supports_cloning=True) is None
+
+
+def test_p0_make_local_http_provider_custom_voice_routes_to_clone_and_preserves_error_isolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # P0 (WS63-01 + WS78 dual-mode): custom_voice routes to clone_local_http with wav_bytes/ref_text/instruction,
+    # preserves 401/429 -> kind="other" and SCENEVOICE_LOCAL_HTTP_MODEL hint; custom_voice=None keeps
+    # synthesize_local_http with the exact existing signature.
+    from scenevoice.synth.resolved_custom_voice import ResolvedCustomVoice
+
+    out_wav = _pcm16_wav()
+    ref_wav = _pcm16_wav(frames=160)
+    resolved = ResolvedCustomVoice("alice", ref_wav, "a" * 64, "Ref line.")
+
+    clone_calls: list[tuple] = []
+    synth_calls: list[tuple] = []
+
+    def fake_clone(
+        base_url,
+        model,
+        text,
+        ref_audio_wav,
+        *,
+        ref_text=None,
+        instruction=None,
+        prefer_temp_path=False,
+        on_temp_path_fallback=None,
+    ):
+        clone_calls.append((base_url, model, text, ref_audio_wav, ref_text, instruction))
+        return out_wav
+
+    def fake_synth(base_url, model, voice, text, *, instruction=None):
+        synth_calls.append((base_url, model, voice, text, instruction))
+        return out_wav
+
+    mod = sys.modules["scenevoice.synth.make_local_http_provider"]
+    monkeypatch.setattr(mod, "clone_local_http", fake_clone, raising=False)
+    monkeypatch.setattr(mod, "synthesize_local_http", fake_synth, raising=False)
+
+    # Custom voice routes exclusively to clone_local_http.
+    prov_clone = make_local_http_provider(_ready_env(tmp_path, model="qwen-base"), MODEL, custom_voice=resolved)
+    audio = prov_clone(ProviderRequest("Hello clone.", None, None, "custom:alice", "Warm."))
+    assert audio == ProviderAudio("audio/wav", out_wav)
+    assert clone_calls == [("http://127.0.0.1:8000", "qwen-base", "Hello clone.", ref_wav, "Ref line.", "Warm.")]
+    assert synth_calls == []
+
+    # Preset (custom_voice=None) keeps exact existing synthesize_local_http signature.
+    prov_preset = make_local_http_provider(_ready_env(tmp_path, model="qwen-base"), MODEL)
+    audio_p = prov_preset(ProviderRequest("Hello preset.", None, None, "alloy", "Calm."))
+    assert audio_p == ProviderAudio("audio/wav", out_wav)
+    assert synth_calls == [("http://127.0.0.1:8000", "qwen-base", "alloy", "Hello preset.", "Calm.")]
+
+    # Error-kind isolation (401/429 -> other) and default-model hint on clone path.
+    for status in (401, 429):
+        monkeypatch.setattr(
+            mod,
+            "clone_local_http",
+            lambda *a, s=status, **k: LocalHttpError(f"HTTP {s}", status=s, kind="other"),
+            raising=False,
+        )
+        prov_err = make_local_http_provider(_ready_env(tmp_path), MODEL, custom_voice=resolved)
+        with pytest.raises(ProviderError) as exc:
+            prov_err(ProviderRequest("Hello.", None, None, "custom:alice", None))
+        assert exc.value.status == status
+        assert exc.value.kind == "other"
+        assert LOCAL_HTTP_MODEL in str(exc.value)
+
+
+def test_p0_make_local_http_provider_latches_temp_path_fallback_across_scenes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # P0: make_local_http_provider passes prefer_temp_path=False on scene 1, latches prefer_temp_path=True on
+    # scene 2+ once on_temp_path_fallback() fires, and leaves preset (custom_voice=None) calls untouched.
+    from scenevoice.synth.resolved_custom_voice import ResolvedCustomVoice
+
+    out_wav = _pcm16_wav()
+    ref_wav = _pcm16_wav(frames=160)
+    resolved = ResolvedCustomVoice("alice", ref_wav, "a" * 64, "Ref line.")
+    seen_clone: list[dict[str, object]] = []
+    seen_synth: list[tuple] = []
+
+    def fake_clone(base_url, model, text, ref_audio_wav, **kwargs):
+        seen_clone.append({"text": text, **kwargs})
+        cb = kwargs.get("on_temp_path_fallback")
+        if len(seen_clone) == 1 and callable(cb):
+            cb()
+        return out_wav
+
+    def fake_synth(base_url, model, voice, text, *, instruction=None):
+        seen_synth.append((base_url, model, voice, text, instruction))
+        return out_wav
+
+    mod = sys.modules["scenevoice.synth.make_local_http_provider"]
+    monkeypatch.setattr(mod, "clone_local_http", fake_clone, raising=False)
+    monkeypatch.setattr(mod, "synthesize_local_http", fake_synth, raising=False)
+
+    prov_clone = make_local_http_provider(_ready_env(tmp_path, model="qwen-base"), MODEL, custom_voice=resolved)
+    assert prov_clone(ProviderRequest("Scene 1.", None, None, "custom:alice", None)) == ProviderAudio("audio/wav", out_wav)
+    assert prov_clone(ProviderRequest("Scene 2.", None, None, "custom:alice", None)) == ProviderAudio("audio/wav", out_wav)
+    assert prov_clone(ProviderRequest("Scene 3.", None, None, "custom:alice", None)) == ProviderAudio("audio/wav", out_wav)
+
+    assert len(seen_clone) == 3
+    assert seen_clone[0].get("prefer_temp_path") is False
+    assert callable(seen_clone[0].get("on_temp_path_fallback"))
+    assert seen_clone[1].get("prefer_temp_path") is True
+    assert seen_clone[2].get("prefer_temp_path") is True
+
+    # Preset provider is unaffected.
+    prov_preset = make_local_http_provider(_ready_env(tmp_path, model="qwen-base"), MODEL)
+    assert prov_preset(ProviderRequest("Preset.", None, None, "alloy", None)) == ProviderAudio("audio/wav", out_wav)
+    assert len(seen_synth) == 1
+
+
+def test_p0_run_synth_local_http_custom_voice_provenance_fail_closed_and_keyless(tmp_path: Path) -> None:
+    # P0 + security (key leak): run_synth with local-http + custom:<slug> resolves custom_voice once, never reads
+    # keys.env/.env, records voice_ref_sha256 + stripped voice_ref_text (None when blank), fails closed on --scene N
+    # if either voice_ref_sha256 or voice_ref_text drifts, and keeps preset local-http provenance as None/None.
+    import hashlib
+    import json
+
+    voices_root, ref_wav = _make_voice_library(tmp_path, "alice", raw_transcript="  Hello reference.  ")
+    live_sha = hashlib.sha256(ref_wav).hexdigest()
+    dotenv = tmp_path / ".env"
+    dotenv.write_text(f"OPENROUTER_API_KEY={SENTINEL}\n", encoding="utf-8")
+    keys = tmp_path / "keys.env"
+    keys.write_text("not a valid key file\x00\xff", encoding="utf-8")
+    env = {
+        **_ready_env(tmp_path),
+        "SCENEVOICE_VOICES_DIR": str(voices_root),
+        "OPENROUTER_API_KEY": SENTINEL,
+    }
+
+    seen_custom_voices: list[object] = []
+
+    class _CustomRecorder(Recorder):
+        def factory(self, factory_env, model, directory=None, custom_voice=None):
+            seen_custom_voices.append(custom_voice)
+            return super().factory(factory_env, model, directory=directory)
+
+    rec = _CustomRecorder()
+    out_clone = tmp_path / "out_clone"
+    code, err = run(
+        tmp_path,
+        rec,
+        env=env,
+        model=MODEL,
+        voice="custom:alice",
+        out_dir=out_clone,
+        dotenv_path=dotenv,
+        key_file_path=keys,
+    )
+    assert code == 0, err
+    assert SENTINEL not in err
+    assert len(seen_custom_voices) == 1
+    assert getattr(seen_custom_voices[0], "sha256", None) == live_sha
+    assert not (set(KEY_NAMES) & set(rec.envs[0]))
+
+    recorded = json.loads((out_clone / "synth_record.json").read_text(encoding="utf-8"))
+    assert recorded["scenes"][0]["voice"] == "custom:alice"
+    assert recorded["scenes"][0]["voice_ref_sha256"] == live_sha
+    assert recorded["scenes"][0]["voice_ref_text"] == "Hello reference."
+
+    # Mutate transcript in voice.json -> --scene 1 fails closed on voice_ref_text before provider call.
+    meta_path = voices_root / "alice" / "voice.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["transcript"] = "Different transcript."
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    rec_drift_text = _CustomRecorder()
+    code_dt, err_dt = run(
+        tmp_path, rec_drift_text, env=env, model=MODEL, voice="custom:alice", out_dir=out_clone, scene=1
+    )
+    assert code_dt == 1 and "voice_ref_text" in err_dt
+    assert rec_drift_text.models == []
+
+    # Restore transcript, mutate reference.wav -> --scene 1 fails closed on voice_ref_sha256.
+    meta["transcript"] = "  Hello reference.  "
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    (voices_root / "alice" / "reference.wav").write_bytes(_pcm16_wav(sample_rate=24000, frames=48100))
+    rec_drift_sha = _CustomRecorder()
+    code_ds, err_ds = run(
+        tmp_path, rec_drift_sha, env=env, model=MODEL, voice="custom:alice", out_dir=out_clone, scene=1
+    )
+    assert code_ds == 1 and "voice_ref_sha256" in err_ds
+    assert rec_drift_sha.models == []
+
+    # Whitespace-only transcript records voice_ref_text=None (matching clone_local_http x_vector_only_mode).
+    _make_voice_library(tmp_path, "blankref", raw_transcript="   \t ")
+    rec_blank = _CustomRecorder()
+    out_blank = tmp_path / "out_blank"
+    code_b, err_b = run(tmp_path, rec_blank, env=env, model=MODEL, voice="custom:blankref", out_dir=out_blank)
+    assert code_b == 0, err_b
+    rec_b_json = json.loads((out_blank / "synth_record.json").read_text(encoding="utf-8"))
+    assert rec_b_json["scenes"][0]["voice_ref_text"] is None
+
+    # Preset local-http synth passes custom_voice=None and writes voice_ref_sha256=None, voice_ref_text=None.
+    seen_custom_voices.clear()
+    rec_preset = _CustomRecorder()
+    out_preset = tmp_path / "out_preset"
+    code_p, err_p = run(tmp_path, rec_preset, env=env, model=MODEL, voice="alloy", out_dir=out_preset)
+    assert code_p == 0, err_p
+    assert seen_custom_voices == [None]
+    rec_p_json = json.loads((out_preset / "synth_record.json").read_text(encoding="utf-8"))
+    assert rec_p_json["scenes"][0].get("voice_ref_sha256") is None
+    assert rec_p_json["scenes"][0].get("voice_ref_text") is None
+
+
+def test_p0_run_speak_local_http_dual_mode_custom_and_preset(tmp_path: Path) -> None:
+    # P0: run_speak with local-http supports both custom:<slug> (resolving custom_voice once) and preset voices.
+    import hashlib
+
+    from scenevoice.synth.run_speak import run_speak
+
+    voices_root, ref_wav = _make_voice_library(tmp_path, "alice", transcript="Hello ref.")
+    live_sha = hashlib.sha256(ref_wav).hexdigest()
+    env = {**_ready_env(tmp_path), "SCENEVOICE_VOICES_DIR": str(voices_root)}
+    wav_out = _pcm16_wav()
+
+    seen: list[object] = []
+
+    def _factory(factory_env, model, *, directory=None, custom_voice=None):
+        seen.append(custom_voice)
+        return lambda req: ProviderAudio("audio/wav", wav_out)
+
+    out_dir = tmp_path / "speak"
+    out_dir.mkdir()
+    err_c = io.StringIO()
+    code_c = run_speak(
+        "Cloned line.", None, env, tmp_path / ".env", out_dir / "clone.wav",
+        "custom:alice", MODEL, None, _factory, err_c,
+    )
+    assert code_c == 0, err_c.getvalue()
+    assert len(seen) == 1 and getattr(seen[0], "sha256", None) == live_sha
+
+    err_p = io.StringIO()
+    code_p = run_speak(
+        "Preset line.", None, env, tmp_path / ".env", out_dir / "preset.wav",
+        "alloy", MODEL, None, _factory, err_p,
+    )
+    assert code_p == 0, err_p.getvalue()
+    assert len(seen) == 2 and seen[1] is None

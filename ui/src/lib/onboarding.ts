@@ -1,14 +1,18 @@
 import { KEY_NAMES } from './api/types';
-import type { KeyName, KeysView, ToolEntry, ToolsView } from './api/types';
+import type { KeyName, KeysView, StarterModel, ToolEntry, ToolsView } from './api/types';
 import type { KeysModel, SaveResult } from './keys.svelte';
 
 export const LOCAL_VOICE_TOOLS = ['scenevoice-local', 'local-http'] as const;
 
-export const STARTER_PACKS = new Set(['kokoro', 'kitten', 'piper']);
+export const STARTER_PACKS = new Set(['kokoro', 'kitten', 'piper', 'pocket']);
 
 export function anySavedKey(keys: KeysView | null): boolean {
   if (keys === null) return false;
   return KEY_NAMES.some((name) => keys.keys[name]?.saved === true);
+}
+
+function modelReady(model: StarterModel, espeakReady: boolean): boolean {
+  return model.requires_espeak === false || espeakReady;
 }
 
 function voiceToolState(tool: ToolEntry): 'ready' | 'checking' | 'not_ready' {
@@ -16,9 +20,12 @@ function voiceToolState(tool: ToolEntry): 'ready' | 'checking' | 'not_ready' {
     const hasStructured =
       tool.espeak_ready !== undefined || tool.models !== undefined || tool.custom_model !== undefined;
     if (hasStructured) {
-      const hasPack = (tool.models ?? []).some((m) => m.pack !== null && STARTER_PACKS.has(m.pack));
-      const hasVoice = tool.custom_model != null || hasPack;
-      return tool.espeak_ready === true && hasVoice ? 'ready' : 'not_ready';
+      const espeakReady = tool.espeak_ready === true;
+      const hasReadyPack = (tool.models ?? []).some(
+        (m) => m.pack !== null && STARTER_PACKS.has(m.pack) && modelReady(m, espeakReady)
+      );
+      const hasReadyCustom = tool.custom_model != null && modelReady(tool.custom_model, espeakReady);
+      return hasReadyPack || hasReadyCustom ? 'ready' : 'not_ready';
     }
     return 'ready';
   }

@@ -23,6 +23,12 @@ A quick lookup for every command. `scenevoice <command> --help` is the source of
 | [`scenevoice tools check`](#scenevoice-tools-check) | Test each local tool. |
 | [`scenevoice tools set`](#scenevoice-tools-set) | Save one tool setting. |
 | [`scenevoice tools remove`](#scenevoice-tools-remove) | Remove one tool setting. |
+| [`scenevoice voices`](#scenevoice-voices) | Manage reusable reference voices in the per-user voice library. |
+| [`scenevoice voices list`](#scenevoice-voices-list) | List saved reference voices as JSON. |
+| [`scenevoice voices add`](#scenevoice-voices-add) | Normalize and save a reference WAV in the voice library. |
+| [`scenevoice voices show`](#scenevoice-voices-show) | Show metadata for one saved reference voice as JSON. |
+| [`scenevoice voices remove`](#scenevoice-voices-remove) | Delete one saved reference voice from the voice library. |
+| [`scenevoice voices design`](#scenevoice-voices-design) | Generate a reference voice from a text prompt via local HTTP VoiceDesign. |
 | [`scenevoice web`](#scenevoice-web) | Open SceneVoice in your browser (this computer only). |
 
 ## Pipeline order
@@ -66,7 +72,7 @@ options:
 
 ## scenevoice synth
 
-Turns each scene of the plan into one WAV file in `OUT/audio` and keeps a `synth_record.json` in `OUT` itself. The provider is chosen by `--model`: `google/gemini-3.8-flash-tts`, `google/gemini-3.8-flash-lite-tts`, or any other OpenRouter `author/slug` TTS model use OpenRouter (posting `response_format: "pcm"` and `timestamp_granularities: ["word"]` to `POST https://openrouter.ai/api/v1/audio/speech` and writing 24 kHz mono 16-bit WAV; captured word timings are saved in `synth_record.json` for free reuse in `align`, retrying once without timestamps for models that do not support them), `deepgram-aura-2` (`POST https://api.deepgram.com/v1/speak`, `aura-2-*` voice slugs) and `deepgram-flux` (`POST https://api.deepgram.com/v2/speak`, `flux-*` voice slugs) use Deepgram (posting `{"text": ...}` with `encoding=linear16&container=none&sample_rate=24000`, writing 24 kHz mono 16-bit WAV, at most 2000 characters per scene), `eleven_flash_v2_5` and `eleven_v4` use ElevenLabs, `local-kokoro`, `local-kitten`, `local-piper` and `local-custom` run offline on this computer via the `scenevoice-local` companion (at most 2500 characters per scene; `local-custom` uses `SCENEVOICE_LOCAL_TTS_MODEL`), and `local-http` posts to your loopback Local HTTP server. Use one provider for a whole script. With OpenRouter, Deepgram or ElevenLabs this command makes hosted calls and uses provider quota, one call per scene; `--scene N` redoes a single scene with one call (repeatable: `--scene 1 --scene 3` voices multiple scenes in one run). OpenRouter needs `OPENROUTER_API_KEY`; Deepgram needs `DEEPGRAM_API_KEY`; ElevenLabs needs `ELEVENLABS_API_KEY`. Each key is read from the environment, then the key file (`scenevoice keys status`), then `./.env`. Local starter and Local HTTP need no key. `--instruction` is for OpenRouter and `local-http` only. `--model local-http` sends no saved API keys, makes no direct hosted call, and posts script text only to your configured loopback URL (`SCENEVOICE_LOCAL_HTTP_URL`, optional model name via `SCENEVOICE_LOCAL_HTTP_MODEL`, default `tts-1`, at most 2500 characters per scene); you verify what your server runs and whether it incurs charges (`tools check` verifies HTTP reachability only). The 30 prebuilt Gemini voices (for `google/gemini-3.8-flash-tts` and `google/gemini-3.8-flash-lite-tts`) are: `Achernar`, `Achird`, `Algenib`, `Algieba`, `Alnilam`, `Aoede`, `Autonoe`, `Callirrhoe`, `Charon`, `Despina`, `Enceladus`, `Erinome`, `Fenrir`, `Gacrux`, `Iapetus`, `Kore`, `Laomedeia`, `Leda`, `Orus`, `Puck`, `Pulcherrima`, `Rasalgethi`, `Sadachbia`, `Sadaltager`, `Schedar`, `Sulafat`, `Umbriel`, `Vindemiatrix`, `Zephyr`, `Zubenelgenubi`. The options are in the `--help` text below.
+Turns each scene of the plan into one WAV file in `OUT/audio` and keeps a `synth_record.json` in `OUT` itself. The provider is chosen by `--model`: `google/gemini-3.8-flash-tts`, `google/gemini-3.8-flash-lite-tts`, or any other OpenRouter `author/slug` TTS model use OpenRouter (posting `response_format: "pcm"` and `timestamp_granularities: ["word"]` to `POST https://openrouter.ai/api/v1/audio/speech` and writing 24 kHz mono 16-bit WAV; captured word timings are saved in `synth_record.json` for free reuse in `align`, retrying once without timestamps for models that do not support them), `deepgram-aura-2` (`POST https://api.deepgram.com/v1/speak`, `aura-2-*` voice slugs) and `deepgram-flux` (`POST https://api.deepgram.com/v2/speak`, `flux-*` voice slugs) use Deepgram (posting `{"text": ...}` with `encoding=linear16&container=none&sample_rate=24000`, writing 24 kHz mono 16-bit WAV, at most 2000 characters per scene), `eleven_flash_v2_5` and `eleven_v4` use ElevenLabs, `local-kokoro`, `local-kitten`, `local-piper`, `local-pocket` and `local-custom` run offline on this computer via the `scenevoice-local` companion (at most 2500 characters per scene; `local-pocket` performs zero-shot voice cloning with `--voice custom:<slug>` from your per-user Voice Library and records reference audio provenance `voice_ref_sha256` and `voice_ref_text` in `synth_record.json`; `local-custom` uses `SCENEVOICE_LOCAL_TTS_MODEL`), and `local-http` posts to your loopback Local HTTP server (accepting either a pre-built voice name or `--voice custom:<slug>` for zero-shot voice cloning from your per-user Voice Library, recording `voice_ref_sha256` and `voice_ref_text` provenance in `synth_record.json`). Use one provider for a whole script. With OpenRouter, Deepgram or ElevenLabs this command makes hosted calls and uses provider quota, one call per scene; `--scene N` redoes a single scene with one call (repeatable: `--scene 1 --scene 3` voices multiple scenes in one run). OpenRouter needs `OPENROUTER_API_KEY`; Deepgram needs `DEEPGRAM_API_KEY`; ElevenLabs needs `ELEVENLABS_API_KEY`. Each key is read from the environment, then the key file (`scenevoice keys status`), then `./.env`. Local starter and Local HTTP need no key. `--instruction` is for OpenRouter and `local-http` only. `--model local-http` sends no saved API keys, makes no direct hosted call, and posts script text only to your configured loopback URL (`SCENEVOICE_LOCAL_HTTP_URL`, optional model name via `SCENEVOICE_LOCAL_HTTP_MODEL`, default `tts-1`, at most 2500 characters per scene); you verify what your server runs and whether it incurs charges (`tools check` verifies HTTP reachability only). The 30 prebuilt Gemini voices (for `google/gemini-3.8-flash-tts` and `google/gemini-3.8-flash-lite-tts`) are: `Achernar`, `Achird`, `Algenib`, `Algieba`, `Alnilam`, `Aoede`, `Autonoe`, `Callirrhoe`, `Charon`, `Despina`, `Enceladus`, `Erinome`, `Fenrir`, `Gacrux`, `Iapetus`, `Kore`, `Laomedeia`, `Leda`, `Orus`, `Puck`, `Pulcherrima`, `Rasalgethi`, `Sadachbia`, `Sadaltager`, `Schedar`, `Sulafat`, `Umbriel`, `Vindemiatrix`, `Zephyr`, `Zubenelgenubi`. The options are in the `--help` text below.
 
 Example:
 
@@ -105,19 +111,22 @@ options:
                         voice slug (e.g. flux-haley-en); with an ElevenLabs model, an ElevenLabs
                         voice ID (checked only as non-blank); with a Local starter model (local-
                         kokoro, local-kitten, local-piper, local-custom), one of the speakers
-                        discovered for that model by scenevoice-local; with local-http, a pre-
-                        built voice name accepted by your server (checked only as non-blank)
+                        discovered for that model by scenevoice-local; with local-pocket (or a
+                        cloning local-custom model), custom:<slug> from `scenevoice voices`; with
+                        local-http, either a pre-built voice name accepted by your server (checked
+                        only as non-blank) or custom:<slug> from `scenevoice voices`
   --model MODEL         TTS model (required, no default); the provider is inferred from it:
                         google/gemini-3.8-flash-tts, google/gemini-3.8-flash-lite-tts, or any
                         OpenRouter author/slug TTS model ID use OpenRouter (OPENROUTER_API_KEY),
                         deepgram-aura-2 and deepgram-flux use Deepgram (DEEPGRAM_API_KEY),
                         eleven_flash_v2_5 and eleven_v4 use ElevenLabs, local-kokoro, local-
-                        kitten, local-piper and local-custom run offline on this computer via the
-                        scenevoice-local companion (local-custom uses SCENEVOICE_LOCAL_TTS_MODEL),
-                        local-http posts to your loopback server at SCENEVOICE_LOCAL_HTTP_URL
-                        (SceneVoice sends no saved API keys, makes no direct hosted call, and
-                        posts only to loopback; you verify what your server runs and whether it
-                        charges; optional model name via SCENEVOICE_LOCAL_HTTP_MODEL)
+                        kitten, local-piper, local-pocket and local-custom run offline on this
+                        computer via the scenevoice-local companion (local-custom uses
+                        SCENEVOICE_LOCAL_TTS_MODEL), local-http posts to your loopback server at
+                        SCENEVOICE_LOCAL_HTTP_URL (SceneVoice sends no saved API keys, makes no
+                        direct hosted call, and posts only to loopback; you verify what your
+                        server runs and whether it charges; optional model name via
+                        SCENEVOICE_LOCAL_HTTP_MODEL)
   --instruction INSTRUCTION
                         delivery style instruction for providers that support it (OpenRouter,
                         local-http; no default: omit it for no style); write --instruction=TEXT
@@ -132,7 +141,7 @@ options:
 
 ## scenevoice speak
 
-Auditions a voice, model, and optional `--instruction` on up to 1000 characters of text (passed as a positional argument or piped as UTF-8 on standard input when omitted or `-`), and writes one 24 kHz mono 16-bit WAV file atomically to `--out FILE` without creating a pack folder or `synth_record.json`. `speak` does not request word timestamps. Existing regular files at `--out` are overwritten atomically; directories, symlinks, non-regular files, missing parents, and the active key file are refused. Hosted models (`OpenRouter`, `Deepgram`, `ElevenLabs`) make one hosted call and use provider quota; Local starter and Local HTTP run locally without keys. The options are in the `--help` text below.
+Auditions a voice, model, and optional `--instruction` on up to 1000 characters of text (passed as a positional argument or piped as UTF-8 on standard input when omitted or `-`), and writes one 24 kHz mono 16-bit WAV file atomically to `--out FILE` without creating a pack folder or `synth_record.json`. `speak` does not request word timestamps. Existing regular files at `--out` are overwritten atomically; directories, symlinks, non-regular files, missing parents, and the active key file are refused. Hosted models (`OpenRouter`, `Deepgram`, `ElevenLabs`) make one hosted call and use provider quota; Local starter (including `local-pocket` zero-shot cloning with `--voice custom:<slug>`) and Local HTTP (including `--voice custom:<slug>` zero-shot cloning) run locally without keys. The options are in the `--help` text below.
 
 Example:
 
@@ -377,7 +386,7 @@ options:
 
 ## scenevoice tools
 
-SceneVoice installs and downloads nothing: it connects to `scenevoice-local` or local HTTP servers you manage yourself. The settings are `SCENEVOICE_LOCAL_TTS_MODEL`, `SCENEVOICE_LOCAL_HTTP_URL`, `SCENEVOICE_LOCAL_HTTP_MODEL`, `SCENEVOICE_LOCAL_HTTP_ASR_URL`, and `SCENEVOICE_LOCAL_HTTP_ASR_MODEL`. A setting is taken from the environment first, then from the per-user tools file; `./.env` is not read for them. The tools file is `tools.env`, usually in `~/.config/scenevoice/` (or `$XDG_CONFIG_HOME/scenevoice/`); `SCENEVOICE_TOOLS_FILE` names another one. The subcommands are below.
+SceneVoice installs and downloads nothing: it connects to `scenevoice-local` or local HTTP servers you manage yourself. The settings are `SCENEVOICE_LOCAL_TTS_MODEL`, `SCENEVOICE_LOCAL_HTTP_URL`, `SCENEVOICE_LOCAL_HTTP_MODEL`, `SCENEVOICE_LOCAL_HTTP_ASR_URL`, `SCENEVOICE_LOCAL_HTTP_ASR_MODEL`, `SCENEVOICE_LOCAL_HTTP_DESIGN_URL`, and `SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL`. A setting is taken from the environment first, then from the per-user tools file; `./.env` is not read for them. The tools file is `tools.env`, usually in `~/.config/scenevoice/` (or `$XDG_CONFIG_HOME/scenevoice/`); `SCENEVOICE_TOOLS_FILE` names another one. The subcommands are below.
 
 Example:
 
@@ -451,7 +460,7 @@ options:
 
 ### scenevoice tools set
 
-Saves one setting in the per-user tools file. `SCENEVOICE_LOCAL_TTS_MODEL` is a local folder path for `--model local-custom`; `SCENEVOICE_LOCAL_HTTP_URL` and `SCENEVOICE_LOCAL_HTTP_ASR_URL` must be loopback `http://` URLs; `SCENEVOICE_LOCAL_HTTP_MODEL` and `SCENEVOICE_LOCAL_HTTP_ASR_MODEL` are model names.
+Saves one setting in the per-user tools file. `SCENEVOICE_LOCAL_TTS_MODEL` is a local folder path for `--model local-custom`; `SCENEVOICE_LOCAL_HTTP_URL`, `SCENEVOICE_LOCAL_HTTP_ASR_URL`, and `SCENEVOICE_LOCAL_HTTP_DESIGN_URL` must be loopback `http://` URLs; `SCENEVOICE_LOCAL_HTTP_MODEL`, `SCENEVOICE_LOCAL_HTTP_ASR_MODEL`, and `SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL` are model names.
 
 Example:
 
@@ -465,17 +474,19 @@ Options, copied from `--help`:
 usage: scenevoice tools set [-h] NAME VALUE
 
 Saves one setting in the per-user tools file. SCENEVOICE_LOCAL_TTS_MODEL is a local folder path
-for --model local-custom; SCENEVOICE_LOCAL_HTTP_URL and SCENEVOICE_LOCAL_HTTP_ASR_URL must be
-loopback http:// URLs; SCENEVOICE_LOCAL_HTTP_MODEL and SCENEVOICE_LOCAL_HTTP_ASR_MODEL are model
-names.
+for --model local-custom; SCENEVOICE_LOCAL_HTTP_URL, SCENEVOICE_LOCAL_HTTP_ASR_URL, and
+SCENEVOICE_LOCAL_HTTP_DESIGN_URL must be loopback http:// URLs; SCENEVOICE_LOCAL_HTTP_MODEL,
+SCENEVOICE_LOCAL_HTTP_ASR_MODEL, and SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL are model names.
 
 positional arguments:
   NAME        one of: SCENEVOICE_LOCAL_TTS_MODEL, SCENEVOICE_LOCAL_HTTP_URL,
               SCENEVOICE_LOCAL_HTTP_MODEL, SCENEVOICE_LOCAL_HTTP_ASR_URL,
-              SCENEVOICE_LOCAL_HTTP_ASR_MODEL
+              SCENEVOICE_LOCAL_HTTP_ASR_MODEL, SCENEVOICE_LOCAL_HTTP_DESIGN_URL,
+              SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL
   VALUE       a local folder path (SCENEVOICE_LOCAL_TTS_MODEL), a loopback http:// URL
-              (SCENEVOICE_LOCAL_HTTP_URL, SCENEVOICE_LOCAL_HTTP_ASR_URL), or a model name
-              (SCENEVOICE_LOCAL_HTTP_MODEL, SCENEVOICE_LOCAL_HTTP_ASR_MODEL)
+              (SCENEVOICE_LOCAL_HTTP_URL, SCENEVOICE_LOCAL_HTTP_ASR_URL,
+              SCENEVOICE_LOCAL_HTTP_DESIGN_URL), or a model name (SCENEVOICE_LOCAL_HTTP_MODEL,
+              SCENEVOICE_LOCAL_HTTP_ASR_MODEL, SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL)
 
 options:
   -h, --help  show this help message and exit
@@ -501,10 +512,183 @@ Removes one setting from the per-user tools file.
 positional arguments:
   NAME        one of: SCENEVOICE_LOCAL_TTS_MODEL, SCENEVOICE_LOCAL_HTTP_URL,
               SCENEVOICE_LOCAL_HTTP_MODEL, SCENEVOICE_LOCAL_HTTP_ASR_URL,
-              SCENEVOICE_LOCAL_HTTP_ASR_MODEL
+              SCENEVOICE_LOCAL_HTTP_ASR_MODEL, SCENEVOICE_LOCAL_HTTP_DESIGN_URL,
+              SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL
 
 options:
   -h, --help  show this help message and exit
+```
+
+## scenevoice voices
+
+Stores normalized 24 kHz mono reference WAVs (1.5-30 seconds) and metadata for zero-shot voice cloning (`--voice custom:<slug>` with `--model local-pocket`, a cloning `local-custom` model, or `--model local-http`). On macOS and Linux the library lives in `~/.config/scenevoice/voices/` (or `$XDG_CONFIG_HOME/scenevoice/voices/`); on Windows it is `%APPDATA%\scenevoice\voices\`. `SCENEVOICE_VOICES_DIR` overrides the location. `list`, `add`, `show`, and `remove` run locally with no keys and no network calls; `design` posts to your configured loopback Local HTTP VoiceDesign server with no saved keys.
+
+Example:
+
+```bash
+scenevoice voices list
+```
+
+Options, copied from `--help`:
+
+```text
+usage: scenevoice voices [-h] {list,add,show,remove,design} ...
+
+Manage reusable reference voices stored in your per-user voice library.
+
+positional arguments:
+  {list,add,show,remove,design}
+    list                list saved voices as JSON
+    add                 add a reference WAV to the voice library
+    show                print one voice record as JSON
+    remove              remove a voice from the library
+    design              generate a reference voice from a text prompt via local HTTP VoiceDesign
+
+options:
+  -h, --help            show this help message and exit
+```
+
+### scenevoice voices list
+
+Prints all saved voice records in the per-user voice library as a JSON array on standard output (sorted by slug; `[]` when no voices are saved yet). Runs locally with no keys or network calls.
+
+Example:
+
+```bash
+scenevoice voices list
+```
+
+Options, copied from `--help`:
+
+```text
+usage: scenevoice voices list [-h]
+
+Print all saved voices as a JSON array on standard output.
+
+options:
+  -h, --help  show this help message and exit
+```
+
+### scenevoice voices add
+
+Validates a reference WAV file (1.5-30 seconds), normalizes it to 24 kHz mono 16-bit WAV, saves it under `<voices_dir>/<slug>/` with metadata (`voice.json`), and prints the saved record as JSON. Slugs are 1-64 lowercase ASCII letters, digits, or internal hyphens. Optional metadata includes `--name`, `--transcript`, `--source` (`upload`, `record`, or `design`; default `upload`), and `--design-prompt`. Pass `--force` to overwrite an existing slug. Runs locally with no keys or network calls.
+
+Example:
+
+```bash
+scenevoice voices add narrator ./sample.wav --name "Main Narrator" --transcript "Hello world."
+```
+
+Options, copied from `--help`:
+
+```text
+usage: scenevoice voices add [-h] [--name NAME] [--transcript TRANSCRIPT]
+                             [--source {upload,record,design}] [--design-prompt DESIGN_PROMPT]
+                             [--force]
+                             slug wav_path
+
+Validate, normalize to 24 kHz mono WAV, and save a reference voice. Prints the saved voice record
+as JSON on standard output.
+
+positional arguments:
+  slug                  voice slug (1-64 lowercase ASCII letters, digits, or internal hyphens)
+  wav_path              path to a reference WAV file (1.5-30 seconds)
+
+options:
+  -h, --help            show this help message and exit
+  --name NAME           display name (defaults to SLUG)
+  --transcript TRANSCRIPT
+                        optional reference transcript text
+  --source {upload,record,design}
+                        voice provenance source (default: upload)
+  --design-prompt DESIGN_PROMPT
+                        optional voice design prompt metadata
+  --force               overwrite an existing voice with the same slug
+```
+
+### scenevoice voices show
+
+Prints the saved JSON record (slug, display name, transcript, SHA-256, duration, and timestamps) for one voice in the per-user voice library. Runs locally with no keys or network calls.
+
+Example:
+
+```bash
+scenevoice voices show narrator
+```
+
+Options, copied from `--help`:
+
+```text
+usage: scenevoice voices show [-h] slug
+
+Print metadata for one saved voice as JSON on standard output.
+
+positional arguments:
+  slug        voice slug to show
+
+options:
+  -h, --help  show this help message and exit
+```
+
+### scenevoice voices remove
+
+Removes the saved voice directory and its reference audio from the per-user voice library. Packs already voiced with that slug keep their audio and recorded provenance in `synth_record.json`. Runs locally with no keys or network calls.
+
+Example:
+
+```bash
+scenevoice voices remove narrator
+```
+
+Options, copied from `--help`:
+
+```text
+usage: scenevoice voices remove [-h] slug
+
+Delete a saved voice and its reference audio from the voice library.
+
+positional arguments:
+  slug        voice slug to remove
+
+options:
+  -h, --help  show this help message and exit
+```
+
+### scenevoice voices design
+
+Synthesizes a reference clip from a voice description `--prompt` (and optional `--text`, defaulting to a built-in ~6 s English sentence) by posting to your configured loopback Local HTTP VoiceDesign server (`SCENEVOICE_LOCAL_HTTP_DESIGN_URL`, falling back to `SCENEVOICE_LOCAL_HTTP_URL`; model from `--model`, then `SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL`, then `SCENEVOICE_LOCAL_HTTP_MODEL`, default `tts-1`). Pass `SLUG` to normalize and save the voice directly into the per-user voice library (`source: "design"`, recording `transcript` and `design_prompt`, printing the saved record as JSON; optional `--name` and `--force`), or pass `--out FILE` (without `SLUG`, `--name`, or `--force`) to write a normalized preview WAV atomically and print preview JSON. Sends no saved API keys, makes no direct hosted call, and posts only to your loopback URL; you verify what your server runs and whether it charges.
+
+Example:
+
+```bash
+# Design and save directly to the voice library
+scenevoice voices design warm-narrator --prompt "warm, calm British narrator in their 30s"
+
+# Design a preview WAV first, then save it with `voices add`
+scenevoice voices design --prompt "warm, calm British narrator" --out preview.wav
+```
+
+Options, copied from `--help`:
+
+```text
+usage: scenevoice voices design [-h] --prompt PROMPT [--text TEXT] [--out OUT] [--name NAME]
+                                [--model MODEL] [--force]
+                                [slug]
+
+Synthesize a reference voice from a voice description prompt using a loopback local HTTP
+VoiceDesign server, then save it to the voice library or write a preview WAV.
+
+positional arguments:
+  slug             voice slug to save in the voice library (omit when using --out)
+
+options:
+  -h, --help       show this help message and exit
+  --prompt PROMPT  voice description prompt for VoiceDesign
+  --text TEXT      sample text to synthesize (defaults to a built-in ~6 s English sentence)
+  --out OUT        write a normalized preview WAV to FILE instead of saving to the voice library
+  --name NAME      display name when saving to the voice library (defaults to SLUG)
+  --model MODEL    override the local HTTP VoiceDesign model
+  --force          overwrite an existing voice with the same slug
 ```
 
 ## scenevoice web

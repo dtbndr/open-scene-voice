@@ -133,6 +133,110 @@ def test_the_common_settings_are_the_shared_values_or_none_when_entries_disagree
         assert common_settings((item(1), item(2, **changes))) is None
 
 
+def test_p1_read_record_accepts_custom_voice_provenance_and_rejects_malformed(tmp_path):
+    # P1: web read_record requires and validates voice_ref_sha256 + voice_ref_text for custom:<slug> entries,
+    # rejects them on non-custom voices, and returns unreadable (not AttributeError) for non-string voice.
+    ref_sha = "b" * 64
+    good_doc = {
+        "scenes": [
+            {
+                "ordinal": 1,
+                "sha256": "a" * 64,
+                "voice": "custom:alice",
+                "model": "local-pocket",
+                "instruction": None,
+                "alignment": None,
+                "voice_ref_sha256": ref_sha,
+                "voice_ref_text": "Hello ref.",
+            },
+            {
+                "ordinal": 2,
+                "sha256": "c" * 64,
+                "voice": "custom:alice",
+                "model": "local-pocket",
+                "instruction": None,
+                "alignment": None,
+                "voice_ref_sha256": ref_sha,
+                "voice_ref_text": None,
+            },
+        ]
+    }
+    (tmp_path / "synth_record.json").write_text(json.dumps(good_doc))
+    got = read_record(tmp_path, None)
+    assert got.state == "ok"
+    assert [(i.voice_ref_sha256, i.voice_ref_text) for i in got.items] == [
+        (ref_sha, "Hello ref."),
+        (ref_sha, None),
+    ]
+
+    bad_entries: list[dict[str, Any]] = [
+        # Missing provenance on custom:<slug>
+        {
+            "ordinal": 1,
+            "sha256": "a" * 64,
+            "voice": "custom:alice",
+            "model": "local-pocket",
+            "instruction": None,
+            "alignment": None,
+        },
+        # Invalid voice_ref_sha256
+        {
+            "ordinal": 1,
+            "sha256": "a" * 64,
+            "voice": "custom:alice",
+            "model": "local-pocket",
+            "instruction": None,
+            "alignment": None,
+            "voice_ref_sha256": "not-a-sha",
+            "voice_ref_text": None,
+        },
+        # Non-string voice_ref_text
+        {
+            "ordinal": 1,
+            "sha256": "a" * 64,
+            "voice": "custom:alice",
+            "model": "local-pocket",
+            "instruction": None,
+            "alignment": None,
+            "voice_ref_sha256": ref_sha,
+            "voice_ref_text": 123,
+        },
+        # Extra provenance on non-custom voice
+        {
+            "ordinal": 1,
+            "sha256": "a" * 64,
+            "voice": "af_heart",
+            "model": "local-kokoro",
+            "instruction": None,
+            "alignment": None,
+            "voice_ref_sha256": ref_sha,
+            "voice_ref_text": None,
+        },
+        # Non-string voice must return unreadable cleanly (no AttributeError)
+        {
+            "ordinal": 1,
+            "sha256": "a" * 64,
+            "voice": 42,
+            "model": "local-pocket",
+            "instruction": None,
+            "alignment": None,
+        },
+    ]
+    for bad in bad_entries:
+        (tmp_path / "synth_record.json").write_text(json.dumps({"scenes": [bad]}))
+        assert read_record(tmp_path, None) == RecordRead("unreadable")
+
+
+def test_p1_common_settings_detects_voice_ref_provenance_drift():
+    # P1: common_settings includes voice_ref_sha256 and voice_ref_text so rest/job checks detect voice-reference drift.
+    sha1, sha2 = "1" * 64, "2" * 64
+    a = item(1, voice="custom:alice", model="local-pocket", voice_ref_sha256=sha1, voice_ref_text="hi")
+    b = item(2, voice="custom:alice", model="local-pocket", voice_ref_sha256=sha1, voice_ref_text="hi")
+    assert common_settings((a, b)) == {"voice": "custom:alice", "model": "local-pocket", "instruction": None}
+    assert common_settings((a, item(2, voice="custom:alice", model="local-pocket", voice_ref_sha256=sha2, voice_ref_text="hi"))) is None
+    assert common_settings((a, item(2, voice="custom:alice", model="local-pocket", voice_ref_sha256=sha1, voice_ref_text="changed"))) is None
+
+
 SHA1, SHA2, SHA3 = "1" * 64, "2" * 64, "3" * 64
 
 

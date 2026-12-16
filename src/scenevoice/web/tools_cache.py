@@ -17,6 +17,8 @@ from scenevoice.tools.local_starter import LOCAL_STARTER_TOOL
 from scenevoice.tools.settings import (
     LOCAL_HTTP_ASR_MODEL,
     LOCAL_HTTP_ASR_URL,
+    LOCAL_HTTP_DESIGN_MODEL,
+    LOCAL_HTTP_DESIGN_URL,
     LOCAL_HTTP_MODEL,
     LOCAL_HTTP_URL,
     LOCAL_TTS_MODEL,
@@ -52,11 +54,13 @@ SETTING_TOOLS: dict[str, tuple[str, ...]] = {
     LOCAL_HTTP_MODEL: (LOCAL_HTTP_TOOL,),
     LOCAL_HTTP_ASR_URL: (LOCAL_HTTP_ASR_TOOL,),
     LOCAL_HTTP_ASR_MODEL: (LOCAL_HTTP_ASR_TOOL,),
+    LOCAL_HTTP_DESIGN_URL: (LOCAL_HTTP_TOOL,),
+    LOCAL_HTTP_DESIGN_MODEL: (LOCAL_HTTP_TOOL,),
 }
 
 _CHECK_TIMED_OUT = "`{name}` check timed out"
 _CHECK_FAILED = "SceneVoice could not check this tool."
-_FALLBACK_VERSION = "0.6.0"
+_FALLBACK_VERSION = "0.7.0"
 
 
 def detect_platform(
@@ -104,7 +108,9 @@ class CachedStarterModel:
     pack: str | None
     model_type: str
     speakers: tuple[str, ...]
-    default_speaker: str
+    default_speaker: str | None
+    supports_cloning: bool = False
+    requires_espeak: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -113,6 +119,8 @@ class CachedStarterModel:
             "model_type": self.model_type,
             "speakers": list(self.speakers),
             "default_speaker": self.default_speaker,
+            "supports_cloning": self.supports_cloning,
+            "requires_espeak": self.requires_espeak,
         }
 
 
@@ -124,6 +132,14 @@ def _parse_starter_model(raw: object) -> CachedStarterModel | None:
     model_type = raw.get("model_type")
     speakers = raw.get("speakers")
     default_speaker = raw.get("default_speaker")
+    supports_cloning = raw.get("supports_cloning", False)
+    requires_espeak = raw.get("requires_espeak", True)
+    if type(supports_cloning) is not bool or type(requires_espeak) is not bool:
+        return None
+    default_speaker_ok = (
+        (isinstance(default_speaker, str) and bool(default_speaker.strip()))
+        or (default_speaker is None and supports_cloning)
+    )
     if (
         not isinstance(model_id, str)
         or not model_id.strip()
@@ -131,8 +147,7 @@ def _parse_starter_model(raw: object) -> CachedStarterModel | None:
         or not isinstance(model_type, str)
         or not isinstance(speakers, list)
         or not all(isinstance(s, str) and s.strip() != "" for s in speakers)
-        or not isinstance(default_speaker, str)
-        or not default_speaker.strip()
+        or not default_speaker_ok
     ):
         return None
     return CachedStarterModel(
@@ -141,6 +156,8 @@ def _parse_starter_model(raw: object) -> CachedStarterModel | None:
         model_type=model_type,
         speakers=tuple(speakers),
         default_speaker=default_speaker,
+        supports_cloning=supports_cloning,
+        requires_espeak=requires_espeak,
     )
 
 

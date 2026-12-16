@@ -7,12 +7,14 @@ import { jobs } from '../src/lib/app.svelte';
 import type { Catalog, ProjectDetail } from '../src/lib/api/types';
 import ReviewConfirmDialog from '../src/lib/components/ReviewConfirmDialog.svelte';
 import VoiceChoice from '../src/lib/components/VoiceChoice.svelte';
+import VoicePicker from '../src/lib/components/VoicePicker.svelte';
 import { missingKeys } from '../src/lib/keys.svelte';
 import { needsOpenRouterKey, updatePlan } from '../src/lib/pack/rules';
 import { PACK_WORDS } from '../src/lib/pack/words';
 import { TOOL_SETTINGS_FOR, TOOLS_WORDS } from '../src/lib/tools.svelte';
 import { providerName, voiceFailureView } from '../src/lib/voice/failure';
 import { VoiceController } from '../src/lib/voice/controller.svelte';
+import * as flow from '../src/lib/voice/flow';
 import { MODEL_LABELS, SHORT_LABELS, costLine, defaultVoice, isChecking, localNotReady, localNotReadyText, neededKeys, providerOf, radioModels, textFields } from '../src/lib/voice/flow';
 import { VoiceModel } from '../src/lib/voice/voice.svelte';
 
@@ -445,5 +447,184 @@ describe('Google Vertex and language retirement contracts (WS71 slice A2)', () =
     }).body;
     expect(rendered).not.toContain('Language:');
     expect(rendered).toContain('Delivery style: warm');
+  });
+});
+
+describe('Voice Library & cloning-only models (WS79 slice D)', () => {
+  function pocketCatalog(over: {
+    installed?: Record<string, boolean>;
+    checking?: boolean;
+    custom_voices?: Catalog['custom_voices'];
+    voices_by_model?: Record<string, string[]>;
+    default_voices_by_model?: Record<string, string>;
+    cloning_by_model?: Record<string, 'only' | 'both'>;
+  } = {}): Catalog {
+    return {
+      providers: {
+        local: {
+          id: 'local',
+          models: ['local-kokoro', 'local-pocket'],
+          env_names: [],
+          voices: [],
+          accepts_instruction: false,
+          installed: over.installed ?? { 'local-kokoro': false, 'local-pocket': true },
+          checking: over.checking ?? false,
+          voices_by_model: over.voices_by_model ?? { 'local-pocket': ['custom:narrator'] },
+          default_voices_by_model: over.default_voices_by_model ?? { 'local-pocket': 'custom:narrator' },
+          cloning_by_model: over.cloning_by_model ?? { 'local-pocket': 'only' },
+          model_labels: { 'local-kokoro': 'Local — Kokoro', 'local-pocket': 'Local — Pocket (Clone)' }
+        },
+        local_http: {
+          ...catalog.providers.local_http,
+          installed: { 'local-http': true },
+          cloning_by_model: { 'local-http': 'both' }
+        },
+        hosted: {
+          id: 'hosted',
+          models: ['hosted-a'],
+          env_names: [],
+          voices: ['Leda', 'Kore'],
+          accepts_instruction: false,
+          installed: null
+        }
+      },
+      custom_voices: over.custom_voices ?? [
+        { slug: 'narrator', name: 'Warm Narrator', source: 'upload', duration_s: 6.2 },
+        { slug: 'host', name: 'Podcast Host', source: 'design', duration_s: 5.0 }
+      ]
+    };
+  }
+
+  it('P1 local-pocket labels, cloningModeFor, and customVoicesOf expose catalog cloning metadata', () => {
+    expect(MODEL_LABELS['local-pocket']).toBe('Local — Pocket (Clone)');
+    expect(SHORT_LABELS['local-pocket']).toBe('Local — Pocket (Clone)');
+
+    const cat = pocketCatalog();
+    expect(flow.cloningModeFor(cat.providers.local, 'local-pocket')).toBe('only');
+    expect(flow.cloningModeFor(cat.providers.local, 'local-kokoro')).toBeNull();
+    expect(flow.cloningModeFor(cat.providers.local_http, 'local-http')).toBe('both');
+    expect(flow.cloningModeFor(null, 'local-pocket')).toBeNull();
+
+    expect(flow.customVoicesOf(cat)).toEqual(cat.custom_voices);
+    expect(flow.customVoicesOf(null)).toEqual([]);
+    expect(flow.customVoicesOf({ providers: {} })).toEqual([]);
+  });
+
+  it('P1 cloning-only model voiceFor returns custom:<slug> when non-empty and empty string (voiceReady false, never custom:) when 0 custom voices exist', () => {
+    const emptyCat = pocketCatalog({ custom_voices: [], voices_by_model: {}, default_voices_by_model: {} });
+    const ctrl = new VoiceController(() => 'p');
+    ctrl.catalog = emptyCat;
+    ctrl.voice.init(emptyCat, 'all', 'local-pocket');
+    expect(ctrl.voice.customVoiceSlug).toBe('');
+    expect(ctrl.voice.voiceFor(emptyCat)).toBe('');
+    expect(ctrl.voiceReady).toBe(false);
+
+    const cat = pocketCatalog();
+    ctrl.catalog = cat;
+    ctrl.voice.init(cat, 'all', 'local-pocket');
+    expect(ctrl.voice.customVoiceSlug).toBe('narrator');
+    expect(ctrl.voice.voiceFor(cat)).toBe('custom:narrator');
+    expect(ctrl.voiceReady).toBe(true);
+  });
+
+  it('P1 VoiceModel.init and chooseModel exclude cloning-only models from geminiVoice so custom:<slug> never pollutes dropdown voice', () => {
+    const cat = pocketCatalog();
+    const voice = new VoiceModel();
+    voice.localHttpMode = 'clone';
+    voice.init(cat, 'all', 'local-pocket');
+    expect(voice.localHttpMode).toBe('preset');
+    expect(voice.customVoiceSlug).toBe('narrator');
+    expect(voice.geminiVoice).toBe('Leda');
+
+    // Fallback scan across providers when firstModel has voices=null also skips cloning-only voices_by_model.
+    const fallbackOnlyPocket: Catalog = {
+      providers: {
+        local: {
+          id: 'local',
+          models: ['local-pocket'],
+          env_names: [],
+          voices: [],
+          accepts_instruction: false,
+          installed: { 'local-pocket': true },
+          voices_by_model: { 'local-pocket': ['custom:narrator'] },
+          default_voices_by_model: { 'local-pocket': 'custom:narrator' },
+          cloning_by_model: { 'local-pocket': 'only' }
+        },
+        elevenlabs: catalog.providers.elevenlabs
+      },
+      custom_voices: [{ slug: 'narrator', name: 'Warm Narrator', source: 'upload', duration_s: 6.2 }]
+    };
+    voice.init(fallbackOnlyPocket, 'all', 'eleven_v4');
+    expect(voice.geminiVoice).toBe('');
+
+    // chooseModel to cloning-only model preserves geminiVoice rather than overwriting with custom:<slug>.
+    voice.init(cat, 'all', 'hosted-a');
+    voice.geminiVoice = 'Kore';
+    voice.chooseModel(cat, 'local-pocket');
+    expect(voice.geminiVoice).toBe('Kore');
+    expect(voice.voiceFor(cat)).toBe('custom:narrator');
+  });
+
+  it('P1 VoiceModel.syncCatalog always syncs/prunes customVoiceSlug, never pollutes geminiVoice on Pocket-only checking->ready, and preserves user local-http selection', () => {
+    const checkingCat = pocketCatalog({
+      checking: true,
+      installed: { 'local-kokoro': false, 'local-pocket': false },
+      voices_by_model: {},
+      default_voices_by_model: {},
+      custom_voices: [{ slug: 'stale', name: 'Stale', source: 'upload', duration_s: 4.0 }]
+    });
+    const readyPocketOnly = pocketCatalog({
+      checking: false,
+      installed: { 'local-kokoro': false, 'local-pocket': true },
+      voices_by_model: { 'local-pocket': ['custom:narrator'] },
+      default_voices_by_model: { 'local-pocket': 'custom:narrator' },
+      custom_voices: [{ slug: 'narrator', name: 'Warm Narrator', source: 'upload', duration_s: 6.2 }]
+    });
+
+    // Checking -> Pocket-only ready: switches hidden local-kokoro to local-pocket, prunes stale customVoiceSlug, keeps geminiVoice clean.
+    const voice = new VoiceModel();
+    voice.init(checkingCat, 'all', 'local-kokoro');
+    expect(voice.customVoiceSlug).toBe('stale');
+    voice.geminiVoice = 'Kore';
+    voice.syncCatalog(readyPocketOnly);
+    expect(voice.modelId).toBe('local-pocket');
+    expect(voice.customVoiceSlug).toBe('narrator');
+    expect(voice.geminiVoice).toBe('Kore');
+    expect(voice.voiceFor(readyPocketOnly)).toBe('custom:narrator');
+
+    // Subsequent sync while on local-pocket keeps geminiVoice clean and prunes deleted voice to ''.
+    const emptyVoicesCat = pocketCatalog({ custom_voices: [], voices_by_model: { 'local-pocket': ['custom:ghost'] } });
+    voice.syncCatalog(emptyVoicesCat);
+    expect(voice.customVoiceSlug).toBe('');
+    expect(voice.geminiVoice).toBe('Kore');
+    expect(voice.voiceFor(emptyVoicesCat)).toBe('');
+
+    // User/handoff local-http + customVoiceSlug is not clobbered when background local checks finish.
+    const handoffVoice = new VoiceModel();
+    handoffVoice.init(checkingCat, 'all', 'local-kokoro');
+    handoffVoice.chooseModel(checkingCat, 'local-http');
+    handoffVoice.localHttpMode = 'clone';
+    handoffVoice.customVoiceSlug = 'narrator';
+    handoffVoice.syncCatalog(readyPocketOnly);
+    expect(handoffVoice.modelId).toBe('local-http');
+    expect(handoffVoice.localHttpMode).toBe('clone');
+    expect(handoffVoice.customVoiceSlug).toBe('narrator');
+  });
+
+  it('P1 VoicePicker renders Voice Library select + Manage voices link for cloning-only model, and empty-state /voices link when empty', () => {
+    const cat = pocketCatalog();
+    const model = new VoiceModel();
+    model.init(cat, 'all', 'local-pocket');
+    const withVoices = render(VoicePicker, { props: { catalog: cat, model } }).body;
+    expect(withVoices).toContain('Warm Narrator (custom:narrator)');
+    expect(withVoices).toContain('Podcast Host (custom:host)');
+    expect(withVoices).toContain('href="/voices"');
+    expect(withVoices).toContain('Manage voices');
+
+    const emptyCat = pocketCatalog({ custom_voices: [], voices_by_model: {}, default_voices_by_model: {} });
+    model.init(emptyCat, 'all', 'local-pocket');
+    const emptyBody = render(VoicePicker, { props: { catalog: emptyCat, model } }).body;
+    expect(emptyBody).toContain('href="/voices"');
+    expect(emptyBody).not.toContain('Warm Narrator');
   });
 });

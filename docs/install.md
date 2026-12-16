@@ -30,10 +30,11 @@ When it finishes, close the terminal (or PowerShell) and open it again.
 
 ## Step 2: Install SceneVoice (once)
 
+<!-- UNVERIFIED: the v0.7.0 release URL on this page does not exist until version 0.7.0 is published. -->
 Paste this line and press Enter:
 
 ```
-uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice-0.6.0-py3-none-any.whl
+uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice-0.7.0-py3-none-any.whl
 ```
 
 The line says `--python 3.12` because SceneVoice has only been tested with Python 3.12, and without it uv would pick the newest Python it finds.
@@ -76,18 +77,18 @@ Your scripts are not lost. Start SceneVoice again with `scenevoice web` and open
 
 ## Optional: voice and line timing on this computer
 
-SceneVoice itself installs no ML packages and downloads no models (each release publishes two separate wheels: `scenevoice-0.6.0-py3-none-any.whl` for SceneVoice, and the optional companion `scenevoice_local-0.6.0-py3-none-any.whl`). If you want offline voices and line timing on this computer with no API keys, install the local starter companion in one paste:
+SceneVoice itself installs no ML packages and downloads no models (each release publishes two separate wheels: `scenevoice-0.7.0-py3-none-any.whl` for SceneVoice, and the optional companion `scenevoice_local-0.7.0-py3-none-any.whl`). If you want offline voices and line timing on this computer with no API keys, install the local starter companion in one paste:
 
 On Mac or Linux:
 
 ```bash
-uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
+uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
 ```
 
 On Windows (PowerShell):
 
 ```powershell
-uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack kokoro }
+uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack kokoro }
 ```
 
 Once installed, SceneVoice detects `scenevoice-local` automatically (run `scenevoice tools check --tool scenevoice-local` or click **Check again** on **Local tools** in the web app) and starts it on demand for local voices (`--model local-kokoro`, `local-kitten`, `local-piper`, `local-custom`) and offline line timing (`--aligner local`).

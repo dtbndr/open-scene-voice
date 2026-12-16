@@ -19,7 +19,9 @@ export interface StarterModel {
   pack: string | null;
   model_type: string;
   speakers: string[];
-  default_speaker: string;
+  default_speaker: string | null;
+  supports_cloning?: boolean;
+  requires_espeak?: boolean;
 }
 export interface ToolEntry {
   name: string;
@@ -166,6 +168,17 @@ export interface AudioView {
 /** GET /api/catalog: `voices` is null when the voice is a pasted ID (ElevenLabs). `installed` is null for a hosted
  * provider; for a local one (e.g. local-http) it maps each model to whether its endpoint or runtime is ready on
  * this computer. `id` is the provider's registry key. */
+export type CloningMode = 'only' | 'both';
+
+export type VoiceSource = 'upload' | 'record' | 'design';
+
+export interface CatalogCustomVoice {
+  slug: string;
+  name: string;
+  source: VoiceSource;
+  duration_s: number;
+}
+
 export interface CatalogProvider {
   id: string;
   models: string[];
@@ -178,9 +191,11 @@ export interface CatalogProvider {
   default_voices_by_model?: Record<string, string>;
   model_labels?: Record<string, string>;
   accepts_custom_model?: boolean;
+  cloning_by_model?: Record<string, CloningMode>;
 }
 export interface Catalog {
   providers: Record<string, CatalogProvider>;
+  custom_voices?: CatalogCustomVoice[];
   aligner_checking?: boolean;
   local_http_aligner_checking?: boolean;
 }
@@ -280,3 +295,68 @@ export interface AuditionFailure {
 export type AuditionResponse =
   | { ok: true; id: string; audio_url: string; duration_s: number }
   | { ok: false; failure: AuditionFailure };
+
+/** Stored Voice Library record returned by `/api/voices`. */
+export interface VoiceRecord {
+  slug: string;
+  name: string;
+  source: VoiceSource;
+  created_at: string;
+  duration_s: number;
+  sha256: string;
+  transcript: string | null;
+  design_prompt: string | null;
+}
+
+/** Loopback `local-http` VoiceDesign readiness reported by `GET /api/voices`. */
+export interface VoiceDesignStatus {
+  configured: boolean;
+  url: string | null;
+  model: string | null;
+  problem: string | null;
+}
+
+/** GET /api/voices response body. */
+export interface VoicesView {
+  voices: VoiceRecord[];
+  design: VoiceDesignStatus;
+}
+
+/** POST /api/voices request body (either browser-encoded WAV upload/recording or a VoiceDesign preview). */
+export type VoiceCreateRequest =
+  | {
+      slug: string;
+      name?: string;
+      source: 'upload' | 'record';
+      transcript?: string | null;
+      wav_base64: string;
+      force?: boolean;
+    }
+  | {
+      slug: string;
+      name?: string;
+      source?: 'design';
+      transcript?: string | null;
+      preview_id: string;
+      force?: boolean;
+    };
+
+/** POST /api/voices/design request body. */
+export interface VoiceDesignRequest {
+  prompt: string;
+  text?: string | null;
+  model?: string | null;
+}
+
+/** POST /api/voices/design 200 response union. */
+export type VoiceDesignResponse =
+  | {
+      ok: true;
+      id: string;
+      audio_url: string;
+      duration_s: number;
+      sha256: string;
+      transcript: string;
+      design_prompt: string;
+    }
+  | { ok: false; failure: { message: string } };

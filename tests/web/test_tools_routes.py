@@ -223,7 +223,7 @@ def test_p1_project_detail_tts_checking_does_not_mark_aligner_ready_or_checking(
 
 
 def test_p1_tools_cache_and_routes_cover_local_http_settings(tmp_path):
-    # P1: ToolsCache and register_tools_routes cover starter + local-http/asr timeouts and all 5 settings.
+    # P1: ToolsCache and register_tools_routes cover starter + local-http/asr/design timeouts and all 7 settings.
     from scenevoice.web.register_tools_routes import register_tools_routes
     from scenevoice.web.tools_cache import SETTING_TOOLS, TOOL_TIMEOUTS, ToolsCache
 
@@ -234,6 +234,8 @@ def test_p1_tools_cache_and_routes_cover_local_http_settings(tmp_path):
         "SCENEVOICE_LOCAL_HTTP_MODEL": ("local-http",),
         "SCENEVOICE_LOCAL_HTTP_ASR_URL": ("local-http-asr",),
         "SCENEVOICE_LOCAL_HTTP_ASR_MODEL": ("local-http-asr",),
+        "SCENEVOICE_LOCAL_HTTP_DESIGN_URL": ("local-http",),
+        "SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL": ("local-http",),
     }
     env = {"SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env")}
     cache = ToolsCache(cwd=tmp_path, env=env)
@@ -244,6 +246,8 @@ def test_p1_tools_cache_and_routes_cover_local_http_settings(tmp_path):
         "SCENEVOICE_LOCAL_HTTP_MODEL",
         "SCENEVOICE_LOCAL_HTTP_ASR_URL",
         "SCENEVOICE_LOCAL_HTTP_ASR_MODEL",
+        "SCENEVOICE_LOCAL_HTTP_DESIGN_URL",
+        "SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL",
     ):
         assert f"/api/tools/{name}" in routes
 
@@ -287,6 +291,47 @@ def test_p1_tools_routes_recheck_expected_tools_for_tts_and_asr_settings(tmp_pat
         ("local-http-asr",),
         ("local-http-asr",),
         ("local-http-asr",),
+    ]
+
+
+def test_p1_tools_routes_save_remove_design_settings_and_recheck_local_http(tmp_path, monkeypatch):
+    # P1: PUT/DELETE on VoiceDesign URL/model routes save/remove settings and re-check local-http.
+    from scenevoice.web.register_tools_routes import register_tools_routes
+    from scenevoice.web.tools_cache import ToolsCache
+
+    tools_file = tmp_path / "cfg" / "tools.env"
+    env = tool_env({"PATH": str(tmp_path / "empty"), "SCENEVOICE_TOOLS_FILE": str(tools_file)})
+    cache = ToolsCache(cwd=tmp_path, env=env)
+    started_checks: list[tuple[str, ...]] = []
+    monkeypatch.setattr(cache, "start_check", lambda names=None: started_checks.append(tuple(names or ())))
+    monkeypatch.setattr(cache, "refresh_settings", lambda: None)
+
+    routes = register_tools_routes(cwd=tmp_path, environ=env, cache=cache)
+    assert "/api/tools/SCENEVOICE_LOCAL_HTTP_DESIGN_URL" in routes
+    assert "/api/tools/SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL" in routes
+
+    assert routes["/api/tools/SCENEVOICE_LOCAL_HTTP_DESIGN_URL"]["PUT"](
+        Request("PUT", "/api/tools/SCENEVOICE_LOCAL_HTTP_DESIGN_URL", json_body={"value": "http://127.0.0.1:8002"})
+    ).status == 200
+    assert routes["/api/tools/SCENEVOICE_LOCAL_HTTP_DESIGN_URL"]["DELETE"](
+        make_request("DELETE", "/api/tools/SCENEVOICE_LOCAL_HTTP_DESIGN_URL")
+    ).status == 200
+    assert routes["/api/tools/SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL"]["PUT"](
+        Request(
+            "PUT",
+            "/api/tools/SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL",
+            json_body={"value": "Qwen3-TTS-VoiceDesign"},
+        )
+    ).status == 200
+    assert routes["/api/tools/SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL"]["DELETE"](
+        make_request("DELETE", "/api/tools/SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL")
+    ).status == 200
+
+    assert started_checks == [
+        ("local-http",),
+        ("local-http",),
+        ("local-http",),
+        ("local-http",),
     ]
 
 

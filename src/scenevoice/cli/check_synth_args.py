@@ -1,6 +1,7 @@
 import argparse
 
 from scenevoice.synth import MODELS, check_voice, is_text_blank, provider_for_model
+from scenevoice.synth.resolved_custom_voice import check_custom_voice_syntax
 
 
 def check_synth_args(args: argparse.Namespace) -> None:
@@ -16,6 +17,9 @@ def check_synth_args(args: argparse.Namespace) -> None:
             f"(choose from {', '.join(MODELS)}, or an OpenRouter author/slug model ID)"
         )
         return
+    custom_violation = check_custom_voice_syntax(args.model, args.voice)
+    if custom_violation is not None:
+        error(f"argument --voice: {custom_violation.message.removeprefix('voice ')}")
     if spec.list_voices is not None:
         if is_text_blank(args.voice):
             error("argument --voice: must not be blank")

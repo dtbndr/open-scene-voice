@@ -15,7 +15,10 @@ import scenevoice_local.paths as local_paths
 from scenevoice_local.discovery import (
     ASR_REPO_DIR_NAME,
     BUILTIN_TTS_PACKS,
+    PACK_BY_NAME,
+    SUPPORTED_MODEL_TYPES,
     ModelDiscoveryError,
+    PocketModelFiles,
     asr_ready,
     discover_data_dir,
     discover_tts_model,
@@ -431,8 +434,8 @@ def test_p0_onnx_selection_and_validation_errors(tmp_path: Path) -> None:
 
 
 def test_p0_default_tts_fallback_priority_and_resolve(tmp_path: Path) -> None:
-    """P0: default TTS follows config.json -> kokoro -> kitten -> piper -> sorted remaining; resolve supports custom dir."""
-    assert len(BUILTIN_TTS_PACKS) == 3
+    """P0: default TTS follows config.json -> kokoro -> kitten -> piper -> pocket -> sorted remaining; resolve supports custom dir."""
+    assert len(BUILTIN_TTS_PACKS) == 4
 
     data_dir = tmp_path / "data"
     models_root = data_dir / "models" / "tts"
@@ -540,3 +543,118 @@ def test_p1_resolve_data_dir_posix_xdg_uses_posix_absoluteness(
         home=PureWindowsPath("/fakehome"),  # type: ignore[arg-type]
     )
     assert got == PureWindowsPath("/xdg/data") / "scenevoice-local"
+
+
+# ---------------------------------------------------------------------------
+# P0: Pocket TTS built-in pack & 7-file layout discovery
+# ---------------------------------------------------------------------------
+
+
+def _write_pocket_dir(model_dir: Path, *, int8: bool = True) -> Path:
+    model_dir.mkdir(parents=True, exist_ok=True)
+    suffix = ".int8.onnx" if int8 else ".onnx"
+    for stem in ("lm_flow", "lm_main", "encoder", "decoder", "text_conditioner"):
+        # Zero ONNX metadata bytes (Pocket ONNX files have no model_type/sample_rate metadata).
+        (model_dir / f"{stem}{suffix}").write_bytes(b"")
+    (model_dir / "vocab.json").write_text("{}", encoding="utf-8")
+    (model_dir / "token_scores.json").write_text("{}", encoding="utf-8")
+    return model_dir
+
+
+def test_p0_pocket_builtin_pack_and_discovery_int8_and_fp32(tmp_path: Path) -> None:
+    """P0: Pocket built-in pack and 7-file int8/fp32 layout discover without ONNX metadata and expose cloning/espeak flags."""
+    assert "pocket" in SUPPORTED_MODEL_TYPES
+    assert "pocket" in PACK_BY_NAME
+    pocket_pack = PACK_BY_NAME["pocket"]
+    assert pocket_pack.dir_name == "sherpa-onnx-pocket-tts-int8-2026-01-26"
+    assert (
+        pocket_pack.url
+        == "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2"
+    )
+    assert pocket_pack.requires_espeak is False
+    for name in ("kokoro", "kitten", "piper"):
+        assert PACK_BY_NAME[name].requires_espeak is True
+
+    # Built-in int8 Pocket folder
+    builtin_dir = _write_pocket_dir(tmp_path / "sherpa-onnx-pocket-tts-int8-2026-01-26", int8=True)
+    builtin_model = discover_tts_model(builtin_dir)
+    assert builtin_model.id == "sherpa-onnx-pocket-tts-int8-2026-01-26"
+    assert builtin_model.pack == "pocket"
+    assert builtin_model.model_type == "pocket"
+    assert builtin_model.supports_cloning is True
+    assert builtin_model.requires_espeak is False
+    assert builtin_model.sample_rate == 24000
+    assert builtin_model.language == "en-us"
+    assert builtin_model.n_speakers == 1
+    assert builtin_model.speakers == []
+    assert builtin_model.speaker_map == {}
+    assert builtin_model.default_speaker is None
+    assert builtin_model.per_sentence is False
+    assert builtin_model.onnx_path is None
+    assert builtin_model.tokens_path is None
+    assert builtin_model.pocket_files == PocketModelFiles(
+        lm_flow=builtin_dir / "lm_flow.int8.onnx",
+        lm_main=builtin_dir / "lm_main.int8.onnx",
+        encoder=builtin_dir / "encoder.int8.onnx",
+        decoder=builtin_dir / "decoder.int8.onnx",
+        text_conditioner=builtin_dir / "text_conditioner.int8.onnx",
+        vocab_json=builtin_dir / "vocab.json",
+        token_scores_json=builtin_dir / "token_scores.json",
+    )
+
+    # Custom fp32 Pocket folder (pack=None)
+    fp32_dir = _write_pocket_dir(tmp_path / "my-custom-pocket-fp32", int8=False)
+    fp32_model = discover_tts_model(fp32_dir)
+    assert fp32_model.id == "my-custom-pocket-fp32"
+    assert fp32_model.pack is None
+    assert fp32_model.model_type == "pocket"
+    assert fp32_model.supports_cloning is True
+    assert fp32_model.requires_espeak is False
+    assert fp32_model.default_speaker is None
+    assert fp32_model.pocket_files == PocketModelFiles(
+        lm_flow=fp32_dir / "lm_flow.onnx",
+        lm_main=fp32_dir / "lm_main.onnx",
+        encoder=fp32_dir / "encoder.onnx",
+        decoder=fp32_dir / "decoder.onnx",
+        text_conditioner=fp32_dir / "text_conditioner.onnx",
+        vocab_json=fp32_dir / "vocab.json",
+        token_scores_json=fp32_dir / "token_scores.json",
+    )
+
+    # Existing Piper model emits supports_cloning=False, requires_espeak=True, non-null default_speaker
+    piper_dir = _write_model_dir(
+        tmp_path / "vits-piper-en_US-lessac-medium",
+        {"model_type": "vits", "sample_rate": "22050", "n_speakers": "1"},
+    )
+    piper_model = discover_tts_model(piper_dir)
+    assert piper_model.supports_cloning is False
+    assert piper_model.requires_espeak is True
+    assert piper_model.default_speaker == "default"
+    assert piper_model.pocket_files is None
+
+
+def test_p0_pocket_discovery_rejects_ambiguous_stem_and_missing_files(tmp_path: Path) -> None:
+    """P0: Pocket discovery fails with ModelDiscoveryError on duplicate int8+fp32 stem or missing required files."""
+    # Both int8 and fp32 for same stem -> ambiguous
+    ambig_dir = _write_pocket_dir(tmp_path / "pocket-ambig", int8=True)
+    (ambig_dir / "lm_flow.onnx").write_bytes(b"")
+    with pytest.raises(ModelDiscoveryError, match="lm_flow"):
+        discover_tts_model(ambig_dir)
+
+    # Missing ONNX stem
+    missing_stem = _write_pocket_dir(tmp_path / "pocket-missing-stem", int8=True)
+    (missing_stem / "decoder.int8.onnx").unlink()
+    with pytest.raises(ModelDiscoveryError, match="decoder"):
+        discover_tts_model(missing_stem)
+
+    # Missing vocab.json
+    missing_vocab = _write_pocket_dir(tmp_path / "pocket-missing-vocab", int8=True)
+    (missing_vocab / "vocab.json").unlink()
+    with pytest.raises(ModelDiscoveryError, match="vocab.json"):
+        discover_tts_model(missing_vocab)
+
+    # Missing token_scores.json
+    missing_scores = _write_pocket_dir(tmp_path / "pocket-missing-scores", int8=True)
+    (missing_scores / "token_scores.json").unlink()
+    with pytest.raises(ModelDiscoveryError, match="token_scores.json"):
+        discover_tts_model(missing_scores)

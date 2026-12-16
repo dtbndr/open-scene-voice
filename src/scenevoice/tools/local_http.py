@@ -2,21 +2,24 @@
 
 from __future__ import annotations
 
+import base64
 import http.client
 import io
 import ipaddress
 import json
 import math
+import os
 import secrets
 import socket
 import struct
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import warnings
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -24,6 +27,8 @@ from scenevoice.tools.audio import wav_to_24k_mono_ceiling
 from scenevoice.tools.settings import (
     LOCAL_HTTP_ASR_MODEL,
     LOCAL_HTTP_ASR_URL,
+    LOCAL_HTTP_DESIGN_MODEL,
+    LOCAL_HTTP_DESIGN_URL,
     LOCAL_HTTP_MODEL,
     LOCAL_HTTP_URL,
     resolve_setting,
@@ -36,6 +41,7 @@ LOCAL_HTTP_DEFAULT_ASR_MODEL = "whisper-1"
 LOCAL_HTTP_TIMEOUT = 300.0
 LOCAL_HTTP_PROBE_TIMEOUT = 5.0
 LOCAL_HTTP_MAX_BYTES = 100 * 1024 * 1024
+LOCAL_HTTP_DESIGN_MAX_BYTES = 25 * 1024 * 1024
 LOCAL_HTTP_ASR_MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 LOCAL_HTTP_ASR_MAX_RESPONSE_BYTES = 10 * 1024 * 1024
 LOCAL_HTTP_MIN_SAMPLE_RATE = 8000
@@ -64,6 +70,15 @@ class LocalHttp:
 @dataclass(frozen=True)
 class LocalHttpAsr:
     """Normalized loopback base URL and ASR model name."""
+
+    base_url: str
+    model: str
+    model_explicit: bool = False
+
+
+@dataclass(frozen=True)
+class LocalHttpDesign:
+    """Normalized loopback base URL and VoiceDesign model name."""
 
     base_url: str
     model: str
@@ -533,10 +548,12 @@ def _check_wav_bounds(raw: bytes) -> str | None:
 def synthesize_local_http(
     base_url: str,
     model: str,
-    voice: str,
+    voice: str | None,
     text: str,
     *,
     instruction: str | None = None,
+    reference_audio: str | None = None,
+    reference_text: str | None = None,
     timeout: float = LOCAL_HTTP_TIMEOUT,
 ) -> bytes | LocalHttpError:
     """POST `/v1/audio/speech` on a loopback server and return 24 kHz mono 16-bit WAV bytes or `LocalHttpError`."""
@@ -549,11 +566,16 @@ def synthesize_local_http(
     payload: dict[str, str] = {
         "model": model,
         "input": text,
-        "voice": voice,
         "response_format": "wav",
     }
+    if voice is not None:
+        payload["voice"] = voice
     if instruction is not None and instruction.strip():
         payload["instructions"] = instruction
+    if reference_audio is not None:
+        payload["reference_audio"] = reference_audio
+    if reference_text is not None:
+        payload["reference_text"] = reference_text
 
     res = _request_loopback(
         parsed,
@@ -580,6 +602,151 @@ def synthesize_local_http(
             status=200,
             kind="other",
         )
+
+
+def _is_missing_data_uri_ref_audio_error(err: LocalHttpError) -> bool:
+    if err.status != 400:
+        return False
+    lowered = err.message.lower()
+    return "reference audio file not found" in lowered and "data:audio/wav;base64," in lowered
+
+
+def _write_temp_ref_wav(ref_audio_wav: bytes) -> str:
+    fd, temp_path = tempfile.mkstemp(prefix="scenevoice-ref-", suffix=".wav")
+    try:
+        if os.name != "nt":
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            fd = -1
+            handle.write(ref_audio_wav)
+            handle.flush()
+    except BaseException:
+        if fd != -1:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        try:
+            os.unlink(temp_path)
+        except OSError:
+            pass
+        raise
+    return temp_path
+
+
+def _post_clone_with_temp_path(
+    parsed: _ParsedUrl,
+    base_payload: dict[str, Any],
+    ref_audio_wav: bytes,
+    *,
+    timeout: float,
+) -> tuple[int, bytes] | LocalHttpError:
+    try:
+        temp_path = _write_temp_ref_wav(ref_audio_wav)
+    except OSError as exc:
+        return LocalHttpError(
+            f"Could not write temporary reference audio: {_one_line_printable(str(exc))}",
+            status=None,
+            kind="other",
+        )
+    try:
+        payload = {**base_payload, "ref_audio": temp_path}
+        return _request_loopback(
+            parsed,
+            "POST",
+            "/v1/audio/speech",
+            headers={"Content-Type": "application/json"},
+            body=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            timeout=timeout,
+            max_bytes=LOCAL_HTTP_MAX_BYTES,
+            fail_on_overflow=True,
+        )
+    finally:
+        try:
+            os.unlink(temp_path)
+        except OSError:
+            pass
+
+
+def clone_local_http(
+    base_url: str,
+    model: str,
+    text: str,
+    ref_audio_wav: bytes,
+    *,
+    ref_text: str | None = None,
+    instruction: str | None = None,
+    timeout: float = LOCAL_HTTP_TIMEOUT,
+    prefer_temp_path: bool = False,
+    on_temp_path_fallback: Callable[[], None] | None = None,
+) -> bytes | LocalHttpError:
+    """POST `/v1/audio/speech` voice-cloning request on a loopback server and return 24 kHz mono 16-bit WAV bytes."""
+    if not text.strip():
+        return LocalHttpError("Local HTTP text must not be blank", status=None, kind="invalid_input")
+    if not ref_audio_wav:
+        return LocalHttpError("Local HTTP reference audio must not be empty", status=None, kind="invalid_input")
+    parsed = _parse_url(base_url)
+    if isinstance(parsed, str):
+        return LocalHttpError(parsed, status=None, kind="other")
+
+    base_payload: dict[str, Any] = {
+        "model": model,
+        "input": text,
+        "response_format": "wav",
+        "task_type": "Base",
+    }
+    stripped_ref_text = ref_text.strip() if ref_text is not None else ""
+    if stripped_ref_text:
+        base_payload["ref_text"] = stripped_ref_text
+    else:
+        base_payload["x_vector_only_mode"] = True
+    if instruction is not None and instruction.strip():
+        base_payload["instructions"] = instruction
+        base_payload["instruct"] = instruction
+
+    deadline = time.monotonic() + timeout
+    used_fallback = False
+
+    if prefer_temp_path:
+        res = _post_clone_with_temp_path(parsed, base_payload, ref_audio_wav, timeout=timeout)
+    else:
+        ref_data_uri = "data:audio/wav;base64," + base64.b64encode(ref_audio_wav).decode("ascii")
+        payload = {**base_payload, "ref_audio": ref_data_uri}
+        res = _request_loopback(
+            parsed,
+            "POST",
+            "/v1/audio/speech",
+            headers={"Content-Type": "application/json"},
+            body=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            timeout=timeout,
+            max_bytes=LOCAL_HTTP_MAX_BYTES,
+            fail_on_overflow=True,
+        )
+        if isinstance(res, LocalHttpError) and _is_missing_data_uri_ref_audio_error(res):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return LocalHttpError("Local HTTP request timed out", status=None, kind="provider_down")
+            used_fallback = True
+            res = _post_clone_with_temp_path(parsed, base_payload, ref_audio_wav, timeout=remaining)
+
+    if isinstance(res, LocalHttpError):
+        return res
+
+    _status, raw = res
+    bounds_problem = _check_wav_bounds(raw)
+    if bounds_problem is not None:
+        return LocalHttpError(bounds_problem, status=200, kind="other")
+    try:
+        normalized = wav_to_24k_mono_ceiling(raw)
+    except (ValueError, MemoryError) as exc:
+        return LocalHttpError(
+            f"Local HTTP server returned unreadable audio: {_one_line_printable(str(exc))}",
+            status=200,
+            kind="other",
+        )
+    if used_fallback and on_temp_path_fallback is not None:
+        on_temp_path_fallback()
+    return normalized
 
 
 def find_local_http_asr(environ: Mapping[str, str]) -> LocalHttpAsr | str:
@@ -669,4 +836,95 @@ def transcribe_local_http(
     if isinstance(res, LocalHttpError):
         return res
     _status, raw = res
+    return raw
+
+
+def find_local_http_design(
+    environ: Mapping[str, str],
+    *,
+    model_override: str | None = None,
+) -> LocalHttpDesign | str:
+    """Presence only (zero network I/O): resolve VoiceDesign URL and model from override, env, or `tools.env`."""
+    design_url = resolve_setting(LOCAL_HTTP_DESIGN_URL, environ)
+    if design_url.problem is not None:
+        return design_url.problem
+    if design_url.value is not None:
+        raw_url, url_setting_name = design_url.value, LOCAL_HTTP_DESIGN_URL
+    else:
+        shared_url = resolve_setting(LOCAL_HTTP_URL, environ)
+        if shared_url.value is None:
+            return shared_url.problem or (
+                f"{LOCAL_HTTP_DESIGN_URL} (or {LOCAL_HTTP_URL}) is not set. "
+                f"Run: scenevoice tools set {LOCAL_HTTP_DESIGN_URL} http://127.0.0.1:8000"
+            )
+        raw_url, url_setting_name = shared_url.value, LOCAL_HTTP_URL
+
+    parsed = _parse_url(raw_url, setting_name=url_setting_name)
+    if isinstance(parsed, str):
+        return parsed
+
+    if model_override is not None:
+        if not model_override.strip() or not model_override.isprintable():
+            return "--model must be a non-blank line of text"
+        return LocalHttpDesign(base_url=parsed.base_url, model=model_override.strip(), model_explicit=True)
+
+    design_model = resolve_setting(LOCAL_HTTP_DESIGN_MODEL, environ)
+    if design_model.problem is not None:
+        return design_model.problem
+    if design_model.value is not None:
+        return LocalHttpDesign(base_url=parsed.base_url, model=design_model.value.strip(), model_explicit=True)
+
+    shared_model = resolve_setting(LOCAL_HTTP_MODEL, environ)
+    if shared_model.problem is not None:
+        return shared_model.problem
+    if shared_model.value is not None:
+        return LocalHttpDesign(base_url=parsed.base_url, model=shared_model.value.strip(), model_explicit=True)
+
+    return LocalHttpDesign(base_url=parsed.base_url, model=LOCAL_HTTP_DEFAULT_MODEL, model_explicit=False)
+
+
+def design_local_http(
+    base_url: str,
+    model: str,
+    text: str,
+    prompt: str,
+    *,
+    timeout: float = LOCAL_HTTP_TIMEOUT,
+) -> bytes | LocalHttpError:
+    """POST `/v1/audio/speech` VoiceDesign request on a loopback server and return raw validated WAV bytes."""
+    if not prompt.strip():
+        return LocalHttpError("Local HTTP design prompt must not be blank", status=None, kind="invalid_input")
+    if not text.strip():
+        return LocalHttpError("Local HTTP sample text must not be blank", status=None, kind="invalid_input")
+    parsed = _parse_url(base_url, setting_name=LOCAL_HTTP_DESIGN_URL)
+    if isinstance(parsed, str):
+        return LocalHttpError(parsed, status=None, kind="other")
+
+    stripped_prompt = prompt.strip()
+    payload: dict[str, str] = {
+        "model": model,
+        "input": text.strip(),
+        "response_format": "wav",
+        "instructions": stripped_prompt,
+        "instruct": stripped_prompt,
+        "task_type": "VoiceDesign",
+    }
+
+    res = _request_loopback(
+        parsed,
+        "POST",
+        "/v1/audio/speech",
+        headers={"Content-Type": "application/json"},
+        body=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        timeout=timeout,
+        max_bytes=LOCAL_HTTP_DESIGN_MAX_BYTES,
+        fail_on_overflow=True,
+    )
+    if isinstance(res, LocalHttpError):
+        return res
+
+    _status, raw = res
+    bounds_problem = _check_wav_bounds(raw)
+    if bounds_problem is not None:
+        return LocalHttpError(bounds_problem, status=200, kind="other")
     return raw

@@ -13,7 +13,7 @@ import {
   recipeForTool,
   resolveVersion
 } from '../src/lib/tool-setup';
-import { TOOL_SETTINGS_FOR, TOOLS_WORDS, ToolsModel } from '../src/lib/tools.svelte';
+import { TOOL_SETTINGS_FOR, TOOLS_WORDS, ToolsModel, starterReadySummary } from '../src/lib/tools.svelte';
 import ToolsPage from '../src/routes/tools/+page.svelte';
 
 describe('Local tools guided setup recipes', () => {
@@ -93,10 +93,10 @@ describe('Local tools guided setup recipes', () => {
     expect(asrMac.body).not.toMatch(/href\s*=\s*["']https?:/i);
   });
 
-  it('P1 tool-recipes defines scenevoice-local with Kokoro/Kitten/Piper flavours, POSIX && and PowerShell 5.1 commands interpolated with {version}', () => {
+  it('P1 tool-recipes defines scenevoice-local with Kokoro/Kitten/Piper/Pocket flavours, POSIX && and PowerShell 5.1 commands interpolated with {version}', () => {
     const starter = recipeForTool('scenevoice-local');
     expect(starter).not.toBeNull();
-    expect(starter!.variants?.map((v) => v.id)).toEqual(['kokoro', 'kitten', 'piper']);
+    expect(starter!.variants?.map((v) => v.id)).toEqual(['kokoro', 'kitten', 'piper', 'pocket']);
     expect(starter!.note).toBeTruthy();
 
     for (const variant of starter!.variants!) {
@@ -265,5 +265,29 @@ describe('Local tools guided setup recipes', () => {
     }).body;
     expect(html).toContain('text-success-800-200');
     expect(html).not.toContain('text-success-700-300');
+  });
+
+  it('P1 starterReadySummary shows Pocket (voice cloning) when model.supports_cloning is true', () => {
+    const summary = starterReadySummary({
+      name: 'scenevoice-local',
+      state: 'ready',
+      available: true,
+      path: '/usr/local/bin/scenevoice-local',
+      message: null,
+      models: [
+        {
+          id: 'pocket-tts',
+          pack: 'pocket',
+          model_type: 'pocket',
+          speakers: [],
+          default_speaker: null,
+          supports_cloning: true,
+          requires_espeak: false
+        }
+      ],
+      espeak_ready: false,
+      asr_ready: true
+    });
+    expect(summary).toBe('Pocket (voice cloning) · Whisper base.en line timing');
   });
 });

@@ -5,6 +5,7 @@ import stat
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from scenevoice.keys.missing_key_message import missing_key_message
 from scenevoice.progress import Failure, failure_kind
@@ -25,6 +26,14 @@ from scenevoice.synth.provider import (
 )
 from scenevoice.synth.provider_registry import provider_for_model
 from scenevoice.synth.resolve_env import resolve_env
+from scenevoice.synth.resolved_custom_voice import (
+    CUSTOM_VOICE_PREFIX,
+    OPTIONAL_CLONING_MODELS,
+    STATIC_CLONING_MODELS,
+    ResolvedCustomVoice,
+    check_custom_voice_syntax,
+    resolve_custom_voice,
+)
 from scenevoice.synth.run_synth import _keyless_factory_env
 from scenevoice.synth.validate_audio import validate_audio
 from scenevoice.synth.write_wav import _current_umask
@@ -32,6 +41,7 @@ from scenevoice.tools.local_starter import probe_local_starter
 from scenevoice.tools.settings import LOCAL_TTS_MODEL
 from scenevoice.tools.stop_signals import StopSignals
 from scenevoice.validation import Violation
+from scenevoice.voices import VoiceLibraryError
 
 _STDIN_MAX_BYTES = (SPEAK_MAX_CHARS + 1) * 4
 
@@ -166,13 +176,19 @@ def run_speak(
         not_ready = spec.check_ready(process_env, model)
         if not_ready is not None:
             return fail(not_ready, "invalid_input")
+    supports_cloning: bool | None = (
+        None if model in OPTIONAL_CLONING_MODELS else (model in STATIC_CLONING_MODELS)
+    )
     if model == "local-custom":
         probe = probe_local_starter(process_env)
         if probe.custom_model is None:
             return fail(probe.custom_error or f"{LOCAL_TTS_MODEL} is not ready", "invalid_input")
+        supports_cloning = probe.custom_model.supports_cloning
 
-    voices = spec.voices_for(process_env, model=model)
-    violation = check_voice(voice, voices, spec.voice_error_for(voices))
+    violation = check_custom_voice_syntax(model, voice, supports_cloning=supports_cloning)
+    if violation is None and supports_cloning is not True:
+        voices = spec.voices_for(process_env, model=model)
+        violation = check_voice(voice, voices, spec.voice_error_for(voices))
     if violation is None and spec.validate_voice is not None:
         violation = spec.validate_voice(model, voice)
     if violation is None:
@@ -181,6 +197,13 @@ def run_speak(
         violation = check_instruction(instruction)
     if violation is not None:
         return fail(violation.message, "invalid_input")
+
+    custom_voice: ResolvedCustomVoice | None = None
+    if supports_cloning is True or (supports_cloning is None and voice.startswith(CUSTOM_VOICE_PREFIX)):
+        try:
+            custom_voice = resolve_custom_voice(voice, process_env)
+        except VoiceLibraryError as exc:
+            return fail(str(exc), "invalid_input")
 
     target = _check_speak_target(out_path, key_file_path)
     if isinstance(target, Violation):
@@ -215,10 +238,12 @@ def run_speak(
     signals.install()
     try:
         try:
-            if spec.env_names:
-                provider = provider_factory(factory_env, model)
-            else:
-                provider = provider_factory(factory_env, model, directory=target.parent)
+            factory_kwargs: dict[str, Any] = {}
+            if not spec.env_names:
+                factory_kwargs["directory"] = target.parent
+            if custom_voice is not None:
+                factory_kwargs["custom_voice"] = custom_voice
+            provider = provider_factory(factory_env, model, **factory_kwargs)
             request = ProviderRequest(body, None, None, voice, instruction)
             audio = provider(request)
         except ProviderError as error:

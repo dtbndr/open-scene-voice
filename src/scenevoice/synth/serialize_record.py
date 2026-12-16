@@ -38,6 +38,9 @@ def _scene_dict(entry: RecordEntry) -> dict[str, object]:
     }
     if entry.custom_model is not None:
         item["custom_model"] = entry.custom_model
+    if entry.voice.startswith("custom:"):
+        item["voice_ref_sha256"] = entry.voice_ref_sha256
+        item["voice_ref_text"] = entry.voice_ref_text
     return item
 
 

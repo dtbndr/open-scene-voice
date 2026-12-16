@@ -8,6 +8,8 @@ import { api } from '../src/lib/api/client';
 import { ApiError } from '../src/lib/api/errors';
 import type { AuditionResponse, Catalog, KeysView } from '../src/lib/api/types';
 import { AuditionController } from '../src/lib/audition/controller.svelte';
+import { TryController } from '../src/lib/audition/try.svelte';
+import { setPendingTryVoice, takePendingTryVoice } from '../src/lib/app.svelte';
 import {
   AUDITION_MAX_CHARS,
   AUDITION_ORDINAL,
@@ -607,5 +609,109 @@ describe('Play button gating, error routing, and AuditionStrip rendering (WS73 C
     expect(ctl.lastAudioUrl).not.toBeNull();
     made[0].emit('error');
     expect(ctl.lastAudioUrl).toBeNull();
+  });
+});
+
+describe('TryController pendingTryVoice handoff (WS79 slice D)', () => {
+  function handoffCatalog(over: {
+    pocketReady?: boolean;
+    customReady?: boolean;
+    customCloning?: boolean;
+    httpReady?: boolean;
+    custom_voices?: Catalog['custom_voices'];
+  } = {}): Catalog {
+    return {
+      providers: {
+        local: {
+          id: 'local',
+          models: ['local-kokoro', 'local-pocket', 'local-custom'],
+          env_names: [],
+          voices: [],
+          accepts_instruction: false,
+          installed: {
+            'local-kokoro': true,
+            'local-pocket': over.pocketReady ?? false,
+            'local-custom': over.customReady ?? false
+          },
+          voices_by_model: {
+            'local-kokoro': ['af_heart'],
+            'local-pocket': ['custom:narrator'],
+            'local-custom': over.customCloning ? ['custom:narrator'] : ['speaker_a']
+          },
+          default_voices_by_model: { 'local-kokoro': 'af_heart' },
+          cloning_by_model: {
+            'local-pocket': 'only',
+            ...(over.customCloning ? { 'local-custom': 'only' as const } : {})
+          }
+        },
+        local_http: {
+          id: 'local_http',
+          models: ['local-http'],
+          env_names: [],
+          voices: null,
+          accepts_instruction: true,
+          installed: { 'local-http': over.httpReady ?? false },
+          cloning_by_model: { 'local-http': 'both' }
+        }
+      },
+      custom_voices: over.custom_voices ?? [
+        { slug: 'other', name: 'Other', source: 'upload', duration_s: 4.0 },
+        { slug: 'narrator', name: 'Warm Narrator', source: 'upload', duration_s: 6.2 }
+      ]
+    };
+  }
+
+  it.each([
+    [
+      'tier 1: ready local-pocket wins',
+      { pocketReady: true, customReady: true, customCloning: true, httpReady: true },
+      'local-pocket',
+      'preset'
+    ],
+    [
+      'tier 2: ready cloning local-custom wins when pocket is not ready',
+      { pocketReady: false, customReady: true, customCloning: true, httpReady: true },
+      'local-custom',
+      'preset'
+    ],
+    [
+      'tier 3: ready local-http wins when pocket is not ready and local-custom does not clone',
+      { pocketReady: false, customReady: true, customCloning: false, httpReady: true },
+      'local-http',
+      'clone'
+    ],
+    [
+      'tier 4: falls back to local-http in clone mode when no cloning model is ready (never hidden local-pocket)',
+      { pocketReady: false, customReady: false, customCloning: false, httpReady: false },
+      'local-http',
+      'clone'
+    ]
+  ])('P1 TryController.load selects cloning model in priority order (%s)', async (_label, opts, expectedModel, expectedHttpMode) => {
+    setPendingTryVoice('narrator');
+    vi.spyOn(api, 'catalog').mockResolvedValueOnce(handoffCatalog(opts));
+    const ctl = new TryController();
+    await ctl.load();
+
+    expect(ctl.voice.modelId).toBe(expectedModel);
+    expect(ctl.voice.customVoiceSlug).toBe('narrator');
+    expect(ctl.voice.localHttpMode).toBe(expectedHttpMode);
+    expect(ctl.voice.voiceFor(ctl.catalog!)).toBe('custom:narrator');
+    expect(takePendingTryVoice()).toBeNull();
+  });
+
+  it('P1 TryController.load does not consume pendingTryVoice when mount is aborted before api.catalog resolves', async () => {
+    setPendingTryVoice('narrator');
+    let resolveCat!: (c: Catalog) => void;
+    vi.spyOn(api, 'catalog').mockImplementationOnce(() => new Promise<Catalog>((r) => (resolveCat = r)));
+
+    const ctl = new TryController();
+    const stop = ctl.mount();
+    stop(); // aborts mount before catalog resolves
+    resolveCat(handoffCatalog({ pocketReady: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Handoff is still intact for the next mount.
+    expect(takePendingTryVoice()).toBe('narrator');
   });
 });

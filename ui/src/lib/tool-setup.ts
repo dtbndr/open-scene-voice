@@ -58,7 +58,7 @@ export function osKeyFromPlatform(platform: ToolPlatform | null | undefined): Os
 }
 
 export function resolveVersion(text: string, version: string): string {
-  const effective = version.trim() || '0.6.0';
+  const effective = version.trim() || '0.7.0';
   return text.replaceAll('{version}', effective);
 }
 

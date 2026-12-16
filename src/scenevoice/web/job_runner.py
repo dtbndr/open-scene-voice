@@ -1,6 +1,7 @@
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
@@ -22,10 +23,11 @@ _LIVE = (STARTING, RUNNING, CANCELLING)
 
 
 class AuditionAdmission:
-    """One admitted audition; exclusive with jobs, downloads and other auditions."""
+    """One admitted exclusive operation; exclusive with jobs, downloads and other exclusive operations."""
 
-    def __init__(self) -> None:
+    def __init__(self, reason: str = "audition") -> None:
         self.released = False
+        self.reason = reason
 
 
 class JobRunner:
@@ -191,7 +193,7 @@ class JobRunner:
             if self._handle is not None:
                 return self._handle.kind
             if self._audition is not None:
-                return "audition"
+                return self._audition.reason
             return "download" if self._admissions else None
 
     def note_scene_done(self) -> None:
@@ -219,12 +221,22 @@ class JobRunner:
     def kill_delay(self) -> float:
         return self._kill_delay
 
-    def admit_audition(self) -> AuditionAdmission | None:
+    def admit_audition(self, reason: str = "audition") -> AuditionAdmission | None:
         with self._cond:
             if self._closed or self._handle is not None or self._admissions or self._audition is not None:
                 return None
-            self._audition = AuditionAdmission()
+            self._audition = AuditionAdmission(reason=reason)
             return self._audition
+
+    @contextmanager
+    def exclusive_operation(self, reason: str) -> Iterator[AuditionAdmission | None]:
+        """Occupy the single exclusive slot with `reason`, releasing only if this call admitted it."""
+        admitted = self.admit_audition(reason=reason)
+        try:
+            yield admitted
+        finally:
+            if admitted is not None:
+                self.release_audition(admitted)
 
     def release_audition(self, admission: AuditionAdmission) -> None:
         with self._cond:

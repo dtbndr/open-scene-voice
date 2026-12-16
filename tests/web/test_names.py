@@ -7,8 +7,10 @@ import pytest
 from scenevoice.web import (
     absolute_keys_file,
     absolute_tools_file,
+    absolute_voices_dir,
     audio_file_name,
     build_allowlist,
+    child_env,
     exact_entry,
     is_key_file,
     is_project_id,
@@ -241,3 +243,14 @@ def test_p1_relative_tools_file_override_becomes_absolute_against_server_cwd(tmp
     env = {"SCENEVOICE_TOOLS_FILE": "rel/tools.env"}
     assert absolute_tools_file(env) == {"SCENEVOICE_TOOLS_FILE": str(tmp_path.resolve() / "rel" / "tools.env")}
     assert env["SCENEVOICE_TOOLS_FILE"] == "rel/tools.env"
+
+
+def test_p1_relative_voices_dir_override_becomes_absolute_and_passes_through_child_env(tmp_path, monkeypatch):
+    # P1: web children run in launch_dir and must see the same relative SCENEVOICE_VOICES_DIR, unstripped by child_env.
+    monkeypatch.chdir(tmp_path)
+    env = {"SCENEVOICE_VOICES_DIR": "rel/voices"}
+    absolutized = absolute_voices_dir(env)
+    expected = str(tmp_path.resolve() / "rel" / "voices")
+    assert absolutized == {"SCENEVOICE_VOICES_DIR": expected}
+    assert child_env(absolutized) == {"SCENEVOICE_VOICES_DIR": expected}
+    assert env["SCENEVOICE_VOICES_DIR"] == "rel/voices"

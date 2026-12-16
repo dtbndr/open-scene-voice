@@ -1,9 +1,12 @@
 <script lang="ts">
   // Shared provider/model/voice/delivery-style picker used by VoiceChoice and the Try page.
+  import { SegmentedControl } from '@skeletonlabs/skeleton-svelte';
   import type { Catalog } from '$lib/api/types';
   import {
     OPENROUTER_CUSTOM_SENTINEL,
     VOICE_WORDS,
+    cloningModeFor,
+    customVoicesOf,
     freeFormKey,
     freeFormVoiceField,
     isLocal,
@@ -36,6 +39,12 @@
   const spec = $derived(providerOf(catalog, model.modelId));
   const modelVoices = $derived(voicesForModel(spec, model.modelId));
   const isCustomOpenRouter = $derived(model.modelId === OPENROUTER_CUSTOM_SENTINEL);
+  const cloningMode = $derived(cloningModeFor(spec, model.modelId));
+  const customVoices = $derived(customVoicesOf(catalog));
+  const usingCustomVoice = $derived(
+    cloningMode === 'only' || (cloningMode === 'both' && model.localHttpMode === 'clone')
+  );
+  const presetError = $derived(model.presetVoiceError(catalog));
 </script>
 
 <fieldset class={PANEL}>
@@ -72,7 +81,48 @@
       />
       <p class="col-start-2 m-0 text-sm opacity-70">{VOICE_WORDS.openRouterModelIdHint}</p>
     {/if}
-    {#if spec && modelVoices === null}
+    {#if cloningMode === 'both'}
+      <span class="text-sm">{VOICE_WORDS.voiceSource}</span>
+      <SegmentedControl
+        value={model.localHttpMode}
+        onValueChange={(details) => {
+          if (details.value === 'preset' || details.value === 'clone') {
+            model.localHttpMode = details.value;
+          }
+        }}
+      >
+        <SegmentedControl.Control>
+          <SegmentedControl.Indicator />
+          <SegmentedControl.Item value="preset" class="btn-sm">
+            <SegmentedControl.ItemText>{VOICE_WORDS.serverVoice}</SegmentedControl.ItemText>
+            <SegmentedControl.ItemHiddenInput />
+          </SegmentedControl.Item>
+          <SegmentedControl.Item value="clone" class="btn-sm">
+            <SegmentedControl.ItemText>{VOICE_WORDS.clonedVoice}</SegmentedControl.ItemText>
+            <SegmentedControl.ItemHiddenInput />
+          </SegmentedControl.Item>
+        </SegmentedControl.Control>
+      </SegmentedControl>
+    {/if}
+    {#if usingCustomVoice}
+      {#if customVoices.length > 0}
+        <label for="voice-custom">{VOICE_WORDS.voice}</label>
+        <div class="flex items-center gap-2">
+          <select id="voice-custom" class="select flex-1" bind:value={model.customVoiceSlug}>
+            {#each customVoices as voice (voice.slug)}
+              <option value={voice.slug}>{voice.name} (custom:{voice.slug})</option>
+            {/each}
+          </select>
+          <a href="/voices" class="anchor shrink-0 text-sm">{VOICE_WORDS.manageVoices}</a>
+        </div>
+      {:else}
+        <span class="text-sm">{VOICE_WORDS.voice}</span>
+        <p class="m-0 text-sm opacity-80">
+          {VOICE_WORDS.noCustomVoices}
+          <a href="/voices" class="anchor ml-1">{VOICE_WORDS.openVoices}</a>
+        </p>
+      {/if}
+    {:else if spec && modelVoices === null}
       {@const field = freeFormVoiceField(spec.id, model.modelId)}
       {@const storageKey = freeFormKey(spec.id, model.modelId)}
       <label for="voice-id">{field.label}</label>
@@ -90,6 +140,9 @@
       {#if field.hint}
         <p class="col-start-2 m-0 text-sm opacity-70">{field.hint}</p>
       {/if}
+      {#if presetError}
+        <p class="col-start-2 m-0 text-sm text-error-600-400" role="alert">{presetError}</p>
+      {/if}
     {:else}
       <label for="voice-name">{VOICE_WORDS.voice}</label>
       <select id="voice-name" class="select" bind:value={model.geminiVoice}>
@@ -97,6 +150,9 @@
           <option value={name}>{name}</option>
         {/each}
       </select>
+      {#if presetError}
+        <p class="col-start-2 m-0 text-sm text-error-600-400" role="alert">{presetError}</p>
+      {/if}
     {/if}
     {#if spec?.accepts_instruction}
       <label for="voice-style">{VOICE_WORDS.style}</label>

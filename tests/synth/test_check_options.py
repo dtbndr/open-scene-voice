@@ -80,7 +80,7 @@ def test_instruction_accepted_and_blank_or_unencodable_rejected():
 MODEL_MESSAGE = (
     "model must be one of google/gemini-3.8-flash-tts, google/gemini-3.8-flash-lite-tts, "
     "deepgram-aura-2, deepgram-flux, eleven_flash_v2_5, eleven_v4, "
-    "local-kokoro, local-kitten, local-piper, local-custom, local-http, "
+    "local-kokoro, local-kitten, local-piper, local-pocket, local-custom, local-http, "
     "or an OpenRouter author/slug model ID"
 )
 

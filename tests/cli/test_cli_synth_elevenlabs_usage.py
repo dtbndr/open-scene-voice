@@ -41,7 +41,7 @@ def test_voice_beats_instruction(probes, capsys):
 def test_other_elevenlabs_models_are_invalid_choices(probes, capsys, model):
     captured = run_usage(probes, argv(probes, "--model", model, "--voice", VOICE_ID), capsys)
     line = error_line(captured)
-    assert "invalid choice" in line and all(name in line for name in MODELS) and len(MODELS) == 11
+    assert "invalid choice" in line and all(name in line for name in MODELS) and len(MODELS) == 12
 
 
 def test_missing_model_beats_a_bad_voice(probes, capsys):

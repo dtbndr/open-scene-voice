@@ -1,5 +1,6 @@
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from scenevoice.progress import Failure, failure_kind
 from scenevoice.synth.check_elevenlabs_options import check_unsupported_options
@@ -14,6 +15,14 @@ from scenevoice.synth.models import MODELS
 from scenevoice.synth.provider import Provider, ProviderError, ProviderFactory
 from scenevoice.synth.provider_registry import provider_for_model
 from scenevoice.synth.record_settings import RecordSettings
+from scenevoice.synth.resolved_custom_voice import (
+    CUSTOM_VOICE_PREFIX,
+    OPTIONAL_CLONING_MODELS,
+    STATIC_CLONING_MODELS,
+    ResolvedCustomVoice,
+    check_custom_voice_syntax,
+    resolve_custom_voice,
+)
 from scenevoice.synth.run_preflight import run_preflight
 from scenevoice.synth.serialize_record import serialize_record
 from scenevoice.synth.synth_scenes import synth_scenes
@@ -21,6 +30,7 @@ from scenevoice.synth.write_record_file import write_record_file
 from scenevoice.tools.local_starter import probe_local_starter
 from scenevoice.tools.settings import LOCAL_TTS_MODEL, SETTING_NAMES, resolve_setting
 from scenevoice.tools.stop_signals import StopSignals
+from scenevoice.voices import VoiceLibraryError
 
 
 def run_synth(
@@ -63,8 +73,22 @@ def run_synth(
         not_ready = spec.check_ready(process_env, model)
         if not_ready is not None:
             return fail(not_ready, "invalid_input")
-    voices = spec.voices_for(process_env, model=model)
-    violation = check_voice(voice, voices, spec.voice_error_for(voices))
+
+    custom_model: str | None = None
+    supports_cloning: bool | None = (
+        None if model in OPTIONAL_CLONING_MODELS else (model in STATIC_CLONING_MODELS)
+    )
+    if model == "local-custom":
+        probe = probe_local_starter(process_env)
+        if probe.custom_model is None:
+            return fail(probe.custom_error or f"{LOCAL_TTS_MODEL} is not ready", "invalid_input")
+        custom_model = str(Path(probe.custom_model.path).expanduser().resolve())
+        supports_cloning = probe.custom_model.supports_cloning
+
+    violation = check_custom_voice_syntax(model, voice, supports_cloning=supports_cloning)
+    if violation is None and supports_cloning is not True:
+        voices = spec.voices_for(process_env, model=model)
+        violation = check_voice(voice, voices, spec.voice_error_for(voices))
     if violation is None and spec.validate_voice is not None:
         violation = spec.validate_voice(model, voice)
     if violation is None:
@@ -73,6 +97,14 @@ def run_synth(
         violation = check_instruction(instruction)
     if violation is not None:
         return fail(violation.message, "invalid_input")
+
+    custom_voice: ResolvedCustomVoice | None = None
+    if supports_cloning is True or (supports_cloning is None and voice.startswith(CUSTOM_VOICE_PREFIX)):
+        try:
+            custom_voice = resolve_custom_voice(voice, process_env)
+        except VoiceLibraryError as exc:
+            return fail(str(exc), "invalid_input")
+
     secret_name = spec.secret_env_name
     if secret_name:
         secrets.append(process_env.get(secret_name))
@@ -80,14 +112,18 @@ def run_synth(
     def body_check(scenes):
         return spec.check_body_limit(scenes, model)
 
-    custom_model: str | None = None
-    if model == "local-custom":
-        probe = probe_local_starter(process_env)
-        if probe.custom_model is None:
-            return fail(probe.custom_error or f"{LOCAL_TTS_MODEL} is not ready", "invalid_input")
-        custom_model = str(Path(probe.custom_model.path).expanduser().resolve())
-
-    settings = RecordSettings(voice, model, instruction, custom_model=custom_model)
+    settings = RecordSettings(
+        voice,
+        model,
+        instruction,
+        custom_model=custom_model,
+        voice_ref_sha256=custom_voice.sha256 if custom_voice is not None else None,
+        voice_ref_text=(
+            (custom_voice.transcript.strip() or None)
+            if (custom_voice is not None and model == "local-http" and custom_voice.transcript is not None)
+            else None
+        ),
+    )
 
     def note(text: str) -> None:
         say("NOTE " + text)
@@ -116,10 +152,12 @@ def run_synth(
     signals.install()
     try:
         try:
-            if spec.env_names:
-                provider = provider_factory(factory_env, model)
-            else:
-                provider = provider_factory(factory_env, model, directory=out_dir)
+            factory_kwargs: dict[str, Any] = {}
+            if not spec.env_names:
+                factory_kwargs["directory"] = out_dir
+            if custom_voice is not None:
+                factory_kwargs["custom_voice"] = custom_voice
+            provider = provider_factory(factory_env, model, **factory_kwargs)
         except ProviderError as error:
             kind = error.kind or failure_kind("tts", error.status, transport=error.transport)
             return fail(Failure(str(error), kind, status=error.status), "other")
@@ -154,6 +192,7 @@ _KEYLESS_ENV_VARS = (
     "XDG_DATA_HOME",
     "SCENEVOICE_LOCAL_DATA_DIR",
     "SCENEVOICE_TOOLS_FILE",
+    "SCENEVOICE_VOICES_DIR",
     "SYSTEMROOT",
     "WINDIR",
     "COMSPEC",

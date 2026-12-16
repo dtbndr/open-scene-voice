@@ -218,6 +218,8 @@ def test_p1_tools_status_and_check_wire_scenevoice_local(tmp_path, monkeypatch, 
             "model_type": "kokoro",
             "speakers": ["af_heart", "am_adam"],
             "default_speaker": "af_heart",
+            "supports_cloning": False,
+            "requires_espeak": True,
         }
     ]
     assert "path" not in entry["models"][0]

@@ -7,12 +7,16 @@ import email.policy
 import http.server
 import io
 import json
+import os
 import socket
+import stat
 import struct
+import tempfile
 import threading
 import time
 import wave
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -23,11 +27,16 @@ import scenevoice.tools.local_http as local_http_mod
 from scenevoice.tools.local_http import (
     LOCAL_HTTP_DEFAULT_ASR_MODEL,
     LOCAL_HTTP_DEFAULT_MODEL,
+    LOCAL_HTTP_DESIGN_MAX_BYTES,
     LocalHttp,
     LocalHttpAsr,
+    LocalHttpDesign,
     LocalHttpError,
+    clone_local_http,
+    design_local_http,
     find_local_http,
     find_local_http_asr,
+    find_local_http_design,
     local_http_url_problem,
     normalize_local_http_url,
     probe_local_http,
@@ -491,6 +500,50 @@ def test_p0_synthesize_blank_text_returns_invalid_input(no_sockets: None) -> Non
     assert res.kind == "invalid_input" and res.status is None
 
 
+def test_p0_synthesize_local_http_cloning_payload_omits_null_voice_and_reference_text() -> None:
+    # P0: voice=None omits "voice", reference_text=None omits "reference_text", and non-None values serialize.
+    seen: list[dict[str, Any]] = []
+
+    def handler(method, path, headers, body):
+        assert method == "POST" and path == "/v1/audio/speech"
+        seen.append(json.loads(body.decode("utf-8")))
+        return 200, {"Content-Type": "audio/wav"}, _float32_wav(sample_rate=24000, frames=400)
+
+    with _http_stub(handler) as port:
+        wav1 = synthesize_local_http(
+            f"http://127.0.0.1:{port}",
+            "tts-1",
+            None,
+            "Cloned line.",
+            reference_audio="UklGRg==",
+            reference_text=None,
+        )
+        wav2 = synthesize_local_http(
+            f"http://127.0.0.1:{port}",
+            "tts-1",
+            None,
+            "Cloned line.",
+            reference_audio="UklGRg==",
+            reference_text="Reference transcript.",
+        )
+
+    assert isinstance(wav1, bytes) and isinstance(wav2, bytes)
+    assert seen[0] == {
+        "model": "tts-1",
+        "input": "Cloned line.",
+        "response_format": "wav",
+        "reference_audio": "UklGRg==",
+    }
+    assert "voice" not in seen[0] and "reference_text" not in seen[0]
+    assert seen[1] == {
+        "model": "tts-1",
+        "input": "Cloned line.",
+        "response_format": "wav",
+        "reference_audio": "UklGRg==",
+        "reference_text": "Reference transcript.",
+    }
+
+
 # --- 11. WAV bounds (WS63-02) & response byte cap ---
 
 
@@ -842,3 +895,528 @@ def test_p0_getaddrinfo_latency_counts_against_remaining_socket_deadline(monkeyp
     assert isinstance(res, LocalHttpError)
     assert res.kind == "provider_down" and res.status is None
     assert elapsed < 1.5
+
+
+# --- 16. clone_local_http (P0 / security: inline data URI, x_vector_only_mode, dual instruction, perimeter) ---
+
+
+def test_p0_clone_local_http_payload_ref_text_instruction_keyless_and_wav_normalization(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # P0 / security (key leak): POST /v1/audio/speech sends inline data:audio/wav;base64 ref_audio, task_type="Base",
+    # omits "voice", strips ref_text (or sets x_vector_only_mode: True when absent/blank), sends both
+    # "instructions" and "instruct" when instruction is non-blank, never sends Authorization, and normalizes WAV.
+    import base64
+
+    seen: list[tuple[dict[str, str], dict[str, Any]]] = []
+    ref_wav = _pcm16_wav(sample_rate=24000, frames=160)
+    expected_ref_uri = "data:audio/wav;base64," + base64.b64encode(ref_wav).decode("ascii")
+
+    def handler(method, path, headers, body):
+        assert method == "POST" and path == "/v1/audio/speech"
+        seen.append(({k.lower(): v for k, v in headers.items()}, json.loads(body.decode("utf-8"))))
+        return 200, {"Content-Type": "audio/wav"}, _float32_wav(sample_rate=16000, frames=400)
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-secret-never-send")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "secret-key")
+    with _http_stub(handler) as port:
+        wav_with_ref = clone_local_http(
+            f"http://127.0.0.1:{port}/v1",
+            "mlx-community/Qwen3-TTS-12Hz-0.6B-Base",
+            "Hello cloned world.",
+            ref_wav,
+            ref_text="  Reference transcript.  ",
+            instruction="   ",
+        )
+        wav_no_ref = clone_local_http(
+            f"http://127.0.0.1:{port}",
+            "tts-1",
+            "No transcript.",
+            ref_wav,
+            ref_text=None,
+        )
+        wav_blank_ref_with_inst = clone_local_http(
+            f"http://127.0.0.1:{port}",
+            "tts-1",
+            "Blank transcript.",
+            ref_wav,
+            ref_text="  \t\n ",
+            instruction="Warm narrator.",
+        )
+
+    assert isinstance(wav_with_ref, bytes)
+    assert isinstance(wav_no_ref, bytes)
+    assert isinstance(wav_blank_ref_with_inst, bytes)
+    assert len(seen) == 3
+
+    for headers, payload in seen:
+        assert "authorization" not in headers
+        assert "voice" not in payload
+        assert payload["ref_audio"] == expected_ref_uri
+        assert payload["task_type"] == "Base"
+        assert payload["response_format"] == "wav"
+
+    # Non-blank ref_text: stripped, x_vector_only_mode omitted; blank instruction omitted.
+    assert seen[0][1] == {
+        "model": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base",
+        "input": "Hello cloned world.",
+        "response_format": "wav",
+        "ref_audio": expected_ref_uri,
+        "task_type": "Base",
+        "ref_text": "Reference transcript.",
+    }
+    assert "x_vector_only_mode" not in seen[0][1]
+    assert "instructions" not in seen[0][1] and "instruct" not in seen[0][1]
+
+    # Absent ref_text: ref_text omitted, x_vector_only_mode is JSON boolean True.
+    assert seen[1][1] == {
+        "model": "tts-1",
+        "input": "No transcript.",
+        "response_format": "wav",
+        "ref_audio": expected_ref_uri,
+        "task_type": "Base",
+        "x_vector_only_mode": True,
+    }
+    assert seen[1][1]["x_vector_only_mode"] is True
+    assert "ref_text" not in seen[1][1]
+
+    # Blank ref_text + non-blank instruction: x_vector_only_mode True + both instructions and instruct.
+    assert seen[2][1] == {
+        "model": "tts-1",
+        "input": "Blank transcript.",
+        "response_format": "wav",
+        "ref_audio": expected_ref_uri,
+        "task_type": "Base",
+        "x_vector_only_mode": True,
+        "instructions": "Warm narrator.",
+        "instruct": "Warm narrator.",
+    }
+    assert seen[2][1]["x_vector_only_mode"] is True
+
+    with wave.open(io.BytesIO(wav_with_ref), "rb") as wf:
+        assert (wf.getframerate(), wf.getnchannels(), wf.getsampwidth()) == (24000, 1, 2)
+
+
+def test_p0_clone_local_http_rejects_blank_text_and_empty_ref_audio_without_socket(no_sockets: None) -> None:
+    # P0: blank text or empty ref_audio_wav returns invalid_input before touching the network.
+    ref_wav = _pcm16_wav(sample_rate=24000, frames=80)
+    blank = clone_local_http("http://127.0.0.1:8000", "tts-1", "   \n", ref_wav)
+    assert isinstance(blank, LocalHttpError)
+    assert blank.kind == "invalid_input" and blank.status is None
+
+    empty_ref = clone_local_http("http://127.0.0.1:8000", "tts-1", "Hello.", b"")
+    assert isinstance(empty_ref, LocalHttpError)
+    assert empty_ref.kind == "invalid_input" and empty_ref.status is None
+
+
+def test_security_clone_local_http_enforces_loopback_redirect_cap_wav_bounds_and_error_kinds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # P0 / security (loopback perimeter, bounded memory, error-kind isolation):
+    # clone_local_http rejects non-loopback URLs, refuses redirects, enforces response byte cap and WAV bounds,
+    # and preserves LocalHttpError kinds (5xx -> provider_down, 401/429 -> other).
+    ref_wav = _pcm16_wav(sample_rate=24000, frames=80)
+    bad_url = clone_local_http("https://example.com", "tts-1", "Hello.", ref_wav)
+    assert isinstance(bad_url, LocalHttpError)
+    assert bad_url.kind == "other" and bad_url.status is None
+    assert "http://" in bad_url.message and "__stub_unimplemented__" not in bad_url.message
+
+    responses = iter(
+        [
+            (302, {"Location": "http://example.com/evil"}, b""),
+            (503, {}, b"unavailable"),
+            (401, {}, b"unauthorized"),
+            (429, {}, b"rate limited"),
+            (200, {"Content-Type": "audio/wav"}, _pcm16_wav(sample_rate=24000, frames=200)),
+            (200, {"Content-Type": "audio/wav"}, _pcm16_wav(sample_rate=1, frames=10)),
+        ]
+    )
+
+    def handler(method, path, headers, body):
+        return next(responses)
+
+    with _http_stub(handler) as port:
+        url = f"http://127.0.0.1:{port}"
+        r_redir = clone_local_http(url, "tts-1", "Hello.", ref_wav)
+        assert isinstance(r_redir, LocalHttpError) and r_redir.status == 302 and r_redir.kind == "other"
+
+        r_503 = clone_local_http(url, "tts-1", "Hello.", ref_wav)
+        assert isinstance(r_503, LocalHttpError) and r_503.status == 503 and r_503.kind == "provider_down"
+
+        r_401 = clone_local_http(url, "tts-1", "Hello.", ref_wav)
+        assert isinstance(r_401, LocalHttpError) and r_401.status == 401 and r_401.kind == "other"
+
+        r_429 = clone_local_http(url, "tts-1", "Hello.", ref_wav)
+        assert isinstance(r_429, LocalHttpError) and r_429.status == 429 and r_429.kind == "other"
+
+        monkeypatch.setattr(local_http_mod, "LOCAL_HTTP_MAX_BYTES", 64)
+        r_cap = clone_local_http(url, "tts-1", "Hello.", ref_wav)
+        assert isinstance(r_cap, LocalHttpError) and r_cap.status == 200 and r_cap.kind == "other"
+        assert "exceeded" in r_cap.message.lower()
+
+        monkeypatch.undo()
+        r_rate = clone_local_http(url, "tts-1", "Hello.", ref_wav)
+        assert isinstance(r_rate, LocalHttpError) and r_rate.status == 200 and r_rate.kind == "other"
+
+
+def test_p0_security_clone_local_http_temp_path_fallback_permissions_and_cleanup() -> None:
+    # P0 + security (temp-file cleanup & permissions / no library path disclosure):
+    # HTTP 400 "Reference audio file not found: data:audio/wav;base64,..." triggers a single retry with a
+    # private (0600 on POSIX) temp .wav containing exact ref_audio_wav bytes, fires on_temp_path_fallback,
+    # returns normalized 24 kHz WAV, and unlinks the temp file on both success and retry HTTP 500.
+    ref_wav = _pcm16_wav(sample_rate=24000, frames=160)
+    seen_refs: list[str] = []
+    observed_files: list[tuple[str, bytes, int]] = []
+    retry_status = 200
+
+    def handler(method, path, headers, body):
+        payload = json.loads(body.decode("utf-8"))
+        ref = payload["ref_audio"]
+        seen_refs.append(ref)
+        if ref.startswith("data:audio/wav;base64,"):
+            detail = f"Reference audio file not found: {ref[:48]}..."
+            return 400, {"Content-Type": "application/json"}, json.dumps({"detail": detail}).encode("utf-8")
+        p = Path(ref)
+        assert p.is_file() and p.suffix == ".wav"
+        mode = stat.S_IMODE(os.stat(p).st_mode)
+        observed_files.append((ref, p.read_bytes(), mode))
+        if retry_status != 200:
+            return retry_status, {"Content-Type": "text/plain"}, b"server boom"
+        return 200, {"Content-Type": "audio/wav"}, _float32_wav(sample_rate=16000, frames=400)
+
+    with _http_stub(handler) as port:
+        url = f"http://127.0.0.1:{port}"
+        # 1. Default call without callback: retries once via temp file, normalizes WAV, cleans up temp file.
+        res_default = clone_local_http(url, "tts-1", "Hello.", ref_wav, ref_text="Ref line.")
+        assert isinstance(res_default, bytes)
+        with wave.open(io.BytesIO(res_default), "rb") as wf:
+            assert (wf.getframerate(), wf.getnchannels(), wf.getsampwidth()) == (24000, 1, 2)
+        assert len(seen_refs) == 2
+        assert seen_refs[0].startswith("data:audio/wav;base64,")
+        assert len(observed_files) == 1
+        temp_path_1, temp_bytes_1, temp_mode_1 = observed_files[0]
+        assert temp_bytes_1 == ref_wav
+        if os.name != "nt":
+            assert temp_mode_1 == 0o600
+        assert not Path(temp_path_1).exists()
+
+        # 2. With on_temp_path_fallback: callback fires on fallback success.
+        latched: list[bool] = []
+        res_cb = clone_local_http(
+            url,
+            "tts-1",
+            "Hello again.",
+            ref_wav,
+            on_temp_path_fallback=lambda: latched.append(True),
+        )
+        assert isinstance(res_cb, bytes)
+        assert latched == [True]
+        assert not Path(observed_files[1][0]).exists()
+
+        # 3. Retry returns HTTP 500: temp file is still unlinked and callback does not fire.
+        retry_status = 500
+        latched_fail: list[bool] = []
+        res_fail = clone_local_http(
+            url,
+            "tts-1",
+            "Fail retry.",
+            ref_wav,
+            on_temp_path_fallback=lambda: latched_fail.append(True),
+        )
+        assert isinstance(res_fail, LocalHttpError)
+        assert res_fail.status == 500 and res_fail.kind == "provider_down"
+        assert latched_fail == []
+        assert len(observed_files) == 3
+        assert not Path(observed_files[2][0]).exists()
+
+
+def test_p0_clone_local_http_prefer_temp_path_and_no_temp_file_on_validation_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # P0: prefer_temp_path=True skips data-URI probe and sends a single temp-path request, cleaning up afterward;
+    # invalid/non-loopback URL or blank text never creates a temp file.
+    ref_wav = _pcm16_wav(sample_rate=24000, frames=160)
+    seen_refs: list[str] = []
+    latched: list[bool] = []
+
+    def handler(method, path, headers, body):
+        payload = json.loads(body.decode("utf-8"))
+        ref = payload["ref_audio"]
+        seen_refs.append(ref)
+        assert not ref.startswith("data:")
+        assert Path(ref).read_bytes() == ref_wav
+        return 200, {"Content-Type": "audio/wav"}, _pcm16_wav(sample_rate=24000, frames=200)
+
+    with _http_stub(handler) as port:
+        res = clone_local_http(
+            f"http://127.0.0.1:{port}",
+            "tts-1",
+            "Direct temp path.",
+            ref_wav,
+            prefer_temp_path=True,
+            on_temp_path_fallback=lambda: latched.append(True),
+        )
+        assert isinstance(res, bytes)
+        assert len(seen_refs) == 1
+        assert not Path(seen_refs[0]).exists()
+        assert latched == []
+
+    # Validation failures (non-loopback URL, blank text, empty ref) must never touch tempfile.mkstemp.
+    def forbid_mkstemp(*args: Any, **kwargs: Any):
+        raise AssertionError("tempfile.mkstemp must not be called on validation error")
+
+    monkeypatch.setattr(tempfile, "mkstemp", forbid_mkstemp)
+    bad_url = clone_local_http("https://example.com", "tts-1", "Hello.", ref_wav, prefer_temp_path=True)
+    assert isinstance(bad_url, LocalHttpError) and bad_url.kind == "other"
+    blank_text = clone_local_http("http://127.0.0.1:8000", "tts-1", "   ", ref_wav, prefer_temp_path=True)
+    assert isinstance(blank_text, LocalHttpError) and blank_text.kind == "invalid_input"
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected_kind"),
+    [
+        (400, b'{"detail":"Model not found"}', "other"),
+        (401, b'{"detail":"Unauthorized"}', "other"),
+        (429, b'{"detail":"Rate limited"}', "other"),
+        (500, b'{"detail":"Reference audio file not found: data:audio/wav;base64,abc"}', "provider_down"),
+    ],
+)
+def test_p0_clone_local_http_no_fallback_on_unrelated_errors(
+    monkeypatch: pytest.MonkeyPatch, status: int, body: bytes, expected_kind: str
+) -> None:
+    # P0: unrelated HTTP 400, 401, 429, or 500 never triggers temp-file fallback or a second request.
+    calls: list[dict[str, Any]] = []
+
+    def handler(method, path, headers, req_body):
+        calls.append(json.loads(req_body.decode("utf-8")))
+        return status, {"Content-Type": "application/json"}, body
+
+    def forbid_mkstemp(*args: Any, **kwargs: Any):
+        raise AssertionError("tempfile.mkstemp must not be called for non-matching errors")
+
+    monkeypatch.setattr(tempfile, "mkstemp", forbid_mkstemp)
+    with _http_stub(handler) as port:
+        res = clone_local_http(f"http://127.0.0.1:{port}", "tts-1", "Hello.", _pcm16_wav(frames=80))
+        assert isinstance(res, LocalHttpError)
+        assert res.status == status and res.kind == expected_kind
+        assert len(calls) == 1
+
+
+# --- 17. find_local_http_design & design_local_http (P0 / security: precedence, fail-closed, raw WAV) ---
+
+
+def test_p0_find_local_http_design_url_and_model_precedence_and_fail_closed(
+    no_sockets: None, tmp_path
+) -> None:
+    # P0 / security (loopback perimeter): find_local_http_design enforces URL precedence
+    # (DESIGN_URL -> URL, fail-closed on invalid DESIGN_URL), model precedence
+    # (model_override -> DESIGN_MODEL -> MODEL -> "tts-1"), model_explicit tracking,
+    # short-circuit on valid model_override, and fail-closed validation on invalid model settings.
+    base_env = {"SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env")}
+
+    # Both URLs unset -> actionable hint.
+    missing = find_local_http_design(base_env)
+    assert isinstance(missing, str) and "__stub_unimplemented__" not in missing
+    assert "scenevoice tools set" in missing
+
+    # Fallback URL + default model -> model_explicit=False.
+    fallback = find_local_http_design({**base_env, "SCENEVOICE_LOCAL_HTTP_URL": "http://127.0.0.1:8000/v1"})
+    assert fallback == LocalHttpDesign(
+        base_url="http://127.0.0.1:8000",
+        model=LOCAL_HTTP_DEFAULT_MODEL,
+        model_explicit=False,
+    )
+
+    # DESIGN_URL overrides URL; MODEL fallback sets model_explicit=True.
+    from_shared_model = find_local_http_design(
+        {
+            **base_env,
+            "SCENEVOICE_LOCAL_HTTP_URL": "http://127.0.0.1:8000",
+            "SCENEVOICE_LOCAL_HTTP_DESIGN_URL": "http://127.0.0.1:8002/v1/",
+            "SCENEVOICE_LOCAL_HTTP_MODEL": "shared-model",
+        }
+    )
+    assert from_shared_model == LocalHttpDesign(
+        base_url="http://127.0.0.1:8002",
+        model="shared-model",
+        model_explicit=True,
+    )
+
+    # DESIGN_MODEL overrides MODEL.
+    from_design_model = find_local_http_design(
+        {
+            **base_env,
+            "SCENEVOICE_LOCAL_HTTP_URL": "http://127.0.0.1:8000",
+            "SCENEVOICE_LOCAL_HTTP_MODEL": "shared-model",
+            "SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL": "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+        }
+    )
+    assert from_design_model == LocalHttpDesign(
+        base_url="http://127.0.0.1:8000",
+        model="mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+        model_explicit=True,
+    )
+
+    # Valid model_override overrides and short-circuits past an invalid DESIGN_MODEL.
+    overridden = find_local_http_design(
+        {
+            **base_env,
+            "SCENEVOICE_LOCAL_HTTP_URL": "http://127.0.0.1:8000",
+            "SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL": "bad\nmodel",
+        },
+        model_override="  override-model  ",
+    )
+    assert overridden == LocalHttpDesign(
+        base_url="http://127.0.0.1:8000",
+        model="override-model",
+        model_explicit=True,
+    )
+
+    # Invalid DESIGN_URL fails closed and NEVER falls back to valid URL.
+    bad_design_url = find_local_http_design(
+        {
+            **base_env,
+            "SCENEVOICE_LOCAL_HTTP_URL": "http://127.0.0.1:8000",
+            "SCENEVOICE_LOCAL_HTTP_DESIGN_URL": "https://example.com",
+        }
+    )
+    assert isinstance(bad_design_url, str) and "__stub_unimplemented__" not in bad_design_url
+    assert "SCENEVOICE_LOCAL_HTTP_DESIGN_URL" in bad_design_url
+
+    # Invalid model_override (blank or non-printable) fails closed without falling back.
+    for bad_override in ("", "   ", "bad\nmodel"):
+        err = find_local_http_design(
+            {
+                **base_env,
+                "SCENEVOICE_LOCAL_HTTP_URL": "http://127.0.0.1:8000",
+                "SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL": "good-design-model",
+            },
+            model_override=bad_override,
+        )
+        assert isinstance(err, str) and "__stub_unimplemented__" not in err
+
+    # Invalid DESIGN_MODEL fails closed without falling back to valid MODEL.
+    bad_design_model = find_local_http_design(
+        {
+            **base_env,
+            "SCENEVOICE_LOCAL_HTTP_URL": "http://127.0.0.1:8000",
+            "SCENEVOICE_LOCAL_HTTP_MODEL": "good-shared-model",
+            "SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL": "bad\nmodel",
+        }
+    )
+    assert isinstance(bad_design_model, str) and "__stub_unimplemented__" not in bad_design_model
+    assert "SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL" in bad_design_model
+
+    # Unset DESIGN_MODEL + invalid MODEL fails closed without falling back to "tts-1".
+    bad_shared_model = find_local_http_design(
+        {
+            **base_env,
+            "SCENEVOICE_LOCAL_HTTP_URL": "http://127.0.0.1:8000",
+            "SCENEVOICE_LOCAL_HTTP_MODEL": "bad\nmodel",
+        }
+    )
+    assert isinstance(bad_shared_model, str) and "__stub_unimplemented__" not in bad_shared_model
+    assert "SCENEVOICE_LOCAL_HTTP_MODEL" in bad_shared_model
+
+
+def test_p0_design_local_http_payload_keyless_and_raw_validated_wav(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # P0 / security (key leak): POST /v1/audio/speech sends VoiceDesign JSON omitting voice/ref_audio/ref_text,
+    # never sends Authorization, enforces 25 MiB cap constant, and returns raw validated WAV without resampling.
+    assert LOCAL_HTTP_DESIGN_MAX_BYTES == 25 * 1024 * 1024
+
+    seen: list[tuple[dict[str, str], dict[str, Any]]] = []
+    raw_reply = _float32_wav(sample_rate=16000, frames=400)
+
+    def handler(method, path, headers, body):
+        assert method == "POST" and path == "/v1/audio/speech"
+        seen.append(({k.lower(): v for k, v in headers.items()}, json.loads(body.decode("utf-8"))))
+        return 200, {"Content-Type": "audio/wav"}, raw_reply
+
+    def forbid_normalize(*args: Any, **kwargs: Any) -> bytes:
+        raise AssertionError("design_local_http must not call wav_to_24k_mono_ceiling")
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-secret-never-send")
+    monkeypatch.setattr(local_http_mod, "wav_to_24k_mono_ceiling", forbid_normalize)
+
+    with _http_stub(handler) as port:
+        res = design_local_http(
+            f"http://127.0.0.1:{port}/v1",
+            "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+            "The morning sun rose quietly.",
+            "Warm baritone narrator with gentle cadence",
+        )
+
+    assert res == raw_reply
+    assert len(seen) == 1
+    headers, payload = seen[0]
+    assert "authorization" not in headers
+    assert payload == {
+        "model": "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+        "input": "The morning sun rose quietly.",
+        "response_format": "wav",
+        "instructions": "Warm baritone narrator with gentle cadence",
+        "instruct": "Warm baritone narrator with gentle cadence",
+        "task_type": "VoiceDesign",
+    }
+    for omitted in ("voice", "ref_audio", "ref_text"):
+        assert omitted not in payload
+
+
+def test_p0_design_local_http_rejects_blank_prompt_and_text_without_socket(no_sockets: None) -> None:
+    # P0: blank prompt or blank text returns invalid_input before opening any socket.
+    blank_prompt = design_local_http("http://127.0.0.1:8000", "tts-1", "Hello world.", "   \t ")
+    assert isinstance(blank_prompt, LocalHttpError)
+    assert blank_prompt.kind == "invalid_input" and blank_prompt.status is None
+
+    blank_text = design_local_http("http://127.0.0.1:8000", "tts-1", "  \n ", "Warm narrator")
+    assert isinstance(blank_text, LocalHttpError)
+    assert blank_text.kind == "invalid_input" and blank_text.status is None
+
+
+def test_security_design_local_http_enforces_loopback_redirect_cap_wav_bounds_and_error_kinds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # P0 / security (loopback perimeter, bounded memory): design_local_http rejects non-loopback URLs,
+    # refuses redirects, enforces LOCAL_HTTP_DESIGN_MAX_BYTES and _check_wav_bounds, and maps 5xx/4xx kinds.
+    bad_url = design_local_http("https://example.com", "tts-1", "Hello.", "Warm narrator")
+    assert isinstance(bad_url, LocalHttpError)
+    assert bad_url.kind == "other" and bad_url.status is None
+    assert "http://" in bad_url.message and "__stub_unimplemented__" not in bad_url.message
+
+    responses = iter(
+        [
+            (302, {"Location": "http://example.com/evil"}, b""),
+            (503, {}, b"unavailable"),
+            (404, {}, b"model not found"),
+            (200, {"Content-Type": "audio/wav"}, _pcm16_wav(sample_rate=24000, frames=200)),
+            (200, {"Content-Type": "audio/wav"}, b""),
+            (200, {"Content-Type": "audio/wav"}, b"not-a-wav"),
+            (200, {"Content-Type": "audio/wav"}, _pcm16_wav(sample_rate=1, frames=10)),
+        ]
+    )
+
+    def handler(method, path, headers, body):
+        return next(responses)
+
+    with _http_stub(handler) as port:
+        url = f"http://127.0.0.1:{port}"
+        r_redir = design_local_http(url, "tts-1", "Hello.", "Warm narrator")
+        assert isinstance(r_redir, LocalHttpError) and r_redir.status == 302 and r_redir.kind == "other"
+
+        r_503 = design_local_http(url, "tts-1", "Hello.", "Warm narrator")
+        assert isinstance(r_503, LocalHttpError) and r_503.status == 503 and r_503.kind == "provider_down"
+
+        r_404 = design_local_http(url, "tts-1", "Hello.", "Warm narrator")
+        assert isinstance(r_404, LocalHttpError) and r_404.status == 404 and r_404.kind == "other"
+
+        monkeypatch.setattr(local_http_mod, "LOCAL_HTTP_DESIGN_MAX_BYTES", 64)
+        r_cap = design_local_http(url, "tts-1", "Hello.", "Warm narrator")
+        assert isinstance(r_cap, LocalHttpError) and r_cap.status == 200 and r_cap.kind == "other"
+        assert "exceeded" in r_cap.message.lower()
+
+        monkeypatch.undo()
+        for _ in range(3):
+            r_bad_wav = design_local_http(url, "tts-1", "Hello.", "Warm narrator")
+            assert isinstance(r_bad_wav, LocalHttpError) and r_bad_wav.status == 200 and r_bad_wav.kind == "other"

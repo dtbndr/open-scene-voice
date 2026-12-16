@@ -279,13 +279,16 @@ def test_p0_speak_validates_model_readiness_voice_and_instruction_before_key_or_
     broken_keys = tmp_path / "keys.env"
     broken_keys.write_bytes(b"\x00\xffbroken")
     rec = Recorder()
+    run_env = dict(env)
+    if model == "local-http":
+        run_env["SCENEVOICE_TOOLS_FILE"] = str(tmp_path / "missing-tools.env")
     code, err, out = _run(
         tmp_path,
         rec,
         model=model,
         voice=voice,
         instruction=instruction,
-        env=env,
+        env=run_env,
         key_file_path=broken_keys,
         progress_mode="json",
     )

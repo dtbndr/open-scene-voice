@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import math
 import socket
@@ -17,14 +19,21 @@ from scenevoice_local.multipart import (
     parse_multipart_form,
 )
 from scenevoice_local.offline import ClientInputError
+from scenevoice_local.wav_codec import decode_reference_wav_float32
 
 MAX_URI_BYTES: int = 65536
 MAX_TTS_BODY_BYTES: int = 64 * 1024
+MAX_CLONING_TTS_BODY_BYTES: int = 4 * 1024 * 1024
+MAX_REFERENCE_AUDIO_WAV_BYTES: int = 2 * 1024 * 1024
 MAX_ASR_BODY_BYTES: int = 105 * 1024 * 1024
 MAX_ASR_WAV_BYTES: int = 100 * 1024 * 1024
 REQUEST_TIMEOUT_SECONDS: float = 30.0
 MIN_SPEED: float = 0.5
 MAX_SPEED: float = 2.0
+
+
+class _PayloadTooLargeError(ValueError):
+    """Raised when a decoded request payload exceeds its size limit (maps to HTTP 413)."""
 
 VALID_MODES: frozenset[str] = frozenset({"all", "tts", "asr"})
 ASR_MODEL_ALIASES: frozenset[str] = frozenset({"whisper-1", "base.en", "default"})
@@ -44,7 +53,9 @@ def _json_bytes(payload: dict[str, Any]) -> bytes:
     return json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
 
 
-def _validate_speech_request(payload: dict[str, Any], model: Any) -> tuple[str, str | None, float]:
+def _validate_speech_request(
+    payload: dict[str, Any], model: Any
+) -> tuple[str, str | None, float, Any, int | None, str | None]:
     allowed_models = {"tts-1", "default", model.id}
     if model.pack is not None:
         allowed_models.add(model.pack)
@@ -57,15 +68,22 @@ def _validate_speech_request(payload: dict[str, Any], model: Any) -> tuple[str, 
     if not isinstance(text, str) or not text.strip():
         raise ClientInputError("Field 'input' must be a non-blank string")
 
+    supports_cloning = bool(getattr(model, "supports_cloning", False))
+
     raw_voice = payload.get("voice")
     voice: str | None = None
     if raw_voice is not None:
         if not isinstance(raw_voice, str):
             raise ClientInputError("Field 'voice' must be a string")
-        valid_single = model.n_speakers == 1 and raw_voice in ("default", "0")
-        if raw_voice not in model.speaker_map and not valid_single:
-            raise ClientInputError(f"Unknown voice {raw_voice!r}")
-        voice = raw_voice
+        if supports_cloning:
+            if not raw_voice.strip():
+                raise ClientInputError("Field 'voice' must not be blank")
+            voice = raw_voice
+        else:
+            valid_single = model.n_speakers == 1 and raw_voice in ("default", "0")
+            if raw_voice not in model.speaker_map and not valid_single:
+                raise ClientInputError(f"Unknown voice {raw_voice!r}")
+            voice = raw_voice
 
     raw_fmt = payload.get("response_format")
     if raw_fmt is not None and raw_fmt != "wav":
@@ -80,7 +98,31 @@ def _validate_speech_request(payload: dict[str, Any], model: Any) -> tuple[str, 
         if not math.isfinite(speed) or speed < MIN_SPEED or speed > MAX_SPEED:
             raise ClientInputError("Field 'speed' must be a finite number in [0.5, 2.0]")
 
-    return text, voice, speed
+    raw_ref_text = payload.get("reference_text")
+    if raw_ref_text is not None and not isinstance(raw_ref_text, str):
+        raise ClientInputError("Field 'reference_text' must be a string or null")
+    ref_text: str | None = raw_ref_text
+
+    ref_samples: Any = None
+    ref_sample_rate: int | None = None
+    raw_ref_audio = payload.get("reference_audio")
+    if not supports_cloning:
+        if raw_ref_audio is not None:
+            raise ClientInputError("Field 'reference_audio' is not supported by this model")
+    else:
+        if not isinstance(raw_ref_audio, str) or not raw_ref_audio.strip():
+            raise ClientInputError("Field 'reference_audio' must be a non-empty base64 string")
+        try:
+            ref_wav_bytes = base64.b64decode(raw_ref_audio.encode("ascii"), validate=True)
+        except (UnicodeEncodeError, binascii.Error, ValueError) as exc:
+            raise ClientInputError(f"Invalid base64 in 'reference_audio': {exc}") from exc
+        if len(ref_wav_bytes) > MAX_REFERENCE_AUDIO_WAV_BYTES:
+            raise _PayloadTooLargeError(
+                f"Decoded reference_audio exceeds {MAX_REFERENCE_AUDIO_WAV_BYTES} bytes"
+            )
+        ref_samples, ref_sample_rate = decode_reference_wav_float32(ref_wav_bytes)
+
+    return text, voice, speed, ref_samples, ref_sample_rate, ref_text
 
 
 class LocalHttpServer(ThreadingHTTPServer):
@@ -201,6 +243,8 @@ class _LocalRequestHandler(BaseHTTPRequestHandler):
                 "speakers": list(m.speakers), "default_speaker": m.default_speaker,
                 "model_type": m.model_type, "language": m.language,
                 "sample_rate": m.sample_rate, "supports_instructions": False,
+                "supports_cloning": bool(getattr(m, "supports_cloning", False)),
+                "requires_espeak": bool(getattr(m, "requires_espeak", True)),
             })
         if srv.asr_engine is not None:
             entries.append({"id": "base.en", "object": "model", "kind": "asr"})
@@ -210,7 +254,9 @@ class _LocalRequestHandler(BaseHTTPRequestHandler):
         srv = cast(LocalHttpServer, self.server)
         if srv.tts_engine is None:
             return self._send_json_error(404, "TTS endpoint is disabled in this mode", "not_found")
-        if (raw_body := self._read_post_body(MAX_TTS_BODY_BYTES)) is None:
+        supports_cloning = bool(getattr(srv.tts_engine.model, "supports_cloning", False))
+        max_body = MAX_CLONING_TTS_BODY_BYTES if supports_cloning else MAX_TTS_BODY_BYTES
+        if (raw_body := self._read_post_body(max_body)) is None:
             return
         try:
             payload = json.loads(raw_body.decode("utf-8"))
@@ -219,9 +265,23 @@ class _LocalRequestHandler(BaseHTTPRequestHandler):
         if not isinstance(payload, dict):
             return self._send_json_error(400, "JSON request body must be an object")
         try:
-            text, voice, speed = _validate_speech_request(payload, srv.tts_engine.model)
+            text, voice, speed, ref_samples, ref_sr, ref_text = _validate_speech_request(
+                payload, srv.tts_engine.model
+            )
             with srv.inference_lock:
-                wav_bytes = srv.tts_engine.synthesize(text, voice=voice, speed=speed)
+                if supports_cloning:
+                    wav_bytes = srv.tts_engine.synthesize(
+                        text,
+                        voice=voice,
+                        speed=speed,
+                        reference_audio=ref_samples,
+                        reference_sample_rate=ref_sr,
+                        reference_text=ref_text,
+                    )
+                else:
+                    wav_bytes = srv.tts_engine.synthesize(text, voice=voice, speed=speed)
+        except _PayloadTooLargeError as exc:
+            return self._send_json_error(413, str(exc), "payload_too_large")
         except ClientInputError as exc:
             return self._send_json_error(400, str(exc))
         except Exception:

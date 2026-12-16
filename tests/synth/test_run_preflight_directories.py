@@ -1,5 +1,6 @@
 """run_preflight steps 5-7 for a full run: output checks in order, collisions, the audio folder, the result."""
 
+import json
 import os
 import stat
 import sys
@@ -238,3 +239,126 @@ def test_scene_scene_mode_skips_collision_check_and_creation(tmp_path, out, monk
     assert calls == []
     assert isinstance(scene_run(tmp_path, out, scene=None), str)  # a full run does collide
     assert calls == ["find_collisions"]
+
+
+_REF_A = "c" * 64
+_REF_B = "d" * 64
+
+
+def _write_record_json(out, scenes):
+    (out / "synth_record.json").write_text(json.dumps({"scenes": scenes}), encoding="utf-8")
+
+
+def _custom_scene_dict(ordinal=1, *, voice="custom:alice", ref_sha=_REF_A, ref_text=None):
+    return {
+        "ordinal": ordinal,
+        "sha256": "a" * 64,
+        "voice": voice,
+        "model": "local-kokoro",
+        "instruction": None,
+        "alignment": None,
+        "voice_ref_sha256": ref_sha,
+        "voice_ref_text": ref_text,
+    }
+
+
+def _plain_scene_dict(ordinal=1, *, voice="af_heart"):
+    return {
+        "ordinal": ordinal,
+        "sha256": "a" * 64,
+        "voice": voice,
+        "model": "local-kokoro",
+        "instruction": None,
+        "alignment": None,
+    }
+
+
+@pytest.mark.parametrize("empty_file", [False, True], ids=["missing-record", "empty-record"])
+def test_p0_scene_preflight_fail_closed_when_custom_voice_record_missing_or_empty(tmp_path, out, empty_file):
+    # P0: --scene N with custom: voice fails closed (no warning note) when synth_record.json is missing or empty.
+    if empty_file:
+        _write_record_json(out, [])
+    notes = []
+    settings = RecordSettings("custom:alice", "local-kokoro", None, voice_ref_sha256=_REF_A, voice_ref_text=None)
+    result = scene_run(tmp_path, out, scene=2, settings=settings, note=notes.append)
+    assert isinstance(result, str) and "synth_record.json" in result
+    assert notes == []
+
+
+def test_p0_scene_preflight_fail_closed_on_custom_voice_provenance_mismatch(tmp_path, out):
+    # P0: --scene N with ordinal in synth_record.json fails closed when voice_ref_sha256 or voice_ref_text differs.
+    _write_record_json(out, [_custom_scene_dict(2, ref_sha=_REF_A, ref_text="Old.")])
+    bad_sha = RecordSettings("custom:alice", "local-kokoro", None, voice_ref_sha256=_REF_B, voice_ref_text="Old.")
+    res_sha = scene_run(tmp_path, out, scene=2, settings=bad_sha)
+    assert isinstance(res_sha, str) and "voice_ref_sha256" in res_sha
+
+    bad_text = RecordSettings("custom:alice", "local-kokoro", None, voice_ref_sha256=_REF_A, voice_ref_text="New.")
+    res_text = scene_run(tmp_path, out, scene=2, settings=bad_text)
+    assert isinstance(res_text, str) and "voice_ref_text" in res_text
+
+
+@pytest.mark.parametrize(
+    ("existing_scenes", "settings"),
+    [
+        pytest.param(
+            [_custom_scene_dict(1)],
+            RecordSettings("custom:alice", "local-kokoro", None, voice_ref_sha256=_REF_A, voice_ref_text=None),
+            id="custom-to-custom-untracked-wav",
+        ),
+        pytest.param(
+            [_plain_scene_dict(1)],
+            RecordSettings("custom:alice", "local-kokoro", None, voice_ref_sha256=_REF_A, voice_ref_text=None),
+            id="forward-custom-settings-plain-record-untracked-wav",
+        ),
+        pytest.param(
+            [_custom_scene_dict(1)],
+            RecordSettings("af_heart", "local-kokoro", None),
+            id="reverse-plain-settings-custom-record-untracked-wav",
+        ),
+    ],
+)
+def test_p0_scene_preflight_fail_closed_on_untracked_audio_both_directions(tmp_path, out, existing_scenes, settings):
+    # P0: fail-closed --scene N refuses untracked audio/NNN.wav on disk in both forward and reverse custom: directions.
+    _write_record_json(out, existing_scenes)
+    (out / "audio" / wav_name(2)).write_bytes(b"untracked")
+    notes = []
+    result = scene_run(tmp_path, out, scene=2, settings=settings, note=notes.append)
+    assert isinstance(result, str) and "audio/002.wav" in result
+    assert notes == []
+
+
+def test_p0_scene_preflight_voice_the_rest_checks_every_existing_entry_both_directions(tmp_path, out):
+    # P0: fail-closed "voice the rest" (absent from record & disk) succeeds iff settings match every existing entry.
+    _write_record_json(out, [_custom_scene_dict(1, ref_sha=_REF_A, ref_text="Ref.")])
+    notes = []
+    matching = RecordSettings("custom:alice", "local-kokoro", None, voice_ref_sha256=_REF_A, voice_ref_text="Ref.")
+    ok = scene_run(tmp_path, out, scene=2, settings=matching, note=notes.append)
+    assert isinstance(ok, PreflightResult)
+    assert notes == []
+
+    drifted = RecordSettings("custom:alice", "local-kokoro", None, voice_ref_sha256=_REF_B, voice_ref_text="Ref.")
+    res_drift = scene_run(tmp_path, out, scene=2, settings=drifted)
+    assert isinstance(res_drift, str) and "voice_ref_sha256" in res_drift
+
+    # Reverse direction: non-custom settings against a pack with an existing custom: entry.
+    plain_settings = RecordSettings("af_heart", "local-kokoro", None)
+    res_rev = scene_run(tmp_path, out, scene=2, settings=plain_settings)
+    assert isinstance(res_rev, str) and 'voice recorded "custom:alice"' in res_rev
+
+    # Forward direction: custom: settings against a pack with an existing non-custom entry.
+    _write_record_json(out, [_plain_scene_dict(1)])
+    res_fwd = scene_run(tmp_path, out, scene=2, settings=matching)
+    assert isinstance(res_fwd, str) and 'voice recorded "af_heart"' in res_fwd
+
+
+def test_p1_scene_preflight_preserves_non_custom_notes(tmp_path, out):
+    # P1: non-custom --scene N retains warning-note behavior when neither settings nor existing entries use custom:.
+    plain = RecordSettings("af_heart", "local-kokoro", None)
+    notes_missing = []
+    assert isinstance(scene_run(tmp_path, out, scene=2, settings=plain, note=notes_missing.append), PreflightResult)
+    assert len(notes_missing) == 1 and "synth_record.json is missing" in notes_missing[0]
+
+    _write_record_json(out, [_plain_scene_dict(1)])
+    notes_absent = []
+    assert isinstance(scene_run(tmp_path, out, scene=2, settings=plain, note=notes_absent.append), PreflightResult)
+    assert len(notes_absent) == 1 and "no settings recorded for scene 2" in notes_absent[0]

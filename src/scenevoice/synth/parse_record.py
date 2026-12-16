@@ -33,7 +33,13 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 def _entry(item: object, previous: int) -> RecordEntry | None:
     if not isinstance(item, dict):
         return None
-    expected_keys = _KEYS | {"custom_model"} if item.get("model") == "local-custom" else _KEYS
+    raw_voice = item.get("voice")
+    is_custom_voice = isinstance(raw_voice, str) and raw_voice.startswith("custom:")
+    expected_keys = _KEYS
+    if item.get("model") == "local-custom":
+        expected_keys = expected_keys | {"custom_model"}
+    if is_custom_voice:
+        expected_keys = expected_keys | {"voice_ref_sha256", "voice_ref_text"}
     if set(item) != expected_keys:
         return None
     ordinal, sha256, voice, model = (item[k] for k in ("ordinal", "sha256", "voice", "model"))
@@ -57,6 +63,17 @@ def _entry(item: object, previous: int) -> RecordEntry | None:
         if not isinstance(raw_custom, str) or is_text_blank(raw_custom):
             return None
         custom_model = raw_custom
+    voice_ref_sha256: str | None = None
+    voice_ref_text: str | None = None
+    if is_custom_voice:
+        raw_ref_sha = item["voice_ref_sha256"]
+        if not isinstance(raw_ref_sha, str) or _SHA256.fullmatch(raw_ref_sha) is None:
+            return None
+        raw_ref_text = item["voice_ref_text"]
+        if raw_ref_text is not None and not isinstance(raw_ref_text, str):
+            return None
+        voice_ref_sha256 = raw_ref_sha
+        voice_ref_text = raw_ref_text
     if instruction is not None and not spec.accepts_instruction:
         return None
     alignment: SceneAlignment | None = None
@@ -81,7 +98,17 @@ def _entry(item: object, previous: int) -> RecordEntry | None:
             alignment = accepted_word
     elif item["alignment"] is not None:
         return None
-    return RecordEntry(ordinal, sha256, voice, model, instruction, alignment, custom_model)
+    return RecordEntry(
+        ordinal,
+        sha256,
+        voice,
+        model,
+        instruction,
+        alignment,
+        custom_model,
+        voice_ref_sha256,
+        voice_ref_text,
+    )
 
 
 def parse_record(data: bytes) -> tuple[RecordEntry, ...] | Violation:

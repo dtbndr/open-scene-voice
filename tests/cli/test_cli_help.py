@@ -68,7 +68,7 @@ def test_command_help(command, capsys):
 
 
 def test_synth_help_lists_all_models():
-    assert len(MODELS) == 11 and len(VOICES) == 30
+    assert len(MODELS) == 12 and len(VOICES) == 30
 
 
 def test_pack_help_shows_plan_dir_shape_on_the_first_line(capsys):

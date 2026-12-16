@@ -4,7 +4,7 @@ A local CLI that turns a scene-marked creator script into a DaVinci Resolve time
 
 ## Usage
 
-The pipeline is `plan`, `synth`, `align`, `pack`, run in that order. Keep the plan file: `synth`, `align` and `pack` all read it. The other commands (`beats`, `keys`, `speak`, `tools`, `web`) are in the [command reference](docs/cli.md).
+The pipeline is `plan`, `synth`, `align`, `pack`, run in that order. Keep the plan file: `synth`, `align` and `pack` all read it. The other commands (`beats`, `keys`, `speak`, `tools`, `voices`, `web`) are in the [command reference](docs/cli.md).
 
 ```bash
 scenevoice plan sample/scripts/short.md > plan.json

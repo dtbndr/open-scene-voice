@@ -449,3 +449,115 @@ def test_p0_parse_record_rejects_word_alignment_for_non_openrouter_providers(mod
     }
     assert is_malformed(parse(item))
 
+
+REF_SHA = "c" * 64
+
+
+@pytest.mark.parametrize(
+    ("model", "extra", "expected_custom_model", "expected_ref_text"),
+    [
+        pytest.param("local-kokoro", {"voice_ref_text": "Reference line."}, None, "Reference line.", id="custom-voice-with-transcript"),
+        pytest.param("local-kokoro", {"voice_ref_text": None}, None, None, id="custom-voice-null-transcript"),
+        pytest.param(
+            "local-custom",
+            {"custom_model": "/packs/pocket-fp32", "voice_ref_text": "Ref."},
+            "/packs/pocket-fp32",
+            "Ref.",
+            id="local-custom-with-custom-voice",
+        ),
+    ],
+)
+def test_p0_parse_record_accepts_custom_voice_provenance_schema(
+    model, extra, expected_custom_model, expected_ref_text
+):
+    # P0: custom:<slug> entries require exact key-set with voice_ref_sha256 and voice_ref_text (plus custom_model on local-custom).
+    item = {
+        "ordinal": 1,
+        "sha256": SHA,
+        "voice": "custom:alice",
+        "model": model,
+        "instruction": None,
+        "alignment": None,
+        "voice_ref_sha256": REF_SHA,
+        **extra,
+    }
+    parsed = parse(item)
+    assert isinstance(parsed, tuple)
+    assert parsed[0] == RecordEntry(
+        ordinal=1,
+        sha256=SHA,
+        voice="custom:alice",
+        model=model,
+        instruction=None,
+        alignment=None,
+        custom_model=expected_custom_model,
+        voice_ref_sha256=REF_SHA,
+        voice_ref_text=expected_ref_text,
+    )
+    assert parse_record(serialize_record(parsed)) == parsed
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        pytest.param(
+            {
+                "ordinal": 1, "sha256": SHA, "voice": "custom:alice",
+                "model": "local-kokoro", "instruction": None, "alignment": None,
+                "voice_ref_text": None,
+            },
+            id="custom-voice-missing-sha256",
+        ),
+        pytest.param(
+            {
+                "ordinal": 1, "sha256": SHA, "voice": "custom:alice",
+                "model": "local-kokoro", "instruction": None, "alignment": None,
+                "voice_ref_sha256": REF_SHA,
+            },
+            id="custom-voice-missing-text",
+        ),
+        pytest.param(
+            {
+                "ordinal": 1, "sha256": SHA, "voice": "custom:alice",
+                "model": "local-kokoro", "instruction": None, "alignment": None,
+                "voice_ref_sha256": "BAD", "voice_ref_text": None,
+            },
+            id="custom-voice-bad-sha256",
+        ),
+        pytest.param(
+            {
+                "ordinal": 1, "sha256": SHA, "voice": "custom:alice",
+                "model": "local-kokoro", "instruction": None, "alignment": None,
+                "voice_ref_sha256": None, "voice_ref_text": None,
+            },
+            id="custom-voice-null-sha256",
+        ),
+        pytest.param(
+            {
+                "ordinal": 1, "sha256": SHA, "voice": "custom:alice",
+                "model": "local-kokoro", "instruction": None, "alignment": None,
+                "voice_ref_sha256": REF_SHA, "voice_ref_text": 123,
+            },
+            id="custom-voice-non-string-text",
+        ),
+        pytest.param(
+            {
+                "ordinal": 1, "sha256": SHA, "voice": "af_heart",
+                "model": "local-kokoro", "instruction": None, "alignment": None,
+                "voice_ref_sha256": REF_SHA, "voice_ref_text": None,
+            },
+            id="non-custom-voice-forbids-provenance-keys",
+        ),
+        pytest.param(
+            {
+                "ordinal": 1, "sha256": SHA, "voice": 123,
+                "model": "local-kokoro", "instruction": None, "alignment": None,
+            },
+            id="non-string-voice-returns-malformed-without-error",
+        ),
+    ],
+)
+def test_p0_parse_record_rejects_invalid_custom_voice_provenance(item):
+    # P0: exact key-set and type validation rejects missing/bad provenance on custom: and forbids provenance on non-custom voices.
+    assert is_malformed(parse(item))
+

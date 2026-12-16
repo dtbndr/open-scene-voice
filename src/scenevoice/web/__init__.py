@@ -1,5 +1,6 @@
 from .absolute_keys_file import absolute_keys_file
 from .absolute_tools_file import absolute_tools_file
+from .absolute_voices_dir import absolute_voices_dir
 from .audio_file_name import audio_file_name
 from .audio_scan import AudioScan
 from .authenticate import authenticate
@@ -249,6 +250,7 @@ __all__ = [
     "ZipAdmission",
     "absolute_keys_file",
     "absolute_tools_file",
+    "absolute_voices_dir",
     "audio_file_name",
     "authenticate",
     "bind_runner",

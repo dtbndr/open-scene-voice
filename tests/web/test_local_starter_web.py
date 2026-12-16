@@ -15,7 +15,7 @@ from scenevoice.web.get_catalog import get_catalog
 from scenevoice.web.get_project_detail import get_project_detail
 from scenevoice.web.register_tools_routes import register_tools_routes
 from scenevoice.web.request import Request
-from scenevoice.web.tools_cache import ToolsCache
+from scenevoice.web.tools_cache import ToolsCache, _parse_starter_model
 
 
 def _wait_until(predicate: Any, timeout: float = 10.0) -> bool:
@@ -108,6 +108,8 @@ def test_p1_tools_cache_parses_and_exposes_starter_metadata_in_view(tmp_path):
                     "model_type": "kokoro",
                     "speakers": ["af_heart", "am_michael"],
                     "default_speaker": "af_heart",
+                    "supports_cloning": False,
+                    "requires_espeak": True,
                 }
             ],
             "espeak_ready": True,
@@ -118,6 +120,8 @@ def test_p1_tools_cache_parses_and_exposes_starter_metadata_in_view(tmp_path):
                 "model_type": "vits",
                 "speakers": ["speaker_0"],
                 "default_speaker": "speaker_0",
+                "supports_cloning": False,
+                "requires_espeak": True,
             },
             "custom_error": None,
         }
@@ -177,7 +181,7 @@ def test_p1_catalog_local_starter_per_model_readiness_voices_labels_and_zero_sub
     assert no_cache_body["local_http_aligner_checking"] is False
     assert no_cache_body["providers"]["local"] == {
         "id": "local",
-        "models": ["local-kokoro", "local-kitten", "local-piper", "local-custom"],
+        "models": ["local-kokoro", "local-kitten", "local-piper", "local-pocket", "local-custom"],
         "env_names": [],
         "voices": [],
         "accepts_custom_model": False,
@@ -186,12 +190,14 @@ def test_p1_catalog_local_starter_per_model_readiness_voices_labels_and_zero_sub
             "local-kokoro": False,
             "local-kitten": False,
             "local-piper": False,
+            "local-pocket": False,
             "local-custom": False,
         },
         "checking": False,
         "voices_by_model": {},
         "default_voices_by_model": {},
         "model_labels": {},
+        "cloning_by_model": {"local-pocket": "only"},
     }
 
     # 2. tools_cache supplied: test espeak_ready gating, per-model maps, custom label, and dual checking flags.
@@ -255,6 +261,7 @@ def test_p1_catalog_local_starter_per_model_readiness_voices_labels_and_zero_sub
             "local-kokoro": False,
             "local-kitten": False,
             "local-piper": False,
+            "local-pocket": False,
             "local-custom": False,
         }
 
@@ -303,6 +310,7 @@ def test_p1_catalog_local_starter_per_model_readiness_voices_labels_and_zero_sub
             "local-kokoro": True,
             "local-kitten": False,
             "local-piper": False,
+            "local-pocket": False,
             "local-custom": True,
         }
         assert cat_ready["voices_by_model"] == {
@@ -317,6 +325,7 @@ def test_p1_catalog_local_starter_per_model_readiness_voices_labels_and_zero_sub
             "local-kokoro": "Local \u2014 Kokoro",
             "local-kitten": "Local \u2014 Kitten",
             "local-piper": "Local \u2014 Piper",
+            "local-pocket": "Local \u2014 Pocket (Clone)",
             "local-custom": "Local \u2014 Custom (narrator-v1)",
         }
     finally:
@@ -451,3 +460,250 @@ def test_p1_tools_routes_put_delete_local_tts_model_rechecks_starter(tmp_path, m
         Request("DELETE", "/api/tools/SCENEVOICE_LOCAL_TTS_MODEL")
     ).status == 200
     assert started_checks == [("scenevoice-local",), ("scenevoice-local",)]
+
+
+def _wav_2s() -> bytes:
+    import io
+    import wave
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(24000)
+        wf.writeframes(b"\x00\x01" * 48000)
+    return buf.getvalue()
+
+
+def test_p1_tools_cache_parses_cloning_model_fields_and_validates_types():
+    # P1: _parse_starter_model accepts default_speaker=None only when supports_cloning=True,
+    # defaults omitted supports_cloning=False / requires_espeak=True, and rejects non-bool values.
+    pocket = _parse_starter_model(
+        {
+            "id": "pocket-en",
+            "pack": "pocket",
+            "model_type": "pocket",
+            "speakers": [],
+            "default_speaker": None,
+            "supports_cloning": True,
+            "requires_espeak": False,
+        }
+    )
+    assert pocket is not None
+    assert pocket.to_dict() == {
+        "id": "pocket-en",
+        "pack": "pocket",
+        "model_type": "pocket",
+        "speakers": [],
+        "default_speaker": None,
+        "supports_cloning": True,
+        "requires_espeak": False,
+    }
+    # default_speaker=None rejected when supports_cloning is False (or omitted).
+    assert (
+        _parse_starter_model(
+            {
+                "id": "kokoro-en",
+                "pack": "kokoro",
+                "model_type": "kokoro",
+                "speakers": ["af_heart"],
+                "default_speaker": None,
+            }
+        )
+        is None
+    )
+    # Non-bool supports_cloning / requires_espeak rejected.
+    assert (
+        _parse_starter_model(
+            {
+                "id": "pocket-en",
+                "pack": "pocket",
+                "model_type": "pocket",
+                "speakers": [],
+                "default_speaker": None,
+                "supports_cloning": 1,
+                "requires_espeak": False,
+            }
+        )
+        is None
+    )
+    assert (
+        _parse_starter_model(
+            {
+                "id": "kokoro-en",
+                "pack": "kokoro",
+                "model_type": "kokoro",
+                "speakers": ["af_heart"],
+                "default_speaker": "af_heart",
+                "requires_espeak": "yes",
+            }
+        )
+        is None
+    )
+
+
+def test_p1_catalog_local_pocket_and_cloning_custom_bypass_espeak_and_list_custom_voices(tmp_path):
+    # P1: GET /api/catalog gates installed on (not requires_espeak or espeak_ready) for pack and custom models,
+    # lists custom:<slug> voices from Voice Library for cloning models, and omits default_voices_by_model when default_speaker is None.
+    from scenevoice.voices import add_voice
+
+    voices_root = tmp_path / "voices"
+    src_wav = tmp_path / "alice.wav"
+    src_wav.write_bytes(_wav_2s())
+    env = {
+        "SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env"),
+        "SCENEVOICE_VOICES_DIR": str(voices_root),
+    }
+    add_voice("alice", src_wav, transcript="Hello.", env=env)
+
+    stub = tmp_path / "stub_cli.py"
+    payload_file = tmp_path / "payload.json"
+    stub.write_text(
+        "import json, sys\n"
+        "from pathlib import Path\n"
+        "args = sys.argv[1:]\n"
+        "tool = args[args.index('--tool') + 1]\n"
+        "if tool == 'scenevoice-local':\n"
+        f"    print(Path({str(payload_file)!r}).read_text(encoding='utf-8'))\n"
+        "    raise SystemExit(0)\n"
+        "print(json.dumps({'path': '/tmp/t.env', 'tools': [{'name': tool, 'available': False, 'path': None, 'message': 'no'}], 'settings': []}))\n",
+        encoding="utf-8",
+    )
+    payload_file.write_text(
+        json.dumps(
+            {
+                "path": "/tmp/t.env",
+                "tools": [
+                    {
+                        "name": "scenevoice-local",
+                        "available": True,
+                        "path": "/bin/scenevoice-local",
+                        "message": None,
+                        "models": [
+                            {
+                                "id": "kokoro-en",
+                                "pack": "kokoro",
+                                "model_type": "kokoro",
+                                "speakers": ["af_heart"],
+                                "default_speaker": "af_heart",
+                                "supports_cloning": False,
+                                "requires_espeak": True,
+                            },
+                            {
+                                "id": "pocket-en",
+                                "pack": "pocket",
+                                "model_type": "pocket",
+                                "speakers": [],
+                                "default_speaker": None,
+                                "supports_cloning": True,
+                                "requires_espeak": False,
+                            },
+                        ],
+                        "espeak_ready": False,
+                        "asr_ready": False,
+                        "custom_model": {
+                            "id": "my-pocket",
+                            "pack": None,
+                            "model_type": "pocket",
+                            "speakers": [],
+                            "default_speaker": None,
+                            "supports_cloning": True,
+                            "requires_espeak": False,
+                        },
+                        "custom_error": None,
+                    }
+                ],
+                "settings": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    cache = ToolsCache(cwd=tmp_path, env=env, prefix=[sys.executable, str(stub)])
+    try:
+        cache.start_check(["scenevoice-local"])
+        assert _wait_until(lambda: cache.tool_state("scenevoice-local") == "ready", timeout=5.0)
+        resp = get_catalog(env, tools_cache=cache)["/api/catalog"]["GET"](Request("GET", "/api/catalog"))
+        assert resp.status == 200
+        local = json.loads(resp.body)["providers"]["local"]
+        assert local["installed"] == {
+            "local-kokoro": False,
+            "local-kitten": False,
+            "local-piper": False,
+            "local-pocket": True,
+            "local-custom": True,
+        }
+        assert local["voices_by_model"]["local-pocket"] == ["custom:alice"]
+        assert local["voices_by_model"]["local-custom"] == ["custom:alice"]
+        assert "local-pocket" not in local["default_voices_by_model"]
+        assert "local-custom" not in local["default_voices_by_model"]
+    finally:
+        cache.shutdown()
+
+
+def test_p1_catalog_degrades_cleanly_when_voice_library_is_corrupt(tmp_path):
+    # P1: GET /api/catalog catches VoiceLibraryError from list_voices and returns HTTP 200 with [] instead of 500.
+    bad_voices = tmp_path / "not_a_dir"
+    bad_voices.write_text("corrupt", encoding="utf-8")
+    env = {
+        "SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env"),
+        "SCENEVOICE_VOICES_DIR": str(bad_voices),
+    }
+
+    stub = tmp_path / "stub_cli.py"
+    payload_file = tmp_path / "payload.json"
+    stub.write_text(
+        "import json, sys\n"
+        "from pathlib import Path\n"
+        "args = sys.argv[1:]\n"
+        "tool = args[args.index('--tool') + 1]\n"
+        "if tool == 'scenevoice-local':\n"
+        f"    print(Path({str(payload_file)!r}).read_text(encoding='utf-8'))\n"
+        "    raise SystemExit(0)\n"
+        "print(json.dumps({'path': '/tmp/t.env', 'tools': [{'name': tool, 'available': False, 'path': None, 'message': 'no'}], 'settings': []}))\n",
+        encoding="utf-8",
+    )
+    payload_file.write_text(
+        json.dumps(
+            {
+                "path": "/tmp/t.env",
+                "tools": [
+                    {
+                        "name": "scenevoice-local",
+                        "available": True,
+                        "path": "/bin/scenevoice-local",
+                        "message": None,
+                        "models": [
+                            {
+                                "id": "pocket-en",
+                                "pack": "pocket",
+                                "model_type": "pocket",
+                                "speakers": [],
+                                "default_speaker": None,
+                                "supports_cloning": True,
+                                "requires_espeak": False,
+                            }
+                        ],
+                        "espeak_ready": False,
+                        "asr_ready": False,
+                        "custom_model": None,
+                        "custom_error": None,
+                    }
+                ],
+                "settings": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    cache = ToolsCache(cwd=tmp_path, env=env, prefix=[sys.executable, str(stub)])
+    try:
+        cache.start_check(["scenevoice-local"])
+        assert _wait_until(lambda: cache.tool_state("scenevoice-local") == "ready", timeout=5.0)
+        resp = get_catalog(env, tools_cache=cache)["/api/catalog"]["GET"](Request("GET", "/api/catalog"))
+        assert resp.status == 200
+        local = json.loads(resp.body)["providers"]["local"]
+        assert local["installed"]["local-pocket"] is True
+        assert local["voices_by_model"]["local-pocket"] == []
+    finally:
+        cache.shutdown()

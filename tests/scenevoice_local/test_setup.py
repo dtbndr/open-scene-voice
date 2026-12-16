@@ -617,3 +617,53 @@ def test_p0_setup_fails_when_asr_download_leaves_incomplete_snapshot(
             tts="kokoro",
             https_handler=_StubHttpsHandler({kokoro_pack.url: (200, {}, kokoro_tar)}),
         )
+
+
+def _make_pocket_tar_bz2(root_name: str) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:bz2") as tf:
+        files = [
+            (f"{root_name}/lm_flow.int8.onnx", b"f"),
+            (f"{root_name}/lm_main.int8.onnx", b"m"),
+            (f"{root_name}/encoder.int8.onnx", b"e"),
+            (f"{root_name}/decoder.int8.onnx", b"d"),
+            (f"{root_name}/text_conditioner.int8.onnx", b"t"),
+            (f"{root_name}/vocab.json", b"{}"),
+            (f"{root_name}/token_scores.json", b"{}"),
+        ]
+        for name, data in files:
+            info = tarfile.TarInfo(name=name)
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def test_p0_setup_pocket_skips_espeak_staging_and_path_length_check(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P0: setup with tts='pocket' skips ESPEAK_MAX_PATH_LEN check and _stage_espeak_data when requires_espeak=False."""
+    # Deep path exceeding ESPEAK_MAX_PATH_LEN (140 chars)
+    nested = tmp_path
+    while len(str((nested / "espeak-ng-data").resolve())) <= ESPEAK_MAX_PATH_LEN:
+        nested = nested / ("p" * 25)
+    assert len(str((nested / "espeak-ng-data").resolve())) > ESPEAK_MAX_PATH_LEN
+
+    # Remove espeakng_loader so any attempt to stage espeak would fail
+    monkeypatch.setitem(sys.modules, "espeakng_loader", None)  # type: ignore[arg-type]
+
+    pocket_dir_name = "sherpa-onnx-pocket-tts-int8-2026-01-26"
+    pocket_url = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/{pocket_dir_name}.tar.bz2"
+    tar_bytes = _make_pocket_tar_bz2(pocket_dir_name)
+    handler = _StubHttpsHandler({pocket_url: (200, {}, tar_bytes)})
+
+    result = run_setup(data_dir=nested, tts="pocket", skip_asr=True, https_handler=handler)
+    assert result.tts_pack == "pocket"
+    assert result.tts_model_id == pocket_dir_name
+    assert result.tts_downloaded is True
+    assert result.espeak_staged is False
+    assert not espeak_data_dir(nested).exists()
+    assert read_config(nested)["default_tts"] == pocket_dir_name
+    discovered = discover_tts_model(tts_models_dir(nested) / pocket_dir_name)
+    assert discovered.model_type == "pocket"
+    assert discovered.supports_cloning is True

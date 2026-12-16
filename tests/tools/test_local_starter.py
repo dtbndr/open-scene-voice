@@ -410,3 +410,142 @@ def test_p0_local_starter_server_win32_job_object_and_nested_job_fallback(
         "resume:4321",
         "send_signal:1",
     ]
+
+
+def test_p0_parse_model_cloning_espeak_and_nullable_default_speaker(tmp_path: Path) -> None:
+    # P0: _parse_model reads supports_cloning/requires_espeak/nullable default_speaker, defaults omitted booleans
+    # to (False, True), rejects non-bool flags and null default_speaker on non-cloning models, and to_wire_dict emits them.
+    user_bin = tmp_path / "user-bin"
+    payload = _sample_ws69_payload(
+        tts_models=[
+            {
+                "id": "pocket-tts-int8",
+                "pack": "pocket",
+                "path": "/data/svl/models/tts/pocket",
+                "model_type": "pocket",
+                "speakers": [],
+                "default_speaker": None,
+                "supports_cloning": True,
+                "requires_espeak": False,
+            },
+            {
+                "id": "legacy-kokoro",
+                "pack": "kokoro",
+                "path": "/data/svl/models/tts/kokoro",
+                "model_type": "kokoro",
+                "speakers": ["af_heart"],
+                "default_speaker": "af_heart",
+            },
+            {
+                "id": "bad-non-cloning-null-speaker",
+                "pack": "piper",
+                "path": "/data/svl/models/tts/piper",
+                "model_type": "vits",
+                "speakers": [],
+                "default_speaker": None,
+                "supports_cloning": False,
+                "requires_espeak": True,
+            },
+            {
+                "id": "bad-non-bool-cloning",
+                "pack": "kitten",
+                "path": "/data/svl/models/tts/kitten",
+                "model_type": "kitten",
+                "speakers": ["s0"],
+                "default_speaker": "s0",
+                "supports_cloning": 1,
+                "requires_espeak": True,
+            },
+            {
+                "id": "bad-non-bool-espeak",
+                "pack": "kitten",
+                "path": "/data/svl/models/tts/kitten2",
+                "model_type": "kitten",
+                "speakers": ["s0"],
+                "default_speaker": "s0",
+                "supports_cloning": False,
+                "requires_espeak": "false",
+            },
+        ]
+    )
+    _write_fake_starter(user_bin, f"import json; print(json.dumps({payload!r}))\n")
+    probe = probe_local_starter(_starter_env(user_bin, tmp_path))
+    assert [m.id for m in probe.models] == ["pocket-tts-int8", "legacy-kokoro"]
+    pocket, legacy = probe.models
+    assert pocket.default_speaker is None
+    assert pocket.supports_cloning is True
+    assert pocket.requires_espeak is False
+    assert pocket.to_wire_dict() == {
+        "id": "pocket-tts-int8",
+        "pack": "pocket",
+        "model_type": "pocket",
+        "speakers": [],
+        "default_speaker": None,
+        "supports_cloning": True,
+        "requires_espeak": False,
+    }
+    assert legacy.supports_cloning is False
+    assert legacy.requires_espeak is True
+    assert legacy.to_wire_dict() == {
+        "id": "legacy-kokoro",
+        "pack": "kokoro",
+        "model_type": "kokoro",
+        "speakers": ["af_heart"],
+        "default_speaker": "af_heart",
+        "supports_cloning": False,
+        "requires_espeak": True,
+    }
+
+
+def test_p0_probe_local_starter_espeak_gate3_per_model_readiness(tmp_path: Path) -> None:
+    # P0 (espeak gate 3): model m is ready iff (not m.requires_espeak or espeak_ready);
+    # "espeak-ng-data is not ready" is emitted only when models exist, none are ready, and not espeak_ready.
+    user_bin = tmp_path / "user-bin"
+    pocket_payload = _sample_ws69_payload(
+        espeak_ready=False,
+        asr_ready=False,
+        tts_models=[
+            {
+                "id": "pocket-tts-int8",
+                "pack": "pocket",
+                "path": "/data/svl/models/tts/pocket",
+                "model_type": "pocket",
+                "speakers": [],
+                "default_speaker": None,
+                "supports_cloning": True,
+                "requires_espeak": False,
+            }
+        ],
+    )
+    _write_fake_starter(user_bin, f"import json; print(json.dumps({pocket_payload!r}))\n")
+    probe_pocket = probe_local_starter(_starter_env(user_bin, tmp_path))
+    assert probe_pocket.available is True
+    assert probe_pocket.message is None
+
+    # Custom Pocket model (requires_espeak=False) also marks probe available without espeak.
+    custom_pocket_payload = _sample_ws69_payload(
+        espeak_ready=False,
+        asr_ready=False,
+        tts_models=[],
+        selected_tts={
+            "id": "pocket-fp32",
+            "pack": None,
+            "path": "/custom/pocket",
+            "model_type": "pocket",
+            "speakers": [],
+            "default_speaker": None,
+            "supports_cloning": True,
+            "requires_espeak": False,
+        },
+    )
+    _write_fake_starter(user_bin, f"import json; print(json.dumps({custom_pocket_payload!r}))\n")
+    probe_custom = probe_local_starter(_starter_env(user_bin, tmp_path, **{LOCAL_TTS_MODEL: "/custom/pocket"}))
+    assert probe_custom.available is True
+    assert probe_custom.message is None
+
+    # Espeak-requiring model only with espeak_ready=False -> unavailable with espeak message.
+    kokoro_only_payload = _sample_ws69_payload(espeak_ready=False, asr_ready=False)
+    _write_fake_starter(user_bin, f"import json; print(json.dumps({kokoro_only_payload!r}))\n")
+    probe_kokoro = probe_local_starter(_starter_env(user_bin, tmp_path))
+    assert probe_kokoro.available is False
+    assert probe_kokoro.message is not None and "espeak-ng-data is not ready" in probe_kokoro.message
