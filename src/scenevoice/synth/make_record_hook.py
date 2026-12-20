@@ -34,6 +34,7 @@ def make_record_hook(
             custom_model=settings.custom_model,
             voice_ref_sha256=settings.voice_ref_sha256,
             voice_ref_text=settings.voice_ref_text,
+            elevenlabs_voice_id=settings.elevenlabs_voice_id,
         )
         try:
             data = serialize_record([held[key] for key in sorted(held)])

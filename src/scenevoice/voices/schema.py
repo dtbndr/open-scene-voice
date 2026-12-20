@@ -12,6 +12,7 @@ VoiceSource = Literal["upload", "record", "design"]
 VALID_SOURCES: frozenset[str] = frozenset({"upload", "record", "design"})
 
 _SHA256_RE = re.compile(r"[0-9a-f]{64}", re.ASCII)
+_ELEVENLABS_KEYS = frozenset({"voice_id", "ref_sha256"})
 _REQUIRED_KEYS = frozenset(
     {
         "slug",
@@ -22,6 +23,7 @@ _REQUIRED_KEYS = frozenset(
         "sha256",
         "transcript",
         "design_prompt",
+        "elevenlabs",
     }
 )
 
@@ -51,6 +53,14 @@ class VoiceCorruptError(VoiceLibraryError):
 
 
 @dataclass(frozen=True)
+class ElevenLabsVoiceLink:
+    """Link metadata tying a local voice library entry to an ElevenLabs voice ID."""
+
+    voice_id: str
+    ref_sha256: str
+
+
+@dataclass(frozen=True)
 class VoiceRecord:
     """Metadata for a stored voice reference."""
 
@@ -62,6 +72,37 @@ class VoiceRecord:
     sha256: str
     transcript: str | None = None
     design_prompt: str | None = None
+    elevenlabs: ElevenLabsVoiceLink | None = None
+
+
+def _validate_elevenlabs_fields(
+    voice_id: object,
+    ref_sha256: object,
+    *,
+    error_cls: type[VoiceLibraryError],
+    context: str,
+) -> ElevenLabsVoiceLink:
+    if not isinstance(voice_id, str) or not voice_id.strip() or not voice_id.isprintable():
+        raise error_cls(f"{context} has invalid elevenlabs.voice_id")
+    if not isinstance(ref_sha256, str) or _SHA256_RE.fullmatch(ref_sha256) is None:
+        raise error_cls(f"{context} has invalid elevenlabs.ref_sha256")
+    return ElevenLabsVoiceLink(voice_id=voice_id, ref_sha256=ref_sha256)
+
+
+def validate_elevenlabs_link(
+    link: object,
+    *,
+    error_cls: type[VoiceLibraryError] = VoiceLibraryError,
+) -> ElevenLabsVoiceLink:
+    """Validate an ElevenLabsVoiceLink instance before persisting to voice.json."""
+    if not isinstance(link, ElevenLabsVoiceLink):
+        raise error_cls("elevenlabs link must be an ElevenLabsVoiceLink")
+    return _validate_elevenlabs_fields(
+        link.voice_id,
+        link.ref_sha256,
+        error_cls=error_cls,
+        context="elevenlabs link",
+    )
 
 
 def utc_now_iso() -> str:
@@ -71,6 +112,14 @@ def utc_now_iso() -> str:
 
 def record_to_dict(record: VoiceRecord) -> dict[str, object]:
     """Serialize a VoiceRecord to a JSON-compatible dictionary."""
+    elevenlabs_dict: dict[str, str] | None = (
+        None
+        if record.elevenlabs is None
+        else {
+            "voice_id": record.elevenlabs.voice_id,
+            "ref_sha256": record.elevenlabs.ref_sha256,
+        }
+    )
     return {
         "slug": record.slug,
         "name": record.name,
@@ -80,6 +129,7 @@ def record_to_dict(record: VoiceRecord) -> dict[str, object]:
         "sha256": record.sha256,
         "transcript": record.transcript,
         "design_prompt": record.design_prompt,
+        "elevenlabs": elevenlabs_dict,
     }
 
 
@@ -142,6 +192,24 @@ def record_from_dict(data: object, *, expected_slug: str) -> VoiceRecord:
     if design_prompt is not None and not isinstance(design_prompt, str):
         raise VoiceCorruptError(f"voice.json for {expected_slug!r} has invalid design_prompt")
 
+    el_raw = data["elevenlabs"]
+    elevenlabs: ElevenLabsVoiceLink | None
+    if el_raw is None:
+        elevenlabs = None
+    else:
+        if not isinstance(el_raw, dict):
+            raise VoiceCorruptError(f"voice.json for {expected_slug!r} elevenlabs must be an object or null")
+        if set(el_raw.keys()) != _ELEVENLABS_KEYS:
+            raise VoiceCorruptError(
+                f"voice.json for {expected_slug!r} elevenlabs must have exact keys {sorted(_ELEVENLABS_KEYS)}"
+            )
+        elevenlabs = _validate_elevenlabs_fields(
+            el_raw["voice_id"],
+            el_raw["ref_sha256"],
+            error_cls=VoiceCorruptError,
+            context=f"voice.json for {expected_slug!r}",
+        )
+
     return VoiceRecord(
         slug=slug,
         name=name,
@@ -151,4 +219,5 @@ def record_from_dict(data: object, *, expected_slug: str) -> VoiceRecord:
         sha256=sha256,
         transcript=transcript,
         design_prompt=design_prompt,
+        elevenlabs=elevenlabs,
     )

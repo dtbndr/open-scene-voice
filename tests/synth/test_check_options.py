@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from scenevoice.synth import run_synth
+from scenevoice.synth import check_custom_voice_syntax, run_synth
 from scenevoice.synth.check_elevenlabs_options import check_elevenlabs_options
 from scenevoice.synth.check_instruction import check_instruction
 from scenevoice.synth.check_model import check_model
@@ -79,6 +79,7 @@ def test_instruction_accepted_and_blank_or_unencodable_rejected():
 
 MODEL_MESSAGE = (
     "model must be one of google/gemini-3.8-flash-tts, google/gemini-3.8-flash-lite-tts, "
+    "fish-audio/s3-pro, "
     "deepgram-aura-2, deepgram-flux, eleven_flash_v2_5, eleven_v4, "
     "local-kokoro, local-kitten, local-piper, local-pocket, local-custom, local-http, "
     "or an OpenRouter author/slug model ID"
@@ -164,3 +165,26 @@ def test_elevenlabs_unencodable_voice(tmp_path):
 @pytest.mark.parametrize("voice", ["nope"])
 def test_check_voice_none_accepts_any_nonblank_encodable(voice):
     assert check_voice(voice, None) is None
+
+
+def test_p0_check_custom_voice_syntax_resolves_via_provider_spec_and_supports_overrides():
+    # P0: check_custom_voice_syntax with omitted supports_cloning queries ProviderSpec.cloning_support_for,
+    # falls back to False on unknown models, and honors explicit True/False/None overrides.
+    # Curated cloning-only OpenRouter model:
+    assert check_custom_voice_syntax("fish-audio/s3-pro", "custom:alice") is None
+    assert check_custom_voice_syntax("fish-audio/s3-pro", "Leda") is not None
+    # Non-cloning Gemini preset:
+    assert check_custom_voice_syntax("google/gemini-3.8-flash-tts", "Leda") is None
+    assert check_custom_voice_syntax("google/gemini-3.8-flash-tts", "custom:alice") is not None
+    # Dual-mode custom OpenRouter author/slug:
+    assert check_custom_voice_syntax("openai/tts-1", "custom:alice") is None
+    assert check_custom_voice_syntax("openai/tts-1", "alloy") is None
+    assert check_custom_voice_syntax("openai/tts-1", "custom:BAD SLUG") is not None
+    # Unknown model (provider_for_model returns None) falls back to False:
+    assert check_custom_voice_syntax("no-such-model", "alloy") is None
+    assert check_custom_voice_syntax("no-such-model", "custom:alice") is not None
+    # Explicit overrides take precedence (including explicit None on a cloning-only model):
+    assert check_custom_voice_syntax("fish-audio/s3-pro", "Leda", supports_cloning=None) is None
+    assert check_custom_voice_syntax("fish-audio/s3-pro", "custom:alice", supports_cloning=None) is None
+    assert check_custom_voice_syntax("fish-audio/s3-pro", "custom:alice", supports_cloning=False) is not None
+    assert check_custom_voice_syntax("google/gemini-3.8-flash-tts", "custom:alice", supports_cloning=True) is None

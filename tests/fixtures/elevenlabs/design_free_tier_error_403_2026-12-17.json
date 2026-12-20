@@ -1,0 +1,7 @@
+{
+  "detail": {
+    "status": "feature_unavailable",
+    "code": "feature_not_available",
+    "message": "Creating a voice through the API is only available on a paid plan."
+  }
+}

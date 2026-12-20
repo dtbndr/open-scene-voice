@@ -322,7 +322,16 @@ def test_p1_catalog_route_is_merged_by_run_web_and_equals_the_registry_voices(re
                 }
                 if name == "local"
                 else {
-                    **({"cloning_by_model": {"local-http": "both"}} if name == "local_http" else {}),
+                    **(
+                        {"cloning_by_model": dict(spec.cloning_by_model)}
+                        if spec.cloning_by_model is not None
+                        else {}
+                    ),
+                    **(
+                        {"custom_model_cloning": spec.custom_model_cloning}
+                        if spec.custom_model_cloning is not None
+                        else {}
+                    ),
                     **(
                         {"voices_by_model": {m: list(vs) for m, vs in spec.voices_by_model.items()}}
                         if spec.voices_by_model is not None

@@ -16,3 +16,4 @@ class RecordEntry:
     custom_model: str | None = None
     voice_ref_sha256: str | None = None
     voice_ref_text: str | None = None
+    elevenlabs_voice_id: str | None = None

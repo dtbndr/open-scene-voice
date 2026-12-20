@@ -10,6 +10,7 @@ from scenevoice.voices.normalize import (
 from scenevoice.voices.paths import validate_slug, voice_wav_path, voices_dir
 from scenevoice.voices.schema import (
     VALID_SOURCES,
+    ElevenLabsVoiceLink,
     InvalidVoiceSlugError,
     VoiceAlreadyExistsError,
     VoiceAudioError,
@@ -24,12 +25,16 @@ from scenevoice.voices.store import (
     add_voice,
     add_voice_bytes,
     check_add_voice_target,
+    check_remove_voice,
+    clear_voice_elevenlabs,
     get_voice,
     list_voices,
     remove_voice,
+    set_voice_elevenlabs,
 )
 
 __all__ = [
+    "ElevenLabsVoiceLink",
     "InvalidVoiceSlugError",
     "NormalizedWav",
     "VALID_SOURCES",
@@ -44,12 +49,15 @@ __all__ = [
     "add_voice",
     "add_voice_bytes",
     "check_add_voice_target",
+    "check_remove_voice",
+    "clear_voice_elevenlabs",
     "get_voice",
     "list_voices",
     "normalize_wav_bytes",
     "normalize_wav_file",
     "read_wav_file_bytes",
     "remove_voice",
+    "set_voice_elevenlabs",
     "validate_slug",
     "verify_normalized_wav_bytes",
     "voice_wav_path",

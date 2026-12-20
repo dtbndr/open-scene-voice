@@ -1,5 +1,8 @@
 // Voices workspace controller, layout nav, and SSR contracts (WS79 slice C).
 // Every test names its P0/P1 rule or named security criterion per AGENTS.md.
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
@@ -17,10 +20,15 @@ vi.mock('$app/navigation', () => ({
 
 import { api, voiceAudioUrl } from '../src/lib/api/client';
 import { ApiError } from '../src/lib/api/errors';
-import type { VoiceDesignResponse, VoiceRecord, VoicesView } from '../src/lib/api/types';
+import type { KeysView, VoiceDesignResponse, VoiceRecord, VoicesView } from '../src/lib/api/types';
 import { setPendingTryVoice, takePendingTryVoice } from '../src/lib/app.svelte';
+import KeysDialog from '../src/lib/components/KeysDialog.svelte';
+import KeysPanel from '../src/lib/components/KeysPanel.svelte';
+import VoiceAddCard from '../src/lib/components/VoiceAddCard.svelte';
 import VoiceDeleteDialog from '../src/lib/components/VoiceDeleteDialog.svelte';
+import VoiceElevenLabsDialog from '../src/lib/components/VoiceElevenLabsDialog.svelte';
 import VoicesPanel from '../src/lib/components/VoicesPanel.svelte';
+import { KeysModel } from '../src/lib/keys.svelte';
 import { Player, type AudioEventName, type AudioLike } from '../src/lib/player.svelte';
 import { SHELL_WORDS } from '../src/lib/shell/words';
 import type { EncodedVoiceAudio } from '../src/lib/voices/audio';
@@ -28,7 +36,9 @@ import {
   VOICE_DRAFT_ORDINAL,
   VOICE_LIBRARY_ORDINAL,
   VoicesController,
-  takeSelectedFile
+  hostedVoiceFailureView,
+  takeSelectedFile,
+  voiceElevenLabsState
 } from '../src/lib/voices/controller.svelte';
 import { VoiceRecorder } from '../src/lib/voices/recorder.svelte';
 import Layout from '../src/routes/+layout.svelte';
@@ -79,6 +89,7 @@ function sampleVoice(slug: string, overrides: Partial<VoiceRecord> = {}): VoiceR
     sha256: 'a'.repeat(64),
     transcript: null,
     design_prompt: null,
+    elevenlabs: null,
     ...overrides
   };
 }
@@ -214,18 +225,28 @@ describe('VoicesController state, payloads, playback, and teardown (WS79 C)', ()
 
     const preview: VoiceDesignResponse = {
       ok: true,
+      provider: 'local-http',
       id: 'preview1234',
       audio_url: '/api/voices/design/previews/preview1234.wav',
       duration_s: 3.4,
       sha256: 'b'.repeat(64),
       transcript: 'Default preview line.',
-      design_prompt: 'Crisp British documentary voice'
+      design_prompt: 'Crisp British documentary voice',
+      previews: [
+        {
+          id: 'preview1234',
+          index: 1,
+          audio_url: '/api/voices/design/previews/preview1234.wav',
+          duration_s: 3.4,
+          sha256: 'b'.repeat(64)
+        }
+      ]
     };
     designSpy.mockResolvedValueOnce(preview);
     await ctl.generateDesign();
 
     expect(designSpy).toHaveBeenCalledWith({ prompt: 'Crisp British documentary voice' });
-    expect(ctl.designPreview).toEqual(preview);
+    expect(ctl.designPreview).toEqual(preview.previews[0]);
 
     ctl.setName('Doc Voice');
     const savedDesign = sampleVoice('doc-voice', { name: 'Doc Voice', source: 'design' });
@@ -405,12 +426,22 @@ describe('VoicesController state, payloads, playback, and teardown (WS79 C)', ()
 
     resolveDesign({
       ok: true,
+      provider: 'local-http',
       id: 'preview999',
       audio_url: '/api/voices/design/previews/preview999.wav',
       duration_s: 3.1,
       sha256: 'c'.repeat(64),
       transcript: 'Hello.',
-      design_prompt: 'Calm studio voice'
+      design_prompt: 'Calm studio voice',
+      previews: [
+        {
+          id: 'preview999',
+          index: 1,
+          audio_url: '/api/voices/design/previews/preview999.wav',
+          duration_s: 3.1,
+          sha256: 'c'.repeat(64)
+        }
+      ]
     });
     await designPromise;
 
@@ -452,12 +483,22 @@ describe('VoicesController state, payloads, playback, and teardown (WS79 C)', ()
   it('P1: generateDesign collapses line breaks and tabs to single spaces on prompt, text, and model', async () => {
     const designSpy = vi.spyOn(api, 'designVoice').mockResolvedValueOnce({
       ok: true,
+      provider: 'local-http',
       id: 'preview-ws',
       audio_url: '/api/voices/design/previews/preview-ws.wav',
       duration_s: 2.5,
       sha256: 'd'.repeat(64),
       transcript: 'Hello world.',
-      design_prompt: 'Warm narrator slow cadence steady tone'
+      design_prompt: 'Warm narrator slow cadence steady tone',
+      previews: [
+        {
+          id: 'preview-ws',
+          index: 1,
+          audio_url: '/api/voices/design/previews/preview-ws.wav',
+          duration_s: 2.5,
+          sha256: 'd'.repeat(64)
+        }
+      ]
     });
     const ctl = new VoicesController({ jobsBusy: () => false });
     ctl.design = { configured: true, url: 'http://127.0.0.1:8000', model: 'qwen3-tts-voicedesign', problem: null };
@@ -513,5 +554,715 @@ describe('Voices SSR render without button hydration comments (WS79 C)', () => {
         expect(withoutSvg).not.toContain('<!--[');
       }
     }
+  });
+});
+
+function sampleKeysView(elevenlabsSaved: boolean): KeysView {
+  return {
+    path: '/tmp/keys.env',
+    keys: {
+      ELEVENLABS_API_KEY: { saved: elevenlabsSaved },
+      OPENROUTER_API_KEY: { saved: false },
+      DEEPGRAM_API_KEY: { saved: false }
+    },
+    ignored_environment: []
+  };
+}
+
+function sampleElevenLabsBatch(): Extract<VoiceDesignResponse, { ok: true; provider: 'elevenlabs' }> {
+  return {
+    ok: true,
+    provider: 'elevenlabs',
+    transcript: 'Generated ElevenLabs sample transcript over one hundred characters long for previewing the designed voice cleanly.',
+    design_prompt: 'Warm British documentary narrator with calm pacing',
+    previews: [
+      {
+        id: '11111111111111111111111111111111',
+        index: 1,
+        audio_url: '/api/voices/design/previews/11111111111111111111111111111111.wav',
+        duration_s: 6.1,
+        sha256: '1'.repeat(64)
+      },
+      {
+        id: '22222222222222222222222222222222',
+        index: 2,
+        audio_url: '/api/voices/design/previews/22222222222222222222222222222222.wav',
+        duration_s: 5.8,
+        sha256: '2'.repeat(64)
+      }
+    ]
+  };
+}
+
+describe('Keys scope hints for ElevenLabs (WS82 C1)', () => {
+  it('P1: KeysPanel and KeysDialog display required ElevenLabs scoped-key permissions (text_to_speech, voice_generation, voices_write)', () => {
+    const model = new KeysModel();
+    model.loaded = true;
+    const panelHtml = render(KeysPanel, {
+      props: { model, showContinue: false, anyDraft: false }
+    }).body;
+    for (const scope of ['text_to_speech', 'voice_generation', 'voices_write']) {
+      expect(panelHtml).toContain(scope);
+    }
+
+    const dialogHtml = render(KeysDialog, {
+      props: { open: true, provider: 'elevenlabs' }
+    }).body;
+    expect(dialogHtml).toContain('Keys');
+
+    const uiSrc = resolve(dirname(fileURLToPath(import.meta.url)), '../src');
+    const dialogSource = readFileSync(resolve(uiSrc, 'lib/components/KeysDialog.svelte'), 'utf8');
+    expect(dialogSource).toContain('ELEVENLABS_KEY_SCOPE_NOTE');
+    expect(dialogSource).toContain('name="ELEVENLABS_API_KEY"');
+  });
+});
+
+describe('Hosted ElevenLabs Voice Design flow (WS82 C1)', () => {
+  it('P0 [security: paid call without confirm]: ElevenLabs mode validates normalized lengths, checks key, transitions MissingKeyPopup to confirm dialog without auto-post, and posts exact confirm', async () => {
+    const keysSpy = vi.spyOn(api, 'keys');
+    const designSpy = vi.spyOn(api, 'designVoice');
+    const ctl = new VoicesController({ jobsBusy: () => false });
+    ctl.design = { configured: false, url: null, model: null, problem: 'No local-http server.' };
+    ctl.setMode('design');
+    ctl.setDesignProvider('elevenlabs');
+
+    // Local-http unconfigured must NOT block ElevenLabs mode once prompt is >= 20 normalized chars
+    ctl.designPrompt = 'Too short';
+    expect(ctl.canDesign).toBe(false);
+    expect(ctl.designPromptError).not.toBeNull();
+
+    ctl.designPrompt = '  Warm British\ndocumentary\t\tnarrator with calm pacing  ';
+    ctl.designText = 'Short text';
+    expect(ctl.canDesign).toBe(false);
+    expect(ctl.designTextError).not.toBeNull();
+
+    ctl.designText = '   ';
+    ctl.designModel = '   ';
+    expect(ctl.canDesign).toBe(true);
+    expect(ctl.designPromptError).toBeNull();
+    expect(ctl.designTextError).toBeNull();
+
+    // Missing key -> opens MissingKeyPopup, does NOT post
+    keysSpy.mockResolvedValueOnce(sampleKeysView(false));
+    await ctl.generateDesign();
+    expect(ctl.popupMissing).toEqual(['ELEVENLABS_API_KEY']);
+    expect(ctl.designConfirm).toBeNull();
+    expect(designSpy).not.toHaveBeenCalled();
+
+    // Saving key via MissingKeyPopup transitions directly to confirmation dialog, NEVER auto-posts
+    ctl.afterKeyPopup();
+    expect(ctl.popupMissing).toEqual([]);
+    expect(ctl.designConfirm).toEqual({
+      prompt: 'Warm British documentary narrator with calm pacing',
+      text: null,
+      model: null
+    });
+    expect(designSpy).not.toHaveBeenCalled();
+
+    // Positive control: explicit confirm posts exact body (blank text/model omitted top-level, null in confirm)
+    designSpy.mockResolvedValueOnce(sampleElevenLabsBatch());
+    await ctl.confirmDesign();
+    expect(designSpy).toHaveBeenCalledTimes(1);
+    expect(designSpy).toHaveBeenLastCalledWith({
+      provider: 'elevenlabs',
+      prompt: 'Warm British documentary narrator with calm pacing',
+      confirm: {
+        provider: 'elevenlabs',
+        prompt: 'Warm British documentary narrator with calm pacing',
+        text: null,
+        model: null
+      }
+    });
+  });
+
+  it('P0: multi-preview picker defaults to Preview 1, switches selection, plays per preview via shared player + VOICE_DRAFT_ORDINAL, and displays resolved transcript', async () => {
+    const { player } = fakePlayer();
+    const startSpy = vi.spyOn(player, 'start');
+    vi.spyOn(api, 'keys').mockResolvedValueOnce(sampleKeysView(true));
+    vi.spyOn(api, 'designVoice').mockResolvedValueOnce(sampleElevenLabsBatch());
+
+    const ctl = new VoicesController({ player, jobsBusy: () => false });
+    ctl.loading = false;
+    ctl.setMode('design');
+    ctl.setDesignProvider('elevenlabs');
+    ctl.designPrompt = 'Warm British documentary narrator with calm pacing';
+
+    await ctl.generateDesign();
+    expect(ctl.designConfirm).not.toBeNull();
+    await ctl.confirmDesign();
+
+    expect(ctl.designBatch?.previews).toHaveLength(2);
+    expect(ctl.selectedPreviewId).toBe('11111111111111111111111111111111');
+    expect(ctl.designPreview?.index).toBe(1);
+
+    ctl.toggleDraftPlayback('/api/voices/design/previews/11111111111111111111111111111111.wav');
+    expect(startSpy).toHaveBeenLastCalledWith(
+      VOICE_DRAFT_ORDINAL,
+      '/api/voices/design/previews/11111111111111111111111111111111.wav',
+      expect.any(Object)
+    );
+    expect(ctl.isPreviewPlaying('/api/voices/design/previews/11111111111111111111111111111111.wav')).toBe(true);
+    expect(ctl.isPreviewPlaying('/api/voices/design/previews/22222222222222222222222222222222.wav')).toBe(false);
+
+    ctl.selectPreview('22222222222222222222222222222222');
+    expect(ctl.selectedPreviewId).toBe('22222222222222222222222222222222');
+    expect(ctl.designPreview?.index).toBe(2);
+
+    const html = render(VoicesPanel, { props: { ctl } }).body;
+    expect(html).toContain('Preview 1');
+    expect(html).toContain('Preview 2');
+    expect(html).toContain('Generated ElevenLabs sample transcript');
+  });
+
+  it('P0 [security: paid call without confirm]: remote save defaults unchecked, resets on new batch/provider switch, keeps offline POST /api/voices when unchecked, and gates POST /api/voices/design/save-remote without transcript when checked', async () => {
+    const keysSpy = vi.spyOn(api, 'keys');
+    const addSpy = vi.spyOn(api, 'addVoice');
+    const saveRemoteSpy = vi.spyOn(api, 'saveRemoteDesign');
+    const designSpy = vi.spyOn(api, 'designVoice');
+
+    const ctl = new VoicesController({ jobsBusy: () => false });
+    ctl.loading = false;
+    ctl.setMode('design');
+    ctl.setDesignProvider('elevenlabs');
+    ctl.designPrompt = 'Warm British documentary narrator with calm pacing';
+
+    // Generate batch -> saveRemote defaults false
+    keysSpy.mockResolvedValueOnce(sampleKeysView(true));
+    designSpy.mockResolvedValueOnce(sampleElevenLabsBatch());
+    await ctl.generateDesign();
+    await ctl.confirmDesign();
+    expect(ctl.saveRemote).toBe(false);
+
+    // Provider switch resets saveRemote
+    ctl.setSaveRemote(true);
+    expect(ctl.saveRemote).toBe(true);
+    ctl.setDesignProvider('local-http');
+    expect(ctl.saveRemote).toBe(false);
+    ctl.setDesignProvider('elevenlabs');
+
+    // Unchecked -> offline POST /api/voices with editable transcript
+    ctl.selectPreview('22222222222222222222222222222222');
+    ctl.setName('Local Only');
+    ctl.setTranscript('Custom local transcript.');
+    addSpy.mockResolvedValueOnce({ voice: sampleVoice('local-only', { name: 'Local Only', source: 'design' }) });
+    await ctl.saveVoice();
+    expect(addSpy).toHaveBeenCalledWith({
+      slug: 'local-only',
+      name: 'Local Only',
+      source: 'design',
+      preview_id: '22222222222222222222222222222222',
+      transcript: 'Custom local transcript.',
+      force: false
+    });
+    expect(saveRemoteSpy).not.toHaveBeenCalled();
+
+    // New batch resets saveRemote even if previously true
+    ctl.setSaveRemote(true);
+    keysSpy.mockResolvedValueOnce(sampleKeysView(true));
+    designSpy.mockResolvedValueOnce(sampleElevenLabsBatch());
+    await ctl.generateDesign();
+    await ctl.confirmDesign();
+    expect(ctl.saveRemote).toBe(false);
+
+    // Checked -> hides editable transcript input, shows read-only transcript, checks key + confirms, posts save-remote WITHOUT transcript
+    ctl.setSaveRemote(true);
+    ctl.setName('Hosted Voice');
+    ctl.setTranscript('Should not be sent');
+    const checkedHtml = render(VoicesPanel, { props: { ctl } }).body;
+    expect(checkedHtml).not.toContain('id="voice-transcript"');
+    expect(checkedHtml).toContain('Generated ElevenLabs sample transcript');
+
+    keysSpy.mockResolvedValueOnce(sampleKeysView(false));
+    await ctl.saveVoice();
+    expect(ctl.popupMissing).toEqual(['ELEVENLABS_API_KEY']);
+    expect(ctl.saveRemoteConfirm).toBeNull();
+    expect(saveRemoteSpy).not.toHaveBeenCalled();
+
+    ctl.afterKeyPopup();
+    expect(ctl.saveRemoteConfirm).toEqual({
+      preview_id: '11111111111111111111111111111111',
+      slug: 'hosted-voice',
+      name: 'Hosted Voice'
+    });
+    expect(saveRemoteSpy).not.toHaveBeenCalled();
+
+    const savedRemote = sampleVoice('hosted-voice', {
+      name: 'Hosted Voice',
+      source: 'design',
+      elevenlabs: { voice_id: 'el_voice_1', ref_sha256: '1'.repeat(64) }
+    });
+    saveRemoteSpy.mockResolvedValueOnce({ ok: true, voice: savedRemote });
+    await ctl.confirmSaveRemote();
+    expect(saveRemoteSpy).toHaveBeenCalledTimes(1);
+    const sentBody = saveRemoteSpy.mock.calls[0][0];
+    expect(sentBody).toEqual({
+      preview_id: '11111111111111111111111111111111',
+      slug: 'hosted-voice',
+      name: 'Hosted Voice',
+      force: false,
+      confirm: {
+        preview_id: '11111111111111111111111111111111',
+        slug: 'hosted-voice',
+        save_remote: true
+      }
+    });
+    expect('transcript' in sentBody).toBe(false);
+  });
+
+  it('P1: structured ElevenLabs design/save failures map missing_key, bad_key, invalid_input, quota, provider_down, and partial-success other', async () => {
+    // Pure mapping checks across all failure kinds
+    const badKey = hostedVoiceFailureView({ kind: 'bad_key', message: '401', status: 401 });
+    expect(badKey.showCheckDetails).toBe(true);
+    expect(badKey.text).toContain('text_to_speech');
+    expect(badKey.text).toContain('voice_generation');
+    expect(badKey.text).toContain('voices_write');
+
+    const invalidInput = hostedVoiceFailureView({
+      kind: 'invalid_input',
+      message: 'Voice Design requires a paid ElevenLabs plan.',
+      status: 400
+    });
+    expect(invalidInput.showCheckDetails).toBe(false);
+    expect(invalidInput.text).toContain('Voice Design requires a paid ElevenLabs plan.');
+
+    const quota = hostedVoiceFailureView({ kind: 'quota', message: 'quota', status: 429 });
+    expect(quota.text.toLowerCase()).toContain('elevenlabs');
+    expect(quota.showCheckDetails).toBe(false);
+
+    const providerDown = hostedVoiceFailureView({ kind: 'provider_down', message: '503', status: 503 });
+    expect(providerDown.text.toLowerCase()).toContain('elevenlabs');
+    expect(providerDown.showCheckDetails).toBe(false);
+
+    const partial = hostedVoiceFailureView({
+      kind: 'other',
+      message: 'created ElevenLabs voice el_123 but failed saving locally',
+      status: null
+    });
+    expect(partial.text).toContain('created ElevenLabs voice el_123');
+    expect(partial.text.toLowerCase()).toContain('elevenlabs');
+
+    const genericOther = hostedVoiceFailureView({ kind: 'other', message: 'boom', status: null });
+    expect(genericOther.text).not.toBe('');
+    expect(genericOther.text).not.toContain('created ElevenLabs voice');
+
+    // Controller missing_key response opens MissingKeyPopup instead of error banner
+    vi.spyOn(api, 'keys').mockResolvedValueOnce(sampleKeysView(true));
+    vi.spyOn(api, 'designVoice').mockResolvedValueOnce({
+      ok: false,
+      failure: { kind: 'missing_key', message: 'Missing ELEVENLABS_API_KEY', status: null }
+    });
+    const ctl = new VoicesController({ jobsBusy: () => false });
+    ctl.setMode('design');
+    ctl.setDesignProvider('elevenlabs');
+    ctl.designPrompt = 'Warm British documentary narrator with calm pacing';
+    await ctl.generateDesign();
+    await ctl.confirmDesign();
+    expect(ctl.popupMissing).toEqual(['ELEVENLABS_API_KEY']);
+    expect(ctl.designFailureView).toBeNull();
+  });
+
+  it('P1: VoicesPanel SSR in ElevenLabs mode gates local-http warning and keeps no comment nodes inside <button>', () => {
+    const ctl = new VoicesController({ jobsBusy: () => false });
+    ctl.loading = false;
+    ctl.design = { configured: false, url: null, model: null, problem: 'No local-http server configured.' };
+    ctl.setMode('design');
+    ctl.setDesignProvider('elevenlabs');
+    ctl.designBatch = {
+      provider: 'elevenlabs',
+      transcript: 'Preview transcript text.',
+      design_prompt: 'Warm British documentary narrator with calm pacing',
+      previews: sampleElevenLabsBatch().previews
+    };
+    ctl.selectedPreviewId = '11111111111111111111111111111111';
+
+    const html = render(VoicesPanel, { props: { ctl } }).body;
+    expect(html).toContain('Local HTTP (free)');
+    expect(html).toContain('ElevenLabs (hosted)');
+    expect(html).not.toContain('No local-http server configured.');
+    expect(html).toContain('Also save to ElevenLabs account');
+
+    const buttons = html.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const btn of buttons) {
+      const withoutSvg = btn.replace(/<svg\b[\s\S]*?<\/svg>/g, '');
+      expect(withoutSvg).not.toContain('<!--[');
+    }
+  });
+
+  it('P1: VoiceAddCard in ElevenLabs design mode shows eleven_multilingual_ttv_v2 (default) model placeholder matching backend default', () => {
+    const ctl = new VoicesController({ jobsBusy: () => false });
+    ctl.setMode('design');
+    ctl.setDesignProvider('elevenlabs');
+
+    const html = render(VoiceAddCard, { props: { ctl } }).body;
+    expect(html).toContain('eleven_multilingual_ttv_v2 (default)');
+    expect(html).not.toContain('eleven_ttv_v3 (default)');
+  });
+});
+
+describe('Saved Voices ElevenLabs badges, Upload / Unlink / Remote-Delete, and error recovery (WS82 C2)', () => {
+  it('P0: Saved Voices derives ElevenLabs link/out-of-sync badges from ref_sha256 vs sha256 and gates Upload vs Unlink buttons without comment nodes in <button>', () => {
+    const sha = 'a'.repeat(64);
+    const otherSha = 'f'.repeat(64);
+    const unlinked = sampleVoice('alice', { name: 'Alice', sha256: sha, elevenlabs: null });
+    const linked = sampleVoice('bob', {
+      name: 'Bob',
+      sha256: sha,
+      elevenlabs: { voice_id: 'el_bob', ref_sha256: sha }
+    });
+    const outOfSync = sampleVoice('carol', {
+      name: 'Carol',
+      sha256: sha,
+      elevenlabs: { voice_id: 'el_carol', ref_sha256: otherSha }
+    });
+
+    expect(voiceElevenLabsState(unlinked)).toBe('unlinked');
+    expect(voiceElevenLabsState(linked)).toBe('linked');
+    expect(voiceElevenLabsState(outOfSync)).toBe('out_of_sync');
+
+    const ctl = new VoicesController({ jobsBusy: () => false });
+    ctl.loading = false;
+    ctl.voices = [unlinked, linked, outOfSync];
+    const html = render(VoicesPanel, { props: { ctl } }).body;
+
+    expect(html).toContain('ElevenLabs linked');
+    expect(html).toContain('ElevenLabs out of sync');
+
+    // Unlinked row: Upload to ElevenLabs only, no Unlink
+    expect(html).toContain('aria-label="Upload Alice to ElevenLabs"');
+    expect(html).not.toContain('aria-label="Unlink Alice from ElevenLabs"');
+
+    // Linked row: Unlink ElevenLabs only, NO Upload
+    expect(html).toContain('aria-label="Unlink Bob from ElevenLabs"');
+    expect(html).not.toContain('aria-label="Upload Bob to ElevenLabs"');
+
+    // Out-of-sync row: Unlink ElevenLabs only, NO Upload
+    expect(html).toContain('aria-label="Unlink Carol from ElevenLabs"');
+    expect(html).not.toContain('aria-label="Upload Carol to ElevenLabs"');
+
+    // Delete always shown on every row
+    expect(html).toContain('aria-label="Delete Alice"');
+    expect(html).toContain('aria-label="Delete Bob"');
+    expect(html).toContain('aria-label="Delete Carol"');
+
+    // SSR button hydration hygiene
+    const buttons = html.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const btn of buttons) {
+      const withoutSvg = btn.replace(/<svg\b[\s\S]*?<\/svg>/g, '');
+      expect(withoutSvg).not.toContain('<!--[');
+    }
+  });
+
+  it('P0 [security: paid call without confirm]: Upload to ElevenLabs checks key, transitions MissingKeyPopup to confirm dialog without auto-posting, posts remove_background_noise + confirm { slug, sha256 }, and shows non-blocking requires_verification notice', async () => {
+    const keysSpy = vi.spyOn(api, 'keys');
+    const uploadSpy = vi.spyOn(api, 'uploadVoiceElevenLabs');
+    const sha = 'b'.repeat(64);
+    const alice = sampleVoice('alice', { name: 'Alice', sha256: sha, elevenlabs: null });
+
+    const ctl = new VoicesController({ jobsBusy: () => false });
+    ctl.loading = false;
+    ctl.voices = [alice];
+
+    // Missing key -> opens MissingKeyPopup, NEVER auto-posts
+    keysSpy.mockResolvedValueOnce(sampleKeysView(false));
+    await ctl.requestUploadElevenLabs(alice);
+    expect(ctl.popupMissing).toEqual(['ELEVENLABS_API_KEY']);
+    expect(ctl.uploadElevenLabsTarget).toBeNull();
+    expect(uploadSpy).not.toHaveBeenCalled();
+
+    // MissingKeyPopup.onsaved -> opens Upload confirmation dialog with Remove background noise unchecked, NEVER auto-posts
+    ctl.afterKeyPopup();
+    expect(ctl.popupMissing).toEqual([]);
+    expect(ctl.uploadElevenLabsTarget?.slug).toBe('alice');
+    expect(ctl.uploadRemoveBackgroundNoise).toBe(false);
+    expect(uploadSpy).not.toHaveBeenCalled();
+
+    // Positive control: toggle Remove background noise and confirm -> posts exact confirm { slug, sha256 }
+    ctl.setUploadRemoveBackgroundNoise(true);
+    const linkedAlice = sampleVoice('alice', {
+      name: 'Alice',
+      sha256: sha,
+      elevenlabs: { voice_id: 'el_alice', ref_sha256: sha }
+    });
+    uploadSpy.mockResolvedValueOnce({
+      ok: true,
+      voice: linkedAlice,
+      requires_verification: true
+    });
+    await ctl.confirmUploadElevenLabs();
+
+    expect(uploadSpy).toHaveBeenCalledTimes(1);
+    expect(uploadSpy).toHaveBeenLastCalledWith('alice', {
+      name: 'Alice',
+      remove_background_noise: true,
+      confirm: { slug: 'alice', sha256: sha }
+    });
+    expect(ctl.uploadElevenLabsTarget).toBeNull();
+    expect(ctl.voices[0].elevenlabs).toEqual({ voice_id: 'el_alice', ref_sha256: sha });
+    expect(ctl.verificationNotice).not.toBeNull();
+    expect(ctl.verificationNotice?.toLowerCase()).toContain('verification');
+
+    const html = render(VoicesPanel, { props: { ctl } }).body;
+    expect(html.toLowerCase()).toContain('verification');
+  });
+
+  it('P0 [security: paid call without confirm]: Unlink ElevenLabs defaults unchecked for local-only unlink without key check, resets on reopen, and gates remote delete behind key check + confirm { slug, voice_id } without auto-posting', async () => {
+    const keysSpy = vi.spyOn(api, 'keys');
+    const unlinkSpy = vi.spyOn(api, 'unlinkVoiceElevenLabs');
+    const sha = 'c'.repeat(64);
+    const bob = sampleVoice('bob', {
+      name: 'Bob',
+      sha256: sha,
+      elevenlabs: { voice_id: 'el_bob', ref_sha256: sha }
+    });
+    const unlinkedBob = sampleVoice('bob', { name: 'Bob', sha256: sha, elevenlabs: null });
+
+    const ctl = new VoicesController({ jobsBusy: () => false });
+    ctl.voices = [bob];
+
+    // Opens with unchecked default; local-only unlink does NOT call api.keys()
+    ctl.requestUnlinkElevenLabs(bob);
+    expect(ctl.unlinkElevenLabsTarget?.slug).toBe('bob');
+    expect(ctl.unlinkDeleteRemote).toBe(false);
+
+    unlinkSpy.mockResolvedValueOnce({ ok: true, voice: unlinkedBob });
+    await ctl.confirmUnlinkElevenLabs();
+    expect(keysSpy).not.toHaveBeenCalled();
+    expect(unlinkSpy).toHaveBeenCalledWith('bob', { delete_remote: false });
+    expect(ctl.voices[0].elevenlabs).toBeNull();
+
+    // Reopen resets checkbox to unchecked even if previously checked
+    ctl.voices = [bob];
+    ctl.requestUnlinkElevenLabs(bob);
+    ctl.setUnlinkDeleteRemote(true);
+    expect(ctl.unlinkDeleteRemote).toBe(true);
+    ctl.cancelUnlinkElevenLabs();
+    ctl.requestUnlinkElevenLabs(bob);
+    expect(ctl.unlinkDeleteRemote).toBe(false);
+
+    // Checked + missing key -> MissingKeyPopup, returns to confirmation dialog without auto-posting
+    ctl.setUnlinkDeleteRemote(true);
+    keysSpy.mockResolvedValueOnce(sampleKeysView(false));
+    await ctl.confirmUnlinkElevenLabs();
+    expect(ctl.popupMissing).toEqual(['ELEVENLABS_API_KEY']);
+    expect(unlinkSpy).toHaveBeenCalledTimes(1);
+
+    ctl.afterKeyPopup();
+    expect(ctl.popupMissing).toEqual([]);
+    expect(ctl.unlinkElevenLabsTarget?.slug).toBe('bob');
+    expect(ctl.unlinkDeleteRemote).toBe(true);
+    expect(unlinkSpy).toHaveBeenCalledTimes(1);
+
+    // Positive control: key present -> posts delete_remote: true + confirm { slug, voice_id }
+    keysSpy.mockResolvedValueOnce(sampleKeysView(true));
+    unlinkSpy.mockResolvedValueOnce({ ok: true, voice: unlinkedBob });
+    await ctl.confirmUnlinkElevenLabs();
+    expect(unlinkSpy).toHaveBeenCalledTimes(2);
+    expect(unlinkSpy).toHaveBeenLastCalledWith('bob', {
+      delete_remote: true,
+      confirm: { slug: 'bob', voice_id: 'el_bob' }
+    });
+    expect(ctl.unlinkElevenLabsTarget).toBeNull();
+    expect(ctl.voices[0].elevenlabs).toBeNull();
+  });
+
+  it('P0 [security: paid call without confirm]: VoiceDeleteDialog shows linked voice_id with unchecked-by-default remote delete, keeps DELETE /api/voices/{slug} when unchecked, and gates POST /api/voices/{slug}/delete behind key check + confirm { slug, voice_id } without auto-posting', async () => {
+    const keysSpy = vi.spyOn(api, 'keys');
+    const deleteLocalSpy = vi.spyOn(api, 'deleteVoice');
+    const deleteRemoteSpy = vi.spyOn(api, 'deleteVoiceRemote');
+    const sha = 'd'.repeat(64);
+    const linked = sampleVoice('carol', {
+      name: 'Carol',
+      sha256: sha,
+      elevenlabs: { voice_id: 'el_carol_99', ref_sha256: sha }
+    });
+    const unlinked = sampleVoice('dave', { name: 'Dave', sha256: sha, elevenlabs: null });
+
+    // SSR: linked voice shows voice_id and remote-delete checkbox; unlinked voice does not
+    const linkedDialogHtml = render(VoiceDeleteDialog, {
+      props: {
+        voice: linked,
+        deleting: false,
+        deleteRemote: false,
+        error: null,
+        onconfirm: () => undefined,
+        oncancel: () => undefined
+      }
+    }).body;
+    expect(linkedDialogHtml).toContain('el_carol_99');
+    expect(linkedDialogHtml).toContain('Also delete from ElevenLabs account');
+
+    const unlinkedDialogHtml = render(VoiceDeleteDialog, {
+      props: {
+        voice: unlinked,
+        deleting: false,
+        deleteRemote: false,
+        error: null,
+        onconfirm: () => undefined,
+        oncancel: () => undefined
+      }
+    }).body;
+    expect(unlinkedDialogHtml).not.toContain('Also delete from ElevenLabs account');
+
+    const ctl = new VoicesController({ jobsBusy: () => false });
+    ctl.voices = [linked, unlinked];
+
+    // Reopen resets checkbox to unchecked
+    ctl.requestDelete(linked);
+    expect(ctl.deleteRemote).toBe(false);
+    ctl.setDeleteRemote(true);
+    expect(ctl.deleteRemote).toBe(true);
+    ctl.cancelDelete();
+    ctl.requestDelete(linked);
+    expect(ctl.deleteRemote).toBe(false);
+
+    // Unchecked -> local DELETE /api/voices/{slug} without key check
+    deleteLocalSpy.mockResolvedValueOnce({ deleted: 'carol' });
+    await ctl.confirmDelete();
+    expect(keysSpy).not.toHaveBeenCalled();
+    expect(deleteLocalSpy).toHaveBeenCalledWith('carol');
+    expect(deleteRemoteSpy).not.toHaveBeenCalled();
+
+    // Checked + missing key -> MissingKeyPopup, returns to confirmation dialog without auto-posting
+    ctl.voices = [linked];
+    ctl.requestDelete(linked);
+    ctl.setDeleteRemote(true);
+    keysSpy.mockResolvedValueOnce(sampleKeysView(false));
+    await ctl.confirmDelete();
+    expect(ctl.popupMissing).toEqual(['ELEVENLABS_API_KEY']);
+    expect(deleteRemoteSpy).not.toHaveBeenCalled();
+
+    ctl.afterKeyPopup();
+    expect(ctl.popupMissing).toEqual([]);
+    expect(ctl.deleteTarget?.slug).toBe('carol');
+    expect(ctl.deleteRemote).toBe(true);
+    expect(deleteRemoteSpy).not.toHaveBeenCalled();
+
+    // Positive control: key present -> posts POST /api/voices/{slug}/delete with confirm { slug, voice_id }
+    keysSpy.mockResolvedValueOnce(sampleKeysView(true));
+    deleteRemoteSpy.mockResolvedValueOnce({ ok: true, deleted: 'carol' });
+    await ctl.confirmDelete();
+    expect(deleteRemoteSpy).toHaveBeenCalledTimes(1);
+    expect(deleteRemoteSpy).toHaveBeenLastCalledWith('carol', {
+      delete_remote: true,
+      confirm: { slug: 'carol', voice_id: 'el_carol_99' }
+    });
+    expect(ctl.deleteTarget).toBeNull();
+    expect(ctl.voices).toEqual([]);
+  });
+
+  it('P1: structured ElevenLabs failures across Upload, Unlink, and Delete map missing_key, bad_key (with Check my details + scopes), invalid_input, quota, provider_down, and partial-success deleted reconciliation', async () => {
+    // Partial-success deleted reconciliation uses non-duplicate copy
+    const deletedPartial = hostedVoiceFailureView({
+      kind: 'other',
+      message: 'deleted ElevenLabs voice el_789 but failed updating local library',
+      status: null
+    });
+    expect(deletedPartial.text).toContain('deleted ElevenLabs voice el_789');
+    expect(deletedPartial.text.toLowerCase()).not.toContain('duplicate');
+
+    const sha = 'e'.repeat(64);
+    const alice = sampleVoice('alice', { name: 'Alice', sha256: sha, elevenlabs: null });
+    const bob = sampleVoice('bob', {
+      name: 'Bob',
+      sha256: sha,
+      elevenlabs: { voice_id: 'el_bob', ref_sha256: sha }
+    });
+
+    const ctl = new VoicesController({ jobsBusy: () => false });
+    ctl.voices = [alice, bob];
+
+    // 1. Upload bad_key -> Check my details + scopes; invalid_input -> direct server message
+    vi.spyOn(api, 'keys').mockResolvedValue(sampleKeysView(true));
+    const uploadSpy = vi.spyOn(api, 'uploadVoiceElevenLabs');
+
+    await ctl.requestUploadElevenLabs(alice);
+    uploadSpy.mockResolvedValueOnce({
+      ok: false,
+      failure: { kind: 'bad_key', message: '401', status: 401 }
+    });
+    await ctl.confirmUploadElevenLabs();
+    expect(ctl.uploadElevenLabsFailureView?.showCheckDetails).toBe(true);
+    expect(ctl.uploadElevenLabsFailureView?.text).toContain('text_to_speech');
+    expect(ctl.uploadElevenLabsFailureView?.text).toContain('voice_generation');
+    expect(ctl.uploadElevenLabsFailureView?.text).toContain('voices_write');
+
+    const uploadDialogHtml = render(VoiceElevenLabsDialog, {
+      props: {
+        uploadTarget: alice,
+        uploadFailureView: ctl.uploadElevenLabsFailureView,
+        onconfirmUpload: () => undefined,
+        oncancelUpload: () => undefined,
+        oncheckDetails: () => undefined
+      }
+    }).body;
+    expect(uploadDialogHtml).toContain('Check my details');
+
+    uploadSpy.mockResolvedValueOnce({
+      ok: false,
+      failure: {
+        kind: 'invalid_input',
+        message: 'Instant Voice Cloning requires an ElevenLabs Starter plan or higher.',
+        status: 403
+      }
+    });
+    await ctl.confirmUploadElevenLabs();
+    expect(ctl.uploadElevenLabsFailureView?.text).toContain('Starter plan or higher');
+    expect(ctl.uploadElevenLabsFailureView?.showCheckDetails).toBe(false);
+
+    // 2. Unlink missing_key -> MissingKeyPopup; quota / provider_down -> provider recovery text
+    const unlinkSpy = vi.spyOn(api, 'unlinkVoiceElevenLabs');
+    ctl.requestUnlinkElevenLabs(bob);
+    ctl.setUnlinkDeleteRemote(true);
+    unlinkSpy.mockResolvedValueOnce({
+      ok: false,
+      failure: { kind: 'missing_key', message: 'Missing key', status: null }
+    });
+    await ctl.confirmUnlinkElevenLabs();
+    expect(ctl.popupMissing).toEqual(['ELEVENLABS_API_KEY']);
+    expect(ctl.unlinkElevenLabsFailureView).toBeNull();
+    ctl.afterKeyPopup();
+    expect(ctl.unlinkElevenLabsTarget?.slug).toBe('bob');
+
+    unlinkSpy.mockResolvedValueOnce({
+      ok: false,
+      failure: { kind: 'quota', message: '429', status: 429 }
+    });
+    await ctl.confirmUnlinkElevenLabs();
+    expect(ctl.unlinkElevenLabsFailureView?.text.toLowerCase()).toContain('elevenlabs');
+
+    unlinkSpy.mockResolvedValueOnce({
+      ok: false,
+      failure: { kind: 'provider_down', message: '503', status: 503 }
+    });
+    await ctl.confirmUnlinkElevenLabs();
+    expect(ctl.unlinkElevenLabsFailureView?.text.toLowerCase()).toContain('elevenlabs');
+
+    // 3. Delete remote partial-success "deleted ElevenLabs voice " -> surfaces reconciliation in VoiceDeleteDialog
+    const deleteRemoteSpy = vi.spyOn(api, 'deleteVoiceRemote');
+    ctl.requestDelete(bob);
+    ctl.setDeleteRemote(true);
+    deleteRemoteSpy.mockResolvedValueOnce({
+      ok: false,
+      failure: {
+        kind: 'other',
+        message: 'deleted ElevenLabs voice el_bob but local removal failed',
+        status: null
+      }
+    });
+    await ctl.confirmDelete();
+    expect(ctl.deleteFailureView?.text).toContain('deleted ElevenLabs voice el_bob');
+
+    const deleteDialogHtml = render(VoiceDeleteDialog, {
+      props: {
+        voice: bob,
+        deleteRemote: true,
+        failureView: ctl.deleteFailureView,
+        onconfirm: () => undefined,
+        oncancel: () => undefined
+      }
+    }).body;
+    expect(deleteDialogHtml).toContain('deleted ElevenLabs voice el_bob');
   });
 });

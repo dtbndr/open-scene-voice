@@ -29,6 +29,7 @@ class Recorder:
         self.calls: list[ProviderRequest] = []
         self.envs: list[dict[str, str]] = []
         self.models: list[str] = []
+        self.custom_voices: list[object] = []
         self.closed = False
         self._reply = reply if reply is not None else ProviderAudio("audio/wav", VALID_WAV)
         self._error = error
@@ -36,6 +37,7 @@ class Recorder:
     def __call__(self, env, model, **kwargs):
         self.envs.append(dict(env))
         self.models.append(model)
+        self.custom_voices.append(kwargs.get("custom_voice"))
         rec = self
 
         class _Prov:
@@ -413,3 +415,160 @@ def test_p0_speak_never_requests_timestamps_and_rejects_200_json(tmp_path):
     assert len(seen_payloads) == 1
     assert "timestamp_granularities" not in seen_payloads[0]
     assert not out.exists()
+
+
+def test_p0_speak_openrouter_cloning_models_and_validate_custom_voice_fail_fast(tmp_path):
+    # P0: run_speak supports fish-audio/s3-pro (cloning-only) and custom OpenRouter author/slug (dual-mode)
+    # with custom:<slug>, rejects non-custom voice on fish-audio/s3-pro, and runs spec.validate_custom_voice
+    # immediately after resolve_custom_voice (before target, body, or key checks).
+    import wave
+
+    from scenevoice.voices import add_voice, voice_wav_path
+
+    voices_root = tmp_path / "voices"
+    src_wav = tmp_path / "alice_src.wav"
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(24000)
+        wf.writeframes(b"\x00\x10" * 48000)
+    src_wav.write_bytes(buf.getvalue())
+    voice_env = {"SCENEVOICE_VOICES_DIR": str(voices_root)}
+    add_voice("alice", src_wav, transcript="Ref line.", env=voice_env)
+    env = {"OPENROUTER_API_KEY": "sk-or-test-key", **voice_env}
+
+    # 1. fish-audio/s3-pro with custom:alice succeeds and passes ResolvedCustomVoice.
+    rec_fish = Recorder()
+    code_fish, err_fish, out_fish = _run(
+        tmp_path, rec_fish, model="fish-audio/s3-pro", voice="custom:alice", env=env, out_path=tmp_path / "fish.wav"
+    )
+    assert code_fish == 0, err_fish
+    assert out_fish.read_bytes() == VALID_WAV
+    assert rec_fish.custom_voices[0] is not None
+    assert rec_fish.custom_voices[0].slug == "alice"  # type: ignore[union-attr]
+
+    # 2. fish-audio/s3-pro with non-custom voice fails offline before key/provider.
+    rec_bad = Recorder()
+    code_bad, err_bad, out_bad = _run(
+        tmp_path,
+        rec_bad,
+        model="fish-audio/s3-pro",
+        voice="Leda",
+        env=voice_env,
+        out_path=tmp_path / "bad.wav",
+        progress_mode="json",
+    )
+    assert code_bad == 1
+    assert rec_bad.calls == [] and not out_bad.exists()
+    assert json.loads(err_bad.strip())["kind"] == "invalid_input"
+
+    # 3. Custom OpenRouter author/slug with custom:alice succeeds.
+    rec_custom = Recorder()
+    code_custom, err_custom, out_custom = _run(
+        tmp_path,
+        rec_custom,
+        model="openai/gpt-audio-mini",
+        voice="custom:alice",
+        env=env,
+        out_path=tmp_path / "custom.wav",
+    )
+    assert code_custom == 0, err_custom
+    assert out_custom.read_bytes() == VALID_WAV
+    assert rec_custom.custom_voices[0] is not None
+
+    # 4. Oversized reference.wav fails fast via validate_custom_voice BEFORE target parent check or key read.
+    voice_wav_path("alice", env=voice_env).write_bytes(b"\x00" * 15_728_623)
+    broken_keys = tmp_path / "keys.env"
+    broken_keys.write_bytes(b"\x00\xffbroken")
+    rec_big = Recorder()
+    code_big, err_big, _ = _run(
+        tmp_path,
+        rec_big,
+        model="fish-audio/s3-pro",
+        voice="custom:alice",
+        env=voice_env,
+        out_path=tmp_path / "missing-parent" / "clip.wav",
+        key_file_path=broken_keys,
+        progress_mode="json",
+    )
+    assert code_big == 1
+    assert rec_big.calls == []
+    ev_big = json.loads(err_big.strip())
+    assert ev_big["kind"] == "invalid_input"
+    assert "20 mib" in ev_big["message"].lower()
+
+    # 5. Over-10000-char transcript fails fast via validate_custom_voice BEFORE target parent check or key read.
+    add_voice("longtx", src_wav, transcript="a" * 10_001, env=voice_env)
+    rec_tx = Recorder()
+    code_tx, err_tx, _ = _run(
+        tmp_path,
+        rec_tx,
+        model="fish-audio/s3-pro",
+        voice="custom:longtx",
+        env=voice_env,
+        out_path=tmp_path / "missing-parent" / "clip.wav",
+        key_file_path=broken_keys,
+        progress_mode="json",
+    )
+    assert code_tx == 1
+    assert rec_tx.calls == []
+    ev_tx = json.loads(err_tx.strip())
+    assert ev_tx["kind"] == "invalid_input"
+    assert "10000" in ev_tx["message"]
+
+
+def test_p0_speak_elevenlabs_custom_voice_offline_fail_fast_and_success(tmp_path):
+    # P0: run_speak with eleven_flash_v2_5 + custom:<slug> fails closed offline before target/key checks
+    # when unlinked or ref_sha256 drifted, and succeeds when linked and synced.
+    import wave
+
+    from scenevoice.voices import ElevenLabsVoiceLink, add_voice, set_voice_elevenlabs
+
+    voices_root = tmp_path / "voices"
+    src_wav = tmp_path / "alice_src.wav"
+    with wave.open(str(src_wav), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(24000)
+        wf.writeframes(b"\x00\x10" * 48000)
+    voice_env = {"SCENEVOICE_VOICES_DIR": str(voices_root)}
+    rec = add_voice("alice", src_wav, env=voice_env)
+    broken_keys = tmp_path / "keys.env"
+    broken_keys.write_bytes(b"\x00\xffbroken")
+
+    # 1. Unlinked voice fails closed offline before target parent or key file read.
+    rec_unlinked = Recorder()
+    code_unlinked, err_unlinked, _ = _run(
+        tmp_path, rec_unlinked, model="eleven_flash_v2_5", voice="custom:alice",
+        env=voice_env, out_path=tmp_path / "missing-parent" / "clip.wav",
+        key_file_path=broken_keys, progress_mode="json",
+    )
+    assert code_unlinked == 1
+    assert rec_unlinked.calls == []
+    assert json.loads(err_unlinked.strip())["kind"] == "invalid_input"
+
+    # 2. Drifted ref_sha256 fails closed offline before target parent or key file read.
+    set_voice_elevenlabs("alice", ElevenLabsVoiceLink("el_v1", "0" * 64), env=voice_env)
+    rec_drifted = Recorder()
+    code_drifted, err_drifted, _ = _run(
+        tmp_path, rec_drifted, model="eleven_flash_v2_5", voice="custom:alice",
+        env=voice_env, out_path=tmp_path / "missing-parent" / "clip.wav",
+        key_file_path=broken_keys, progress_mode="json",
+    )
+    assert code_drifted == 1
+    assert rec_drifted.calls == []
+    assert json.loads(err_drifted.strip())["kind"] == "invalid_input"
+
+    # 3. Linked & synced voice succeeds and passes ResolvedCustomVoice with elevenlabs link.
+    link = ElevenLabsVoiceLink("el_v1", rec.sha256)
+    set_voice_elevenlabs("alice", link, env=voice_env)
+    rec_ok = Recorder()
+    code_ok, err_ok, out_ok = _run(
+        tmp_path, rec_ok, model="eleven_flash_v2_5", voice="custom:alice",
+        env={"ELEVENLABS_API_KEY": "el-key", **voice_env}, out_path=tmp_path / "ok.wav",
+    )
+    assert code_ok == 0, err_ok
+    assert out_ok.read_bytes() == VALID_WAV
+    assert rec_ok.custom_voices[0] is not None
+    assert rec_ok.custom_voices[0].elevenlabs == link  # type: ignore[union-attr]

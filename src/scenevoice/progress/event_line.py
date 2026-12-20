@@ -4,7 +4,7 @@ import json
 
 from scenevoice.progress.kinds import KINDS
 
-COMMANDS = ("plan", "synth", "align", "pack", "beats", "speak")
+COMMANDS = ("plan", "synth", "align", "pack", "beats", "speak", "voices")
 EVENTS = ("scene", "note", "ok", "fail")
 
 _SCENE_REQUIRED = ("state", "scene", "total")

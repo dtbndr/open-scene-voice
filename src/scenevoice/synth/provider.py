@@ -19,7 +19,8 @@ class ProviderError(Exception):
     `status` is the HTTP status when there was one; `transport` is true when no
     HTTP response arrived (connection, timeout, protocol failure). `kind` names the
     failure kind when the provider knows it ("invalid_input": the sentence is plain
-    and safe for the web to show); None lets the status decide.
+    and safe for the web to show); None lets the status decide. `error_code` carries
+    a bounded structured provider error identifier when parsed from an HTTP error body.
     """
 
     def __init__(
@@ -29,11 +30,13 @@ class ProviderError(Exception):
         status: int | None = None,
         transport: bool = False,
         kind: str | None = None,
+        error_code: str | None = None,
     ) -> None:
         super().__init__(message)
         self.status = status
         self.transport = transport
         self.kind = kind
+        self.error_code = error_code
 
 
 @dataclass(frozen=True)

@@ -41,7 +41,7 @@ def _local_starter_fields(
     tools_cache: ToolsCache | None,
     custom_voice_ids: list[str],
 ) -> tuple[dict[str, bool], dict[str, list[str]], dict[str, str], dict[str, str], dict[str, str]]:
-    cloning_by_model: dict[str, str] = {"local-pocket": "only"}
+    cloning_by_model: dict[str, str] = dict(spec.cloning_by_model or {})
     if tools_cache is None:
         return dict.fromkeys(spec.models, False), {}, {}, {}, cloning_by_model
     snap = tools_cache.starter_snapshot()
@@ -145,8 +145,10 @@ def _provider_entry(
         "installed": _installed(spec, env, tools_cache),
         "checking": _checking(spec, tools_cache),
     }
-    if spec.id == "local_http":
-        entry["cloning_by_model"] = {"local-http": "both"}
+    if spec.cloning_by_model is not None:
+        entry["cloning_by_model"] = dict(spec.cloning_by_model)
+    if spec.custom_model_cloning is not None:
+        entry["custom_model_cloning"] = spec.custom_model_cloning
     if spec.voices_by_model is not None:
         entry["voices_by_model"] = {model: list(voices) for model, voices in spec.voices_by_model.items()}
     if spec.default_voices_by_model is not None:
@@ -172,6 +174,15 @@ def get_catalog(
                 "name": v.name,
                 "source": v.source,
                 "duration_s": v.duration_s,
+                "elevenlabs": (
+                    None
+                    if v.elevenlabs is None
+                    else {
+                        "voice_id": v.elevenlabs.voice_id,
+                        "ref_sha256": v.elevenlabs.ref_sha256,
+                        "stale": v.elevenlabs.ref_sha256 != v.sha256,
+                    }
+                ),
             }
             for v in records
         ]

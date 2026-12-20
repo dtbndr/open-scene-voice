@@ -4,7 +4,7 @@ import { api } from '$lib/api/client';
 import { ApiError, FIXED_MESSAGE, NetworkError } from '$lib/api/errors';
 import type { Catalog } from '$lib/api/types';
 import { takePendingTryVoice } from '$lib/app.svelte';
-import { customVoicesOf, providerOf, radioModels } from '$lib/voice/flow';
+import { customVoicesOf, isElevenLabsVoiceReady, providerOf, radioModels } from '$lib/voice/flow';
 import { VoiceModel } from '$lib/voice/voice.svelte';
 import { AuditionController, type AuditionDeps } from './controller.svelte';
 
@@ -54,18 +54,40 @@ export class TryController {
       this.catalog = listed;
       this.voice.init(listed, 'all', radioModels(listed)[0]?.id ?? '');
       const pending = takePendingTryVoice();
-      if (pending !== null && customVoicesOf(listed).some((v) => v.slug === pending)) {
+      const matchedVoice = pending !== null ? customVoicesOf(listed).find((v) => v.slug === pending) : undefined;
+      if (pending !== null && matchedVoice !== undefined) {
         const local = listed.providers.local;
-        const targetModel =
-          local?.installed?.['local-pocket'] === true
-            ? 'local-pocket'
-            : local?.installed?.['local-custom'] === true && local.cloning_by_model?.['local-custom'] === 'only'
-              ? 'local-custom'
-              : 'local-http';
-        this.voice.chooseModel(listed, targetModel);
-        this.voice.customVoiceSlug = pending;
-        if (targetModel === 'local-http') {
-          this.voice.localHttpMode = 'clone';
+        const localHttp = listed.providers.local_http;
+        const elevenlabs = listed.providers.elevenlabs;
+        const openrouter = listed.providers.openrouter;
+        // 4-tier /voices -> /try handoff:
+        // 1. Fresh ElevenLabs-linked voice + eleven_flash_v2_5 -> eleven_flash_v2_5 (clone)
+        // 2. First ready local cloning model (local-pocket -> cloning local-custom -> ready local-http clone)
+        // 3. fish-audio/s3-pro if present in openrouter.models
+        // 4. Fallback: local-http (clone) if local_http exists, else keep initial model
+        if (isElevenLabsVoiceReady(matchedVoice) && elevenlabs?.models.includes('eleven_flash_v2_5') === true) {
+          this.voice.chooseModel(listed, 'eleven_flash_v2_5');
+          this.voice.setModeForProvider('elevenlabs', 'clone', listed);
+          this.voice.customVoiceSlug = pending;
+        } else if (local?.installed?.['local-pocket'] === true) {
+          this.voice.chooseModel(listed, 'local-pocket');
+          this.voice.customVoiceSlug = pending;
+        } else if (local?.installed?.['local-custom'] === true && local.cloning_by_model?.['local-custom'] === 'only') {
+          this.voice.chooseModel(listed, 'local-custom');
+          this.voice.customVoiceSlug = pending;
+        } else if (localHttp?.installed?.['local-http'] === true) {
+          this.voice.chooseModel(listed, 'local-http');
+          this.voice.setModeForProvider('local_http', 'clone', listed);
+          this.voice.customVoiceSlug = pending;
+        } else if (openrouter?.models.includes('fish-audio/s3-pro') === true) {
+          this.voice.chooseModel(listed, 'fish-audio/s3-pro');
+          this.voice.customVoiceSlug = pending;
+        } else if (localHttp !== undefined) {
+          this.voice.chooseModel(listed, 'local-http');
+          this.voice.setModeForProvider('local_http', 'clone', listed);
+          this.voice.customVoiceSlug = pending;
+        } else {
+          this.voice.customVoiceSlug = pending;
         }
       }
       if (Object.values(listed.providers).some((spec) => spec.checking === true)) {

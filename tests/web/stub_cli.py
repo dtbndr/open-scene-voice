@@ -112,6 +112,18 @@ if "write_out_hex" in spec:
     if out_path is not None:
         with open(out_path, "xb") as out_file:
             out_file.write(bytes.fromhex(spec["write_out_hex"]))
+if "write_out_dir_hex" in spec:
+    out_dir_path = None
+    if "--out-dir" in sys.argv:
+        out_dir_path = sys.argv[sys.argv.index("--out-dir") + 1]
+    else:
+        for arg in sys.argv[1:]:
+            if arg.startswith("--out-dir="):
+                out_dir_path = arg[len("--out-dir=") :]
+                break
+    if out_dir_path is not None:
+        for fname, hex_data in spec["write_out_dir_hex"].items():
+            (Path(out_dir_path) / fname).write_bytes(bytes.fromhex(hex_data))
 start_stamp = time.monotonic_ns()
 write_entry("events", {"event": "start", "argv": sys.argv[1:], "t": start_stamp}, stamp=start_stamp)
 time.sleep(spec.get("sleep", 0))

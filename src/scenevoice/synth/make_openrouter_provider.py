@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import math
 import re
@@ -30,14 +31,20 @@ from scenevoice.synth.provider import (
     ProviderRequest,
 )
 from scenevoice.synth.redact_secret import redact_secret
+from scenevoice.synth.resolved_custom_voice import ResolvedCustomVoice
 from scenevoice.synth.validate_audio import validate_audio
+from scenevoice.validation import Violation
 
 OPENROUTER_SPEECH_URL = "https://openrouter.ai/api/v1/audio/speech"
 OPENROUTER_MAX_RESPONSE_BYTES = HOSTED_MAX_RESPONSE_BYTES
 OPENROUTER_MIN_SAMPLE_RATE = 8000
 OPENROUTER_MAX_SAMPLE_RATE = 192000
 OPENROUTER_MAX_OUTPUT_FRAMES = 43_200_000
+OPENROUTER_MAX_REF_WAV_BYTES = 15 * 1024 * 1024
+OPENROUTER_MAX_REF_DATA_URI_CHARS = 20 * 1024 * 1024
+OPENROUTER_MAX_REF_TEXT_CHARS = 10_000
 
+_WAV_DATA_URI_PREFIX = "data:audio/wav;base64,"
 _TARGET_RATE = 24000
 _TIMEOUT_SECONDS = 180.0
 _TIMESTAMP_FALLBACK_STATUSES = frozenset({400, 404, 422})
@@ -46,8 +53,98 @@ _DIGITS_RE = re.compile(r"[0-9]+")
 OpenRouterPost = HostedPost
 
 
+def validate_openrouter_custom_voice(
+    custom_voice: ResolvedCustomVoice,
+) -> Violation | None:
+    """Validate OpenRouter custom voice reference audio and transcript caps offline."""
+    wav_len = len(custom_voice.wav_bytes)
+    if wav_len == 0:
+        return Violation("synth-option", "OpenRouter custom voice reference audio must not be empty")
+    if wav_len > OPENROUTER_MAX_REF_WAV_BYTES:
+        return Violation(
+            "synth-option",
+            f"OpenRouter custom voice reference audio exceeds 15 MiB ({wav_len} bytes)",
+        )
+    data_uri_len = len(_WAV_DATA_URI_PREFIX) + ((wav_len + 2) // 3) * 4
+    if data_uri_len > OPENROUTER_MAX_REF_DATA_URI_CHARS:
+        return Violation(
+            "synth-option",
+            f"OpenRouter custom voice reference audio data URI exceeds 20 MiB ({data_uri_len} chars)",
+        )
+    if custom_voice.transcript is not None:
+        stripped_len = len(custom_voice.transcript.strip())
+        if stripped_len > OPENROUTER_MAX_REF_TEXT_CHARS:
+            return Violation(
+                "synth-option",
+                f"OpenRouter custom voice transcript exceeds {OPENROUTER_MAX_REF_TEXT_CHARS} characters ({stripped_len} characters)",
+            )
+    return None
+
+
+def _encode_openrouter_input_references(
+    custom_voice: ResolvedCustomVoice,
+) -> list[dict[str, Any]]:
+    """Validate and base64-encode a ResolvedCustomVoice into OpenRouter input_references."""
+    violation = validate_openrouter_custom_voice(custom_voice)
+    if violation is not None:
+        raise ProviderError(violation.message, kind="invalid_input")
+    encoded = base64.b64encode(custom_voice.wav_bytes).decode("ascii")
+    refs: list[dict[str, Any]] = [
+        {
+            "type": "input_audio",
+            "input_audio": {
+                "data": f"{_WAV_DATA_URI_PREFIX}{encoded}",
+                "format": "wav",
+            },
+        }
+    ]
+    if custom_voice.transcript is not None:
+        stripped = custom_voice.transcript.strip()
+        if stripped:
+            refs.append({"type": "text", "text": stripped})
+    return refs
+
+
+def _validate_input_references(input_references: list[dict[str, Any]]) -> None:
+    """Defense-in-depth cap checks on pre-encoded OpenRouter input_references without re-encoding."""
+    if not input_references:
+        raise ProviderError("OpenRouter input_references must not be empty", kind="invalid_input")
+    for entry in input_references:
+        if not isinstance(entry, dict):
+            raise ProviderError("OpenRouter input_references entries must be objects", kind="invalid_input")
+        entry_type = entry.get("type")
+        if entry_type == "input_audio":
+            audio_obj = entry.get("input_audio")
+            data = audio_obj.get("data") if isinstance(audio_obj, dict) else None
+            if not isinstance(data, str) or not data or data == _WAV_DATA_URI_PREFIX:
+                raise ProviderError(
+                    "OpenRouter custom voice reference audio must not be empty",
+                    kind="invalid_input",
+                )
+            if len(data) > OPENROUTER_MAX_REF_DATA_URI_CHARS:
+                raise ProviderError(
+                    f"OpenRouter custom voice reference audio data URI exceeds 20 MiB ({len(data)} chars)",
+                    kind="invalid_input",
+                )
+        elif entry_type == "text":
+            text = entry.get("text")
+            if not isinstance(text, str):
+                raise ProviderError("OpenRouter input_references text must be a string", kind="invalid_input")
+            stripped_len = len(text.strip())
+            if stripped_len > OPENROUTER_MAX_REF_TEXT_CHARS:
+                raise ProviderError(
+                    f"OpenRouter custom voice transcript exceeds {OPENROUTER_MAX_REF_TEXT_CHARS} characters ({stripped_len} characters)",
+                    kind="invalid_input",
+                )
+
+
 def build_openrouter_request(
-    api_key: str, model: str, request: ProviderRequest
+    api_key: str,
+    model: str,
+    request: ProviderRequest,
+    *,
+    custom_voice: ResolvedCustomVoice | None = None,
+    input_references: list[dict[str, Any]] | None = None,
 ) -> tuple[str, dict[str, str], bytes]:
     """Build URL, headers, and UTF-8 JSON body for OpenRouter /api/v1/audio/speech."""
     headers = {
@@ -57,9 +154,15 @@ def build_openrouter_request(
     payload: dict[str, Any] = {
         "model": model,
         "input": request.body,
-        "voice": request.voice,
         "response_format": "pcm",
     }
+    if input_references is not None:
+        _validate_input_references(input_references)
+        payload["input_references"] = input_references
+    elif custom_voice is not None:
+        payload["input_references"] = _encode_openrouter_input_references(custom_voice)
+    else:
+        payload["voice"] = request.voice
     if request.instruction is not None:
         payload["instructions"] = request.instruction
     if request.want_timestamps:
@@ -210,15 +313,26 @@ def parse_openrouter_response(
 
 
 def make_openrouter_provider(
-    env: dict[str, str], model: str, post: OpenRouterPost = openrouter_post
+    env: dict[str, str],
+    model: str,
+    post: OpenRouterPost = openrouter_post,
+    *,
+    custom_voice: ResolvedCustomVoice | None = None,
 ) -> Provider:
     """Create an OpenRouter TTS provider for `model` using `OPENROUTER_API_KEY`."""
     raw_key = env["OPENROUTER_API_KEY"]
     key = raw_key.strip()
+    pre_encoded_refs = (
+        _encode_openrouter_input_references(custom_voice)
+        if custom_voice is not None
+        else None
+    )
     timestamps_disabled = False
 
     def _call(req: ProviderRequest) -> tuple[str, bytes]:
-        url, headers, payload = build_openrouter_request(key, model, req)
+        url, headers, payload = build_openrouter_request(
+            key, model, req, input_references=pre_encoded_refs
+        )
         if post is openrouter_post:
             return _openrouter_post_with(
                 url, headers, payload, _TIMEOUT_SECONDS, extra_secrets=(raw_key,)

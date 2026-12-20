@@ -13,7 +13,7 @@ export const SHELL_WORDS = {
 
 // One line under each step page's title.
 export const SUBTITLES = {
-  voices: 'Upload, record, or design reusable voices for local cloning.',
+  voices: 'Upload, record, or design reusable voices for local and hosted cloning.',
   try: 'Test any voice, model, and style before writing or voicing a script.',
   voice: 'Choose a voice and a model, then voice every scene.', // PROPOSED (owner gate)
   review: 'Play each scene and mark the ones that sound good.', // PROPOSED (owner gate)

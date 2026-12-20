@@ -28,7 +28,10 @@ A quick lookup for every command. `scenevoice <command> --help` is the source of
 | [`scenevoice voices add`](#scenevoice-voices-add) | Normalize and save a reference WAV in the voice library. |
 | [`scenevoice voices show`](#scenevoice-voices-show) | Show metadata for one saved reference voice as JSON. |
 | [`scenevoice voices remove`](#scenevoice-voices-remove) | Delete one saved reference voice from the voice library. |
-| [`scenevoice voices design`](#scenevoice-voices-design) | Generate a reference voice from a text prompt via local HTTP VoiceDesign. |
+| [`scenevoice voices design`](#scenevoice-voices-design) | Generate a reference voice from a text prompt via local HTTP or ElevenLabs VoiceDesign. |
+| [`scenevoice voices save-design`](#scenevoice-voices-save-design) | Save a picked ElevenLabs Voice Design preview to ElevenLabs and the voice library. |
+| [`scenevoice voices upload`](#scenevoice-voices-upload) | Upload a saved local voice to ElevenLabs Instant Voice Cloning and link it. |
+| [`scenevoice voices unlink`](#scenevoice-voices-unlink) | Remove the ElevenLabs voice link from a saved voice. |
 | [`scenevoice web`](#scenevoice-web) | Open SceneVoice in your browser (this computer only). |
 
 ## Pipeline order
@@ -72,7 +75,7 @@ options:
 
 ## scenevoice synth
 
-Turns each scene of the plan into one WAV file in `OUT/audio` and keeps a `synth_record.json` in `OUT` itself. The provider is chosen by `--model`: `google/gemini-3.8-flash-tts`, `google/gemini-3.8-flash-lite-tts`, or any other OpenRouter `author/slug` TTS model use OpenRouter (posting `response_format: "pcm"` and `timestamp_granularities: ["word"]` to `POST https://openrouter.ai/api/v1/audio/speech` and writing 24 kHz mono 16-bit WAV; captured word timings are saved in `synth_record.json` for free reuse in `align`, retrying once without timestamps for models that do not support them), `deepgram-aura-2` (`POST https://api.deepgram.com/v1/speak`, `aura-2-*` voice slugs) and `deepgram-flux` (`POST https://api.deepgram.com/v2/speak`, `flux-*` voice slugs) use Deepgram (posting `{"text": ...}` with `encoding=linear16&container=none&sample_rate=24000`, writing 24 kHz mono 16-bit WAV, at most 2000 characters per scene), `eleven_flash_v2_5` and `eleven_v4` use ElevenLabs, `local-kokoro`, `local-kitten`, `local-piper`, `local-pocket` and `local-custom` run offline on this computer via the `scenevoice-local` companion (at most 2500 characters per scene; `local-pocket` performs zero-shot voice cloning with `--voice custom:<slug>` from your per-user Voice Library and records reference audio provenance `voice_ref_sha256` and `voice_ref_text` in `synth_record.json`; `local-custom` uses `SCENEVOICE_LOCAL_TTS_MODEL`), and `local-http` posts to your loopback Local HTTP server (accepting either a pre-built voice name or `--voice custom:<slug>` for zero-shot voice cloning from your per-user Voice Library, recording `voice_ref_sha256` and `voice_ref_text` provenance in `synth_record.json`). Use one provider for a whole script. With OpenRouter, Deepgram or ElevenLabs this command makes hosted calls and uses provider quota, one call per scene; `--scene N` redoes a single scene with one call (repeatable: `--scene 1 --scene 3` voices multiple scenes in one run). OpenRouter needs `OPENROUTER_API_KEY`; Deepgram needs `DEEPGRAM_API_KEY`; ElevenLabs needs `ELEVENLABS_API_KEY`. Each key is read from the environment, then the key file (`scenevoice keys status`), then `./.env`. Local starter and Local HTTP need no key. `--instruction` is for OpenRouter and `local-http` only. `--model local-http` sends no saved API keys, makes no direct hosted call, and posts script text only to your configured loopback URL (`SCENEVOICE_LOCAL_HTTP_URL`, optional model name via `SCENEVOICE_LOCAL_HTTP_MODEL`, default `tts-1`, at most 2500 characters per scene); you verify what your server runs and whether it incurs charges (`tools check` verifies HTTP reachability only). The 30 prebuilt Gemini voices (for `google/gemini-3.8-flash-tts` and `google/gemini-3.8-flash-lite-tts`) are: `Achernar`, `Achird`, `Algenib`, `Algieba`, `Alnilam`, `Aoede`, `Autonoe`, `Callirrhoe`, `Charon`, `Despina`, `Enceladus`, `Erinome`, `Fenrir`, `Gacrux`, `Iapetus`, `Kore`, `Laomedeia`, `Leda`, `Orus`, `Puck`, `Pulcherrima`, `Rasalgethi`, `Sadachbia`, `Sadaltager`, `Schedar`, `Sulafat`, `Umbriel`, `Vindemiatrix`, `Zephyr`, `Zubenelgenubi`. The options are in the `--help` text below.
+Turns each scene of the plan into one WAV file in `OUT/audio` and keeps a `synth_record.json` in `OUT` itself. The provider is chosen by `--model`: `google/gemini-3.8-flash-tts`, `google/gemini-3.8-flash-lite-tts`, `fish-audio/s3-pro` (cloning-only: requires `--voice custom:<slug>` from your per-user Voice Library, sending base64 WAV `input_references` and optional transcript, recording `voice_ref_sha256` and `voice_ref_text` provenance in `synth_record.json`), or any other OpenRouter `author/slug` TTS model (accepting either a voice name or `--voice custom:<slug>`) use OpenRouter (posting `response_format: "pcm"` and `timestamp_granularities: ["word"]` to `POST https://openrouter.ai/api/v1/audio/speech` and writing 24 kHz mono 16-bit WAV; captured word timings are saved in `synth_record.json` for free reuse in `align`, retrying once without timestamps for models that do not support them), `deepgram-aura-2` (`POST https://api.deepgram.com/v1/speak`, `aura-2-*` voice slugs) and `deepgram-flux` (`POST https://api.deepgram.com/v2/speak`, `flux-*` voice slugs) use Deepgram (posting `{"text": ...}` with `encoding=linear16&container=none&sample_rate=24000`, writing 24 kHz mono 16-bit WAV, at most 2000 characters per scene), `eleven_flash_v2_5` and `eleven_v4` use ElevenLabs (accepting either an ElevenLabs voice ID or `--voice custom:<slug>` for a Voice Library entry linked to ElevenLabs via `voices upload` or `voices save-design`, recording `elevenlabs_voice_id` and `voice_ref_sha256` in `synth_record.json` and failing closed if the local reference WAV changed), `local-kokoro`, `local-kitten`, `local-piper`, `local-pocket` and `local-custom` run offline on this computer via the `scenevoice-local` companion (at most 2500 characters per scene; `local-pocket` performs zero-shot voice cloning with `--voice custom:<slug>` from your per-user Voice Library and records reference audio provenance `voice_ref_sha256` and `voice_ref_text` in `synth_record.json`; `local-custom` uses `SCENEVOICE_LOCAL_TTS_MODEL`), and `local-http` posts to your loopback Local HTTP server (accepting either a pre-built voice name or `--voice custom:<slug>` for zero-shot voice cloning from your per-user Voice Library, recording `voice_ref_sha256` and `voice_ref_text` provenance in `synth_record.json`). Use one provider for a whole script. With OpenRouter, Deepgram or ElevenLabs this command makes hosted calls and uses provider quota, one call per scene; `--scene N` redoes a single scene with one call (repeatable: `--scene 1 --scene 3` voices multiple scenes in one run). OpenRouter needs `OPENROUTER_API_KEY`; Deepgram needs `DEEPGRAM_API_KEY`; ElevenLabs needs `ELEVENLABS_API_KEY` (requires `text_to_speech` scope; Voice Design and IVC commands also use `voice_generation` and `voices_write`). Each key is read from the environment, then the key file (`scenevoice keys status`), then `./.env`. Local starter and Local HTTP need no key. `--instruction` is for OpenRouter and `local-http` only. `--model local-http` sends no saved API keys, makes no direct hosted call, and posts script text only to your configured loopback URL (`SCENEVOICE_LOCAL_HTTP_URL`, optional model name via `SCENEVOICE_LOCAL_HTTP_MODEL`, default `tts-1`, at most 2500 characters per scene); you verify what your server runs and whether it incurs charges (`tools check` verifies HTTP reachability only). The 30 prebuilt Gemini voices (for `google/gemini-3.8-flash-tts` and `google/gemini-3.8-flash-lite-tts`) are: `Achernar`, `Achird`, `Algenib`, `Algieba`, `Alnilam`, `Aoede`, `Autonoe`, `Callirrhoe`, `Charon`, `Despina`, `Enceladus`, `Erinome`, `Fenrir`, `Gacrux`, `Iapetus`, `Kore`, `Laomedeia`, `Leda`, `Orus`, `Puck`, `Pulcherrima`, `Rasalgethi`, `Sadachbia`, `Sadaltager`, `Schedar`, `Sulafat`, `Umbriel`, `Vindemiatrix`, `Zephyr`, `Zubenelgenubi`. The options are in the `--help` text below.
 
 Example:
 
@@ -83,10 +86,13 @@ scenevoice synth plan.json --out out --voice af_heart --model local-kokoro
 # OpenRouter (curated Gemini preset)
 scenevoice synth plan.json --out out --voice Leda --model google/gemini-3.8-flash-lite-tts
 
+# OpenRouter (hosted voice cloning via Fish Audio S3 Pro)
+scenevoice synth plan.json --out out --voice custom:narrator --model fish-audio/s3-pro
+
 # Deepgram (Aura-2)
 scenevoice synth plan.json --out out --voice aura-2-thalia-en --model deepgram-aura-2
 
-# ElevenLabs (use your own voice ID)
+# ElevenLabs (voice ID or linked Voice Library slug)
 scenevoice synth plan.json --out out --voice <voice-id> --model eleven_flash_v2_5
 ```
 
@@ -105,25 +111,28 @@ options:
   --out OUT             output directory DIR; the WAV files are written to DIR/audio
   --voice VOICE         voice: with google/gemini-3.8-flash-tts or google/gemini-3.8-flash-lite-
                         tts on OpenRouter, one of the 30 prebuilt Gemini voices (default in Web
-                        UI: Leda); with another OpenRouter author/slug model, a voice name
-                        accepted by that model (checked as non-blank); with deepgram-aura-2, an
-                        aura-2-* voice slug (e.g. aura-2-thalia-en); with deepgram-flux, a flux-*
-                        voice slug (e.g. flux-haley-en); with an ElevenLabs model, an ElevenLabs
-                        voice ID (checked only as non-blank); with a Local starter model (local-
-                        kokoro, local-kitten, local-piper, local-custom), one of the speakers
-                        discovered for that model by scenevoice-local; with local-pocket (or a
-                        cloning local-custom model), custom:<slug> from `scenevoice voices`; with
-                        local-http, either a pre-built voice name accepted by your server (checked
-                        only as non-blank) or custom:<slug> from `scenevoice voices`
+                        UI: Leda); with fish-audio/s3-pro on OpenRouter, custom:<slug> from
+                        `scenevoice voices`; with another OpenRouter author/slug model, either a
+                        voice name accepted by that model (checked as non-blank) or custom:<slug>
+                        from `scenevoice voices`; with deepgram-aura-2, an aura-2-* voice slug
+                        (e.g. aura-2-thalia-en); with deepgram-flux, a flux-* voice slug (e.g.
+                        flux-haley-en); with an ElevenLabs model, an ElevenLabs voice ID (checked
+                        only as non-blank) or custom:<slug> from `scenevoice voices`; with a Local
+                        starter model (local-kokoro, local-kitten, local-piper, local-custom), one
+                        of the speakers discovered for that model by scenevoice-local; with local-
+                        pocket (or a cloning local-custom model), custom:<slug> from `scenevoice
+                        voices`; with local-http, either a pre-built voice name accepted by your
+                        server (checked only as non-blank) or custom:<slug> from `scenevoice
+                        voices`
   --model MODEL         TTS model (required, no default); the provider is inferred from it:
-                        google/gemini-3.8-flash-tts, google/gemini-3.8-flash-lite-tts, or any
-                        OpenRouter author/slug TTS model ID use OpenRouter (OPENROUTER_API_KEY),
-                        deepgram-aura-2 and deepgram-flux use Deepgram (DEEPGRAM_API_KEY),
-                        eleven_flash_v2_5 and eleven_v4 use ElevenLabs, local-kokoro, local-
-                        kitten, local-piper, local-pocket and local-custom run offline on this
-                        computer via the scenevoice-local companion (local-custom uses
-                        SCENEVOICE_LOCAL_TTS_MODEL), local-http posts to your loopback server at
-                        SCENEVOICE_LOCAL_HTTP_URL (SceneVoice sends no saved API keys, makes no
+                        google/gemini-3.8-flash-tts, google/gemini-3.8-flash-lite-tts, fish-
+                        audio/s3-pro, or any OpenRouter author/slug TTS model ID use OpenRouter
+                        (OPENROUTER_API_KEY), deepgram-aura-2 and deepgram-flux use Deepgram
+                        (DEEPGRAM_API_KEY), eleven_flash_v2_5 and eleven_v4 use ElevenLabs, local-
+                        kokoro, local-kitten, local-piper, local-pocket and local-custom run
+                        offline on this computer via the scenevoice-local companion (local-custom
+                        uses SCENEVOICE_LOCAL_TTS_MODEL), local-http posts to your loopback server
+                        at SCENEVOICE_LOCAL_HTTP_URL (SceneVoice sends no saved API keys, makes no
                         direct hosted call, and posts only to loopback; you verify what your
                         server runs and whether it charges; optional model name via
                         SCENEVOICE_LOCAL_HTTP_MODEL)
@@ -141,7 +150,7 @@ options:
 
 ## scenevoice speak
 
-Auditions a voice, model, and optional `--instruction` on up to 1000 characters of text (passed as a positional argument or piped as UTF-8 on standard input when omitted or `-`), and writes one 24 kHz mono 16-bit WAV file atomically to `--out FILE` without creating a pack folder or `synth_record.json`. `speak` does not request word timestamps. Existing regular files at `--out` are overwritten atomically; directories, symlinks, non-regular files, missing parents, and the active key file are refused. Hosted models (`OpenRouter`, `Deepgram`, `ElevenLabs`) make one hosted call and use provider quota; Local starter (including `local-pocket` zero-shot cloning with `--voice custom:<slug>`) and Local HTTP (including `--voice custom:<slug>` zero-shot cloning) run locally without keys. The options are in the `--help` text below.
+Auditions a voice, model, and optional `--instruction` on up to 1000 characters of text (passed as a positional argument or piped as UTF-8 on standard input when omitted or `-`), and writes one 24 kHz mono 16-bit WAV file atomically to `--out FILE` without creating a pack folder or `synth_record.json`. `speak` does not request word timestamps. Existing regular files at `--out` are overwritten atomically; directories, symlinks, non-regular files, missing parents, and the active key file are refused. Hosted models (`OpenRouter`, `Deepgram`, `ElevenLabs`, including `--voice custom:<slug>` on `fish-audio/s3-pro`, custom OpenRouter `author/slug` models, and ElevenLabs-linked custom voices) make one hosted call and use provider quota; Local starter (including `local-pocket` zero-shot cloning with `--voice custom:<slug>`) and Local HTTP (including `--voice custom:<slug>` zero-shot cloning) run locally without keys. The options are in the `--help` text below.
 
 Example:
 
@@ -288,7 +297,7 @@ options:
 
 ## scenevoice keys
 
-The per-user key file holds the provider keys so they need not live in a `.env` file in the folder you run from. On macOS and Linux it is usually `~/.config/scenevoice/keys.env`, or `$XDG_CONFIG_HOME/scenevoice/keys.env` when `XDG_CONFIG_HOME` is set; on Windows it is `%APPDATA%\scenevoice\keys.env`. `SCENEVOICE_KEYS_FILE` overrides the location. Values are read from standard input, never from the command line. A key need not end up in your shell history when you pipe it in from the clipboard (the `pbpaste` example below); typing the value inline with `printf` or `echo` would record it in history. The subcommands are below. A key is taken from the environment first, then the key file, then `./.env`.
+The per-user key file holds the provider keys so they need not live in a `.env` file in the folder you run from. On macOS and Linux it is usually `~/.config/scenevoice/keys.env`, or `$XDG_CONFIG_HOME/scenevoice/keys.env` when `XDG_CONFIG_HOME` is set; on Windows it is `%APPDATA%\scenevoice\keys.env`. `SCENEVOICE_KEYS_FILE` overrides the location. Values are read from standard input, never from the command line. A key need not end up in your shell history when you pipe it in from the clipboard (the `pbpaste` example below); typing the value inline with `printf` or `echo` would record it in history. For `ELEVENLABS_API_KEY`, enable the `text_to_speech` scope for synthesis (`synth`/`speak`), plus `voice_generation` and `voices_write` for hosted Voice Design (`voices design --provider elevenlabs`, `voices save-design`) and Instant Voice Cloning (`voices upload`, `voices unlink --delete-remote`, `voices remove --delete-remote`). The subcommands are below. A key is taken from the environment first, then the key file, then `./.env`.
 
 Example:
 
@@ -521,7 +530,7 @@ options:
 
 ## scenevoice voices
 
-Stores normalized 24 kHz mono reference WAVs (1.5-30 seconds) and metadata for zero-shot voice cloning (`--voice custom:<slug>` with `--model local-pocket`, a cloning `local-custom` model, or `--model local-http`). On macOS and Linux the library lives in `~/.config/scenevoice/voices/` (or `$XDG_CONFIG_HOME/scenevoice/voices/`); on Windows it is `%APPDATA%\scenevoice\voices\`. `SCENEVOICE_VOICES_DIR` overrides the location. `list`, `add`, `show`, and `remove` run locally with no keys and no network calls; `design` posts to your configured loopback Local HTTP VoiceDesign server with no saved keys.
+Stores normalized 24 kHz mono reference WAVs (1.5-30 seconds) and `voice.json` metadata (including optional ElevenLabs link metadata `"elevenlabs": {"voice_id", "ref_sha256"}`) for local and hosted voice cloning (`--voice custom:<slug>` with `--model local-pocket`, cloning `local-custom`, `local-http`, OpenRouter `fish-audio/s3-pro` and custom `author/slug` models, or linked ElevenLabs models). On macOS and Linux the library lives in `~/.config/scenevoice/voices/` (or `$XDG_CONFIG_HOME/scenevoice/voices/`); on Windows it is `%APPDATA%\scenevoice\voices\`. `SCENEVOICE_VOICES_DIR` overrides the location. `list`, `add`, `show`, local `remove`, and local `unlink` run locally with no keys and no network calls; `design` defaults to your configured loopback Local HTTP VoiceDesign server with no saved keys. Hosted ElevenLabs operations (`design --provider elevenlabs`, `save-design`, `upload`, `unlink --delete-remote`, and `remove --delete-remote`) make hosted calls using `ELEVENLABS_API_KEY` (requiring `voice_generation` and `voices_write` scopes alongside `text_to_speech` for synthesis). `voices remove`, `design`, `save-design`, `upload`, and `unlink` accept `--progress json`.
 
 Example:
 
@@ -532,17 +541,21 @@ scenevoice voices list
 Options, copied from `--help`:
 
 ```text
-usage: scenevoice voices [-h] {list,add,show,remove,design} ...
+usage: scenevoice voices [-h] {list,add,show,remove,design,save-design,upload,unlink} ...
 
 Manage reusable reference voices stored in your per-user voice library.
 
 positional arguments:
-  {list,add,show,remove,design}
+  {list,add,show,remove,design,save-design,upload,unlink}
     list                list saved voices as JSON
     add                 add a reference WAV to the voice library
     show                print one voice record as JSON
     remove              remove a voice from the library
-    design              generate a reference voice from a text prompt via local HTTP VoiceDesign
+    design              generate a reference voice from a text prompt via local HTTP or ElevenLabs
+                        VoiceDesign
+    save-design         save a picked ElevenLabs Voice Design preview to the voice library
+    upload              upload a local reference voice to ElevenLabs Instant Voice Cloning
+    unlink              unlink a voice from its remote ElevenLabs voice ID
 
 options:
   -h, --help            show this help message and exit
@@ -632,7 +645,7 @@ options:
 
 ### scenevoice voices remove
 
-Removes the saved voice directory and its reference audio from the per-user voice library. Packs already voiced with that slug keep their audio and recorded provenance in `synth_record.json`. Runs locally with no keys or network calls.
+Removes the saved voice directory and its reference audio from the per-user voice library. Packs already voiced with that slug keep their audio and recorded provenance in `synth_record.json`. Without `--delete-remote`, runs locally with no keys or network calls (any linked ElevenLabs voice remains in your ElevenLabs account). Pass `--delete-remote` to delete the linked remote ElevenLabs voice (`DELETE /v1/voices/{voice_id}`, requiring `ELEVENLABS_API_KEY` with `voices_write` scope) before removing the local directory.
 
 Example:
 
@@ -643,52 +656,168 @@ scenevoice voices remove narrator
 Options, copied from `--help`:
 
 ```text
-usage: scenevoice voices remove [-h] slug
+usage: scenevoice voices remove [-h] [--delete-remote] [--progress {text,json}] slug
 
 Delete a saved voice and its reference audio from the voice library.
 
 positional arguments:
-  slug        voice slug to remove
+  slug                  voice slug to remove
 
 options:
-  -h, --help  show this help message and exit
+  -h, --help            show this help message and exit
+  --delete-remote       also delete the linked remote ElevenLabs voice before removing locally
+  --progress {text,json}
+                        progress format: text (default) or json (JSON lines on stderr)
 ```
 
 ### scenevoice voices design
 
-Synthesizes a reference clip from a voice description `--prompt` (and optional `--text`, defaulting to a built-in ~6 s English sentence) by posting to your configured loopback Local HTTP VoiceDesign server (`SCENEVOICE_LOCAL_HTTP_DESIGN_URL`, falling back to `SCENEVOICE_LOCAL_HTTP_URL`; model from `--model`, then `SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL`, then `SCENEVOICE_LOCAL_HTTP_MODEL`, default `tts-1`). Pass `SLUG` to normalize and save the voice directly into the per-user voice library (`source: "design"`, recording `transcript` and `design_prompt`, printing the saved record as JSON; optional `--name` and `--force`), or pass `--out FILE` (without `SLUG`, `--name`, or `--force`) to write a normalized preview WAV atomically and print preview JSON. Sends no saved API keys, makes no direct hosted call, and posts only to your loopback URL; you verify what your server runs and whether it charges.
+Synthesizes one or more reference clips from a voice description `--prompt` using either your configured loopback Local HTTP VoiceDesign server (`--provider local-http`, default) or hosted ElevenLabs Voice Design (`--provider elevenlabs`, using `ELEVENLABS_API_KEY` with `voice_generation` scope and `voices_write` when saving remotely). With `--provider local-http`, posts to `SCENEVOICE_LOCAL_HTTP_DESIGN_URL` (falling back to `SCENEVOICE_LOCAL_HTTP_URL`; model from `--model`, `SCENEVOICE_LOCAL_HTTP_DESIGN_MODEL`, `SCENEVOICE_LOCAL_HTTP_MODEL`, or `tts-1`) with no saved keys and no direct hosted call; pass `SLUG` to save directly (`source: "design"`, optional `--name` and `--force`), or `--out FILE` to write a single normalized preview WAV. With `--provider elevenlabs`, makes a hosted call to ElevenLabs (uses provider quota; prompt 20-1000 characters; `--text` 100-1000 characters or auto-generated when omitted; default model `eleven_multilingual_ttv_v2`): pass `--out-dir DIR` to write all preview WAVs and `design.json` for review before running `voices save-design`, or pass `SLUG` to save preview 1 locally (add `--save-remote` to also create and link a permanent ElevenLabs voice).
 
 Example:
 
 ```bash
-# Design and save directly to the voice library
+# Local HTTP: design and save directly to the voice library
 scenevoice voices design warm-narrator --prompt "warm, calm British narrator in their 30s"
 
-# Design a preview WAV first, then save it with `voices add`
+# Local HTTP: design a preview WAV first, then save it with `voices add`
 scenevoice voices design --prompt "warm, calm British narrator" --out preview.wav
+
+# ElevenLabs: generate previews to a directory, then save one with `voices save-design`
+scenevoice voices design --provider elevenlabs --prompt "A warm, calm British documentary narrator in their thirties" --out-dir ./previews
 ```
 
 Options, copied from `--help`:
 
 ```text
-usage: scenevoice voices design [-h] --prompt PROMPT [--text TEXT] [--out OUT] [--name NAME]
-                                [--model MODEL] [--force]
+usage: scenevoice voices design [-h] [--provider {local-http,elevenlabs}] --prompt PROMPT
+                                [--text TEXT] [--out OUT] [--out-dir OUT_DIR] [--save-remote]
+                                [--name NAME] [--model MODEL] [--force] [--progress {text,json}]
                                 [slug]
 
 Synthesize a reference voice from a voice description prompt using a loopback local HTTP
-VoiceDesign server, then save it to the voice library or write a preview WAV.
+VoiceDesign server or ElevenLabs Voice Design.
 
 positional arguments:
-  slug             voice slug to save in the voice library (omit when using --out)
+  slug                  voice slug to save in the voice library (omit when using --out or --out-
+                        dir)
 
 options:
-  -h, --help       show this help message and exit
-  --prompt PROMPT  voice description prompt for VoiceDesign
-  --text TEXT      sample text to synthesize (defaults to a built-in ~6 s English sentence)
-  --out OUT        write a normalized preview WAV to FILE instead of saving to the voice library
-  --name NAME      display name when saving to the voice library (defaults to SLUG)
-  --model MODEL    override the local HTTP VoiceDesign model
-  --force          overwrite an existing voice with the same slug
+  -h, --help            show this help message and exit
+  --provider {local-http,elevenlabs}
+                        Voice Design provider (default: local-http)
+  --prompt PROMPT       voice description prompt for VoiceDesign
+  --text TEXT           sample text to synthesize (defaults to built-in sentence for local-http,
+                        auto-generated for elevenlabs)
+  --out OUT             write a normalized preview WAV to FILE instead of saving to the voice
+                        library (local-http only)
+  --out-dir OUT_DIR     write preview WAVs and design.json manifest to DIR (elevenlabs only)
+  --save-remote         also save preview 1 as a permanent ElevenLabs voice and link it
+                        (elevenlabs + SLUG only)
+  --name NAME           display name when saving to the voice library (defaults to SLUG)
+  --model MODEL         override the VoiceDesign model
+  --force               overwrite an existing voice with the same slug
+  --progress {text,json}
+                        progress format: text (default) or json (JSON lines on stderr)
+```
+
+### scenevoice voices save-design
+
+Verifies the chosen preview WAV (`--pick N`, 1-based) against `design.json` in `DESIGN_DIR` (created by `scenevoice voices design --provider elevenlabs --out-dir DIR`), creates a permanent voice in your ElevenLabs account (`POST /v1/text-to-voice`, hosted call using `ELEVENLABS_API_KEY` with `voices_write` scope and a paid ElevenLabs plan), and saves the reference WAV locally under `SLUG` with its `"elevenlabs"` link metadata so `--voice custom:<slug>` works with ElevenLabs models as well as local/OpenRouter cloning. Pass `--force` to overwrite an existing unlinked local voice.
+
+Example:
+
+```bash
+scenevoice voices save-design warm-narrator ./previews --pick 1
+```
+
+Options, copied from `--help`:
+
+```text
+usage: scenevoice voices save-design [-h] --pick PICK [--provider {elevenlabs}] [--name NAME]
+                                     [--force] [--progress {text,json}]
+                                     slug design_dir
+
+Verify a preview WAV from a design directory, create the remote ElevenLabs voice, and save the
+voice locally with its ElevenLabs link.
+
+positional arguments:
+  slug                  voice slug to save in the voice library
+  design_dir            directory containing design.json and preview WAVs
+
+options:
+  -h, --help            show this help message and exit
+  --pick PICK           1-based preview index from design.json to save
+  --provider {elevenlabs}
+                        remote provider (default: elevenlabs)
+  --name NAME           display name when saving to the voice library (defaults to SLUG)
+  --force               overwrite an existing unlinked voice with the same slug
+  --progress {text,json}
+                        progress format: text (default) or json (JSON lines on stderr)
+```
+
+### scenevoice voices upload
+
+Uploads `reference.wav` for an existing local Voice Library entry `SLUG` to ElevenLabs Instant Voice Cloning (`POST /v1/voices/add`, hosted call using `ELEVENLABS_API_KEY` with `voices_write` scope; requires an ElevenLabs Starter+ plan) and records the returned `voice_id` and `ref_sha256` in `voice.json` so `--voice custom:<slug>` can be used with `eleven_flash_v2_5` and `eleven_v4`. Optional `--name` sets the remote voice display name and `--remove-background-noise` enables ElevenLabs noise removal.
+
+Example:
+
+```bash
+scenevoice voices upload narrator --provider elevenlabs
+```
+
+Options, copied from `--help`:
+
+```text
+usage: scenevoice voices upload [-h] [--provider {elevenlabs}] [--name NAME]
+                                [--remove-background-noise] [--progress {text,json}]
+                                slug
+
+Upload a saved local voice's reference.wav to ElevenLabs IVC and link the remote voice ID.
+
+positional arguments:
+  slug                  voice slug to upload
+
+options:
+  -h, --help            show this help message and exit
+  --provider {elevenlabs}
+                        remote provider (default: elevenlabs)
+  --name NAME           remote voice display name (defaults to the saved voice's name)
+  --remove-background-noise
+                        enable ElevenLabs background noise removal during IVC upload
+  --progress {text,json}
+                        progress format: text (default) or json (JSON lines on stderr)
+```
+
+### scenevoice voices unlink
+
+Clears the `"elevenlabs"` link metadata from `voice.json` for `SLUG` while keeping the local reference audio in your Voice Library. Without `--delete-remote`, runs locally with no keys or network calls and leaves the voice in your ElevenLabs account. Pass `--delete-remote` to delete the remote ElevenLabs voice (`DELETE /v1/voices/{voice_id}`, hosted call using `ELEVENLABS_API_KEY` with `voices_write` scope) before clearing the local link.
+
+Example:
+
+```bash
+scenevoice voices unlink narrator --provider elevenlabs
+```
+
+Options, copied from `--help`:
+
+```text
+usage: scenevoice voices unlink [-h] [--provider {elevenlabs}] [--delete-remote]
+                                [--progress {text,json}]
+                                slug
+
+Remove the ElevenLabs voice link from voice.json, optionally deleting the remote voice first.
+
+positional arguments:
+  slug                  voice slug to unlink
+
+options:
+  -h, --help            show this help message and exit
+  --provider {elevenlabs}
+                        remote provider (default: elevenlabs)
+  --delete-remote       delete the remote ElevenLabs voice before clearing the local link
+  --progress {text,json}
+                        progress format: text (default) or json (JSON lines on stderr)
 ```
 
 ## scenevoice web

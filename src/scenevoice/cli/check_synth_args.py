@@ -17,7 +17,9 @@ def check_synth_args(args: argparse.Namespace) -> None:
             f"(choose from {', '.join(MODELS)}, or an OpenRouter author/slug model ID)"
         )
         return
-    custom_violation = check_custom_voice_syntax(args.model, args.voice)
+    custom_violation = check_custom_voice_syntax(
+        args.model, args.voice, supports_cloning=spec.cloning_support_for(args.model)
+    )
     if custom_violation is not None:
         error(f"argument --voice: {custom_violation.message.removeprefix('voice ')}")
     if spec.list_voices is not None:

@@ -5,7 +5,7 @@
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import KeyRow from '$lib/components/KeyRow.svelte';
   import LoadingState from '$lib/components/LoadingState.svelte';
-  import { KEY_LABELS, KeysModel } from '$lib/keys.svelte';
+  import { ELEVENLABS_KEY_SCOPE_NOTE, KEY_LABELS, KeysModel } from '$lib/keys.svelte';
   import { DIALOG_ACTIONS, DIALOG_BACKDROP, DIALOG_PANEL, DIALOG_POSITIONER, DIALOG_TITLE } from '$lib/shell/surfaces';
 
   let { open = $bindable(false), provider }: { open: boolean; provider: 'openrouter' | 'deepgram' | 'elevenlabs' } = $props();
@@ -33,7 +33,7 @@
         {:else if !model || !model.loaded}
           <LoadingState compact />
         {:else if provider === 'elevenlabs'}
-          <KeyRow {model} name="ELEVENLABS_API_KEY" label={KEY_LABELS.ELEVENLABS_API_KEY} />
+          <KeyRow {model} name="ELEVENLABS_API_KEY" label={KEY_LABELS.ELEVENLABS_API_KEY} note={ELEVENLABS_KEY_SCOPE_NOTE} />
         {:else if provider === 'deepgram'}
           <KeyRow {model} name="DEEPGRAM_API_KEY" label={KEY_LABELS.DEEPGRAM_API_KEY} />
         {:else}

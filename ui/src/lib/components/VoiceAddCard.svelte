@@ -9,6 +9,7 @@
   import Square from '@lucide/svelte/icons/square';
   import X from '@lucide/svelte/icons/x';
   import { Progress, SegmentedControl } from '@skeletonlabs/skeleton-svelte';
+  import type { VoiceDesignProvider } from '$lib/api/types';
   import { FOCUS_RING, PANEL } from '$lib/shell/surfaces';
   import { takeSelectedFile, type VoiceAddMode, type VoicesController } from '$lib/voices/controller.svelte';
 
@@ -19,6 +20,15 @@
     { id: 'record', label: 'Record mic' },
     { id: 'design', label: 'Design voice' }
   ];
+
+  const DESIGN_PROVIDERS: { id: VoiceDesignProvider; label: string }[] = [
+    { id: 'local-http', label: 'Local HTTP (free)' },
+    { id: 'elevenlabs', label: 'ElevenLabs (hosted)' }
+  ];
+
+  const remoteTranscriptLocked = $derived(
+    ctl.mode === 'design' && ctl.saveRemote && ctl.designBatch?.provider === 'elevenlabs'
+  );
 
   function onFileChange(event: Event): void {
     const input = event.currentTarget as HTMLInputElement;
@@ -210,7 +220,28 @@
     </div>
   {:else}
     <div class="space-y-3">
-      {#if ctl.design && !ctl.design.configured}
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="label-text text-sm font-medium">Design provider</span>
+        <SegmentedControl
+          value={ctl.designProvider}
+          onValueChange={(details) => {
+            if (details.value) ctl.setDesignProvider(details.value as VoiceDesignProvider);
+          }}
+        >
+          <SegmentedControl.Label class="sr-only">Design provider</SegmentedControl.Label>
+          <SegmentedControl.Control class="flex-wrap">
+            <SegmentedControl.Indicator />
+            {#each DESIGN_PROVIDERS as item (item.id)}
+              <SegmentedControl.Item value={item.id} class="btn-sm">
+                <SegmentedControl.ItemText>{item.label}</SegmentedControl.ItemText>
+                <SegmentedControl.ItemHiddenInput />
+              </SegmentedControl.Item>
+            {/each}
+          </SegmentedControl.Control>
+        </SegmentedControl>
+      </div>
+
+      {#if ctl.designProvider === 'local-http' && ctl.design && !ctl.design.configured}
         <p class="preset-tonal-warning rounded-base px-3 py-2 text-sm" role="status">
           {ctl.design.problem ?? 'VoiceDesign needs a local-http server configured.'}
           <a href="/tools" class="ml-1 underline font-medium">Open Local tools</a>
@@ -228,6 +259,9 @@
           oninput={(e) => { ctl.designPrompt = e.currentTarget.value; }}
           disabled={ctl.designing || ctl.saving}
         ></textarea>
+        {#if ctl.designPromptError}
+          <p class="text-xs text-error-950-50" role="alert">{ctl.designPromptError}</p>
+        {/if}
       </div>
 
       <div class="grid gap-3 sm:grid-cols-2">
@@ -237,11 +271,16 @@
             id="voice-design-text"
             type="text"
             class="input w-full"
-            placeholder="Leave blank for default line"
+            placeholder={ctl.designProvider === 'elevenlabs'
+              ? '100–1000 chars, or leave blank to auto-generate'
+              : 'Leave blank for default line'}
             value={ctl.designText}
             oninput={(e) => { ctl.designText = e.currentTarget.value; }}
             disabled={ctl.designing || ctl.saving}
           />
+          {#if ctl.designTextError}
+            <p class="text-xs text-error-950-50" role="alert">{ctl.designTextError}</p>
+          {/if}
         </div>
         <div class="space-y-1">
           <label class="label-text text-sm font-medium" for="voice-design-model">Model override (optional)</label>
@@ -249,7 +288,9 @@
             id="voice-design-model"
             type="text"
             class="input w-full"
-            placeholder={ctl.design?.model ?? 'Server default model'}
+            placeholder={ctl.designProvider === 'elevenlabs'
+              ? 'eleven_multilingual_ttv_v2 (default)'
+              : (ctl.design?.model ?? 'Server default model')}
             value={ctl.designModel}
             oninput={(e) => { ctl.designModel = e.currentTarget.value; }}
             disabled={ctl.designing || ctl.saving}
@@ -264,6 +305,19 @@
             class="btn preset-tonal {FOCUS_RING}"
             disabled
           ><LoaderCircle size={16} class="animate-spin shrink-0" aria-hidden="true" />Generating preview...</button>
+        {:else if ctl.checkingKeys}
+          <button
+            type="button"
+            class="btn preset-tonal {FOCUS_RING}"
+            disabled
+          ><LoaderCircle size={16} class="animate-spin shrink-0" aria-hidden="true" />Checking key...</button>
+        {:else if ctl.designProvider === 'elevenlabs'}
+          <button
+            type="button"
+            class="btn preset-tonal {FOCUS_RING}"
+            onclick={() => void ctl.generateDesign()}
+            disabled={!ctl.canDesign}
+          ><Sparkles size={16} aria-hidden="true" />Generate previews</button>
         {:else}
           <button
             type="button"
@@ -282,36 +336,92 @@
         </Progress>
       {/if}
 
-      {#if ctl.designError}
+      {#if ctl.designFailureView}
+        <div class="preset-tonal-error rounded-base space-y-2 px-3 py-2 text-sm" role="alert">
+          <p>{ctl.designFailureView.text}</p>
+          {#if ctl.designFailureView.showCheckDetails}
+            <button
+              type="button"
+              class="btn btn-sm preset-tonal {FOCUS_RING}"
+              onclick={() => ctl.openKeysDialog()}
+            >Check my details</button>
+          {/if}
+        </div>
+      {:else if ctl.designError}
         <p class="text-sm text-error-950-50" role="alert">{ctl.designError}</p>
       {/if}
 
-      {#if ctl.designPreview}
-        <div class="bg-surface-100-900 flex flex-wrap items-center justify-between gap-2 rounded-base px-3 py-2 text-sm">
-          <div>
-            <span class="font-medium">Generated preview</span>
-            <span class="ml-2 tabular-nums opacity-75">{ctl.designPreview.duration_s.toFixed(1)}s</span>
-          </div>
-          <div class="flex items-center gap-2">
-            {#if ctl.isDraftPlaying}
-              <button
-                type="button"
-                class="btn btn-sm preset-tonal {FOCUS_RING}"
-                onclick={() => ctl.toggleDraftPlayback()}
-              ><Pause size={15} aria-hidden="true" />Pause</button>
-            {:else}
-              <button
-                type="button"
-                class="btn btn-sm preset-tonal {FOCUS_RING}"
-                onclick={() => ctl.toggleDraftPlayback()}
-              ><Play size={15} aria-hidden="true" />Play preview</button>
-            {/if}
+      {#if ctl.designBatch}
+        <div class="bg-surface-100-900 space-y-2.5 rounded-base px-3 py-2.5 text-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-medium">
+              {ctl.designBatch.previews.length > 1 ? 'Choose a generated preview' : 'Generated preview'}
+            </span>
             <button
               type="button"
               class="btn btn-sm preset-tonal {FOCUS_RING}"
               onclick={() => ctl.clearDesignPreview()}
             ><X size={15} aria-hidden="true" />Clear</button>
           </div>
+
+          <ul class="space-y-1.5">
+            {#each ctl.designBatch.previews as item (item.id)}
+              {@const selected = ctl.designPreview?.id === item.id}
+              {@const playing = ctl.isPreviewPlaying(item.audio_url)}
+              <li class="flex flex-wrap items-center justify-between gap-2 rounded-base border border-surface-200-800 px-2.5 py-1.5">
+                <label class="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="voice-design-preview"
+                    class="radio"
+                    checked={selected}
+                    onchange={() => ctl.selectPreview(item.id)}
+                    disabled={ctl.saving}
+                  />
+                  <span class="font-medium">Preview {item.index}</span>
+                  <span class="tabular-nums opacity-75">{item.duration_s.toFixed(1)}s</span>
+                </label>
+
+                <div class="flex items-center gap-2">
+                  {#if playing}
+                    <button
+                      type="button"
+                      class="btn btn-sm preset-tonal {FOCUS_RING}"
+                      onclick={() => ctl.toggleDraftPlayback(item.audio_url)}
+                      aria-label={`Pause Preview ${item.index}`}
+                    ><Pause size={15} aria-hidden="true" />Pause</button>
+                  {:else}
+                    <button
+                      type="button"
+                      class="btn btn-sm preset-tonal {FOCUS_RING}"
+                      onclick={() => ctl.toggleDraftPlayback(item.audio_url)}
+                      aria-label={`Play Preview ${item.index}`}
+                    ><Play size={15} aria-hidden="true" />Play preview</button>
+                  {/if}
+                </div>
+              </li>
+            {/each}
+          </ul>
+
+          {#if ctl.designBatch.transcript}
+            <p class="text-xs opacity-75">
+              <span class="font-medium">Preview transcript:</span> {ctl.designBatch.transcript}
+            </p>
+          {/if}
+
+          {#if ctl.designBatch.provider === 'elevenlabs'}
+            <label class="flex items-center gap-2 pt-1 text-sm cursor-pointer">
+              <input
+                id="voice-design-save-remote"
+                type="checkbox"
+                class="checkbox"
+                checked={ctl.saveRemote}
+                onchange={(e) => ctl.setSaveRemote(e.currentTarget.checked)}
+                disabled={ctl.saving}
+              />
+              <span>Also save to ElevenLabs account (uses 1 voice slot)</span>
+            </label>
+          {/if}
         </div>
       {/if}
     </div>
@@ -347,18 +457,26 @@
     </div>
   </div>
 
-  <div class="space-y-1">
-    <label class="label-text text-sm font-medium" for="voice-transcript">Reference transcript (optional)</label>
-    <input
-      id="voice-transcript"
-      type="text"
-      class="input w-full"
-      placeholder="Exact words spoken in the clip (helps cloning accuracy)"
-      value={ctl.transcript}
-      oninput={(e) => ctl.setTranscript(e.currentTarget.value)}
-      disabled={ctl.saving}
-    />
-  </div>
+  {#if remoteTranscriptLocked && ctl.designBatch}
+    <div class="space-y-1">
+      <span class="label-text text-sm font-medium">Reference transcript (read-only)</span>
+      <p class="bg-surface-100-900 rounded-base px-3 py-2 text-sm">{ctl.designBatch.transcript}</p>
+      <p class="text-xs opacity-75">ElevenLabs remote save keeps the generated preview transcript.</p>
+    </div>
+  {:else}
+    <div class="space-y-1">
+      <label class="label-text text-sm font-medium" for="voice-transcript">Reference transcript (optional)</label>
+      <input
+        id="voice-transcript"
+        type="text"
+        class="input w-full"
+        placeholder="Exact words spoken in the clip (helps cloning accuracy)"
+        value={ctl.transcript}
+        oninput={(e) => ctl.setTranscript(e.currentTarget.value)}
+        disabled={ctl.saving}
+      />
+    </div>
+  {/if}
 
   <div class="flex flex-wrap items-center gap-3 pt-1">
     {#if ctl.saving}
@@ -381,7 +499,18 @@
     {/if}
   </div>
 
-  {#if ctl.saveError}
+  {#if ctl.saveFailureView}
+    <div class="preset-tonal-error rounded-base space-y-2 px-3 py-2 text-sm" role="alert">
+      <p>{ctl.saveFailureView.text}</p>
+      {#if ctl.saveFailureView.showCheckDetails}
+        <button
+          type="button"
+          class="btn btn-sm preset-tonal {FOCUS_RING}"
+          onclick={() => ctl.openKeysDialog()}
+        >Check my details</button>
+      {/if}
+    </div>
+  {:else if ctl.saveError}
     <p class="text-sm text-error-950-50" role="alert">{ctl.saveError}</p>
   {/if}
 </section>

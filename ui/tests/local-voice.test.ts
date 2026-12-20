@@ -501,9 +501,9 @@ describe('Voice Library & cloning-only models (WS79 slice D)', () => {
 
     const cat = pocketCatalog();
     expect(flow.cloningModeFor(cat.providers.local, 'local-pocket')).toBe('only');
-    expect(flow.cloningModeFor(cat.providers.local, 'local-kokoro')).toBeNull();
+    expect(flow.cloningModeFor(cat.providers.local, 'local-kokoro')).toBe('none');
     expect(flow.cloningModeFor(cat.providers.local_http, 'local-http')).toBe('both');
-    expect(flow.cloningModeFor(null, 'local-pocket')).toBeNull();
+    expect(flow.cloningModeFor(null, 'local-pocket')).toBe('none');
 
     expect(flow.customVoicesOf(cat)).toEqual(cat.custom_voices);
     expect(flow.customVoicesOf(null)).toEqual([]);

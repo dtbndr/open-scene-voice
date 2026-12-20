@@ -8,6 +8,7 @@ import shutil
 import stat
 import tempfile
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 
 from scenevoice.voices.normalize import (
@@ -27,6 +28,7 @@ from scenevoice.voices.paths import (
 )
 from scenevoice.voices.schema import (
     VALID_SOURCES,
+    ElevenLabsVoiceLink,
     InvalidVoiceSlugError,
     VoiceAlreadyExistsError,
     VoiceCorruptError,
@@ -36,6 +38,7 @@ from scenevoice.voices.schema import (
     record_from_dict,
     record_to_dict,
     utc_now_iso,
+    validate_elevenlabs_link,
 )
 
 
@@ -127,10 +130,12 @@ def _read_voice_entry(entry_dir: Path, slug: str) -> VoiceRecord:
     if wav_path.resolve().parent != entry_resolved or meta_path.resolve().parent != entry_resolved:
         raise VoiceCorruptError(f"voice files escape directory: {entry_dir}")
 
+    raw_bytes = _read_regular_file_for_backup(meta_path)
+    if raw_bytes is None:
+        raise VoiceCorruptError(f"{VOICE_JSON_NAME} is missing: {meta_path}")
     try:
-        raw_text = meta_path.read_text(encoding="utf-8")
-        payload = json.loads(raw_text)
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        payload = json.loads(raw_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise VoiceCorruptError(f"could not parse {meta_path}: {exc}") from exc
 
     return record_from_dict(payload, expected_slug=slug)
@@ -178,6 +183,7 @@ def _validate_add_voice_target(
     source: VoiceSource = "upload",
     transcript: str | None = None,
     design_prompt: str | None = None,
+    elevenlabs: ElevenLabsVoiceLink | None = None,
     force: bool = False,
     env: Mapping[str, str] | None = None,
 ) -> tuple[str, Path, bool, bool]:
@@ -192,6 +198,8 @@ def _validate_add_voice_target(
         raise VoiceLibraryError("transcript must be a string or None")
     if design_prompt is not None and not isinstance(design_prompt, str):
         raise VoiceLibraryError("design_prompt must be a string or None")
+    if elevenlabs is not None:
+        validate_elevenlabs_link(elevenlabs, error_cls=VoiceLibraryError)
 
     root = voices_dir(env)
     root_exists = check_root_dir(root, must_exist=False)
@@ -211,6 +219,8 @@ def _validate_add_voice_target(
                 raise VoiceAlreadyExistsError(f"voice {slug!r} already exists (use force=True to overwrite)")
             safe_target = require_safe_voice_dir(root, slug)
             _check_existing_voice_children(safe_target)
+            # Fail closed on missing/corrupt voice.json so an existing elevenlabs link cannot be silently dropped.
+            _read_voice_entry(safe_target, slug)
             target_exists = True
 
     return resolved_name, root, root_exists, target_exists
@@ -223,6 +233,7 @@ def check_add_voice_target(
     source: VoiceSource = "upload",
     transcript: str | None = None,
     design_prompt: str | None = None,
+    elevenlabs: ElevenLabsVoiceLink | None = None,
     force: bool = False,
     env: Mapping[str, str] | None = None,
 ) -> None:
@@ -233,6 +244,7 @@ def check_add_voice_target(
         source=source,
         transcript=transcript,
         design_prompt=design_prompt,
+        elevenlabs=elevenlabs,
         force=force,
         env=env,
     )
@@ -246,23 +258,12 @@ def _store_normalized_voice(
     source: VoiceSource,
     transcript: str | None,
     design_prompt: str | None,
+    elevenlabs: ElevenLabsVoiceLink | None,
     root: Path,
     root_exists: bool,
     target_exists: bool,
 ) -> VoiceRecord:
     """Persist a validated, normalized voice atomically (new directory or rollback-safe force replace)."""
-    record = VoiceRecord(
-        slug=slug,
-        name=resolved_name,
-        source=source,
-        created_at=utc_now_iso(),
-        duration_s=normalized.duration_s,
-        sha256=normalized.sha256,
-        transcript=transcript,
-        design_prompt=design_prompt,
-    )
-    meta_bytes = (json.dumps(record_to_dict(record), indent=2) + "\n").encode("utf-8")
-
     if not root_exists:
         os.makedirs(root, mode=0o700, exist_ok=True)
         _chmod_0700(root)
@@ -270,9 +271,24 @@ def _store_normalized_voice(
         check_root_dir(root, must_exist=True)
 
     if target_exists:
-        # Re-verify safe directory and non-symlink existing files before atomic replacement.
+        # Re-verify safe directory, non-symlink existing files, and readable voice.json before atomic replacement.
         safe_target = require_safe_voice_dir(root, slug)
         _check_existing_voice_children(safe_target)
+        existing = _read_voice_entry(safe_target, slug)
+        effective_elevenlabs = existing.elevenlabs if elevenlabs is None else elevenlabs
+        record = VoiceRecord(
+            slug=slug,
+            name=resolved_name,
+            source=source,
+            created_at=utc_now_iso(),
+            duration_s=normalized.duration_s,
+            sha256=normalized.sha256,
+            transcript=transcript,
+            design_prompt=design_prompt,
+            elevenlabs=effective_elevenlabs,
+        )
+        meta_bytes = (json.dumps(record_to_dict(record), indent=2) + "\n").encode("utf-8")
+
         wav_dest = safe_target / REFERENCE_WAV_NAME
         meta_dest = safe_target / VOICE_JSON_NAME
 
@@ -313,6 +329,19 @@ def _store_normalized_voice(
         _chmod_0700(safe_target)
         return record
 
+    record = VoiceRecord(
+        slug=slug,
+        name=resolved_name,
+        source=source,
+        created_at=utc_now_iso(),
+        duration_s=normalized.duration_s,
+        sha256=normalized.sha256,
+        transcript=transcript,
+        design_prompt=design_prompt,
+        elevenlabs=elevenlabs,
+    )
+    meta_bytes = (json.dumps(record_to_dict(record), indent=2) + "\n").encode("utf-8")
+
     target = root / slug
     staging_dir: Path | None = None
     try:
@@ -337,6 +366,7 @@ def add_normalized_voice_bytes(
     source: VoiceSource = "design",
     transcript: str | None = None,
     design_prompt: str | None = None,
+    elevenlabs: ElevenLabsVoiceLink | None = None,
     force: bool = False,
     env: Mapping[str, str] | None = None,
 ) -> VoiceRecord:
@@ -347,6 +377,7 @@ def add_normalized_voice_bytes(
         source=source,
         transcript=transcript,
         design_prompt=design_prompt,
+        elevenlabs=elevenlabs,
         force=force,
         env=env,
     )
@@ -358,6 +389,7 @@ def add_normalized_voice_bytes(
         source=source,
         transcript=transcript,
         design_prompt=design_prompt,
+        elevenlabs=elevenlabs,
         root=root,
         root_exists=root_exists,
         target_exists=target_exists,
@@ -372,6 +404,7 @@ def add_voice_bytes(
     source: VoiceSource = "upload",
     transcript: str | None = None,
     design_prompt: str | None = None,
+    elevenlabs: ElevenLabsVoiceLink | None = None,
     force: bool = False,
     env: Mapping[str, str] | None = None,
 ) -> VoiceRecord:
@@ -382,6 +415,7 @@ def add_voice_bytes(
         source=source,
         transcript=transcript,
         design_prompt=design_prompt,
+        elevenlabs=elevenlabs,
         force=force,
         env=env,
     )
@@ -393,6 +427,7 @@ def add_voice_bytes(
         source=source,
         transcript=transcript,
         design_prompt=design_prompt,
+        elevenlabs=elevenlabs,
         root=root,
         root_exists=root_exists,
         target_exists=target_exists,
@@ -407,6 +442,7 @@ def add_voice(
     source: VoiceSource = "upload",
     transcript: str | None = None,
     design_prompt: str | None = None,
+    elevenlabs: ElevenLabsVoiceLink | None = None,
     force: bool = False,
     env: Mapping[str, str] | None = None,
 ) -> VoiceRecord:
@@ -417,6 +453,7 @@ def add_voice(
         source=source,
         transcript=transcript,
         design_prompt=design_prompt,
+        elevenlabs=elevenlabs,
         force=force,
         env=env,
     )
@@ -429,20 +466,70 @@ def add_voice(
         source=source,
         transcript=transcript,
         design_prompt=design_prompt,
+        elevenlabs=elevenlabs,
         root=root,
         root_exists=root_exists,
         target_exists=target_exists,
     )
 
 
-def remove_voice(slug: str, env: Mapping[str, str] | None = None) -> None:
-    """Safely remove a stored voice entry after verifying record validity, allowed children, and containment."""
+def _update_voice_elevenlabs(
+    slug: str,
+    link: ElevenLabsVoiceLink | None,
+    env: Mapping[str, str] | None = None,
+) -> VoiceRecord:
+    """Atomically update voice.json elevenlabs link without touching reference.wav."""
+    validate_slug(slug)
+    if link is not None:
+        validate_elevenlabs_link(link, error_cls=VoiceLibraryError)
+    root = voices_dir(env)
+    safe_target = require_safe_voice_dir(root, slug)
+    _check_existing_voice_children(safe_target)
+    existing = _read_voice_entry(safe_target, slug)
+
+    updated = replace(existing, elevenlabs=link)
+    meta_bytes = (json.dumps(record_to_dict(updated), indent=2) + "\n").encode("utf-8")
+    meta_dest = safe_target / VOICE_JSON_NAME
+
+    meta_tmp: str | None = None
+    try:
+        meta_tmp = _stage_temp_file(safe_target, f".{VOICE_JSON_NAME}.", meta_bytes)
+        os.replace(meta_tmp, meta_dest)
+        meta_tmp = None
+    finally:
+        _unlink_quiet(meta_tmp)
+
+    return updated
+
+
+def set_voice_elevenlabs(
+    slug: str,
+    link: ElevenLabsVoiceLink,
+    env: Mapping[str, str] | None = None,
+) -> VoiceRecord:
+    """Atomically set the ElevenLabs voice link in voice.json without modifying reference.wav."""
+    validated = validate_elevenlabs_link(link, error_cls=VoiceLibraryError)
+    return _update_voice_elevenlabs(slug, validated, env=env)
+
+
+def clear_voice_elevenlabs(
+    slug: str,
+    env: Mapping[str, str] | None = None,
+) -> VoiceRecord:
+    """Atomically clear the ElevenLabs voice link in voice.json without modifying reference.wav."""
+    return _update_voice_elevenlabs(slug, None, env=env)
+
+
+def _preflight_remove_voice(
+    slug: str,
+    env: Mapping[str, str] | None = None,
+) -> tuple[Path, list[Path], VoiceRecord]:
     validate_slug(slug)
     root = voices_dir(env)
     entry_dir = require_safe_voice_dir(root, slug)
 
     # Fail closed BEFORE the first unlink: require a valid voice record (reference.wav + voice.json).
-    _read_voice_entry(entry_dir, slug)
+    record = _read_voice_entry(entry_dir, slug)
 
     # Verify every direct child inside entry_dir is an expected regular non-symlink file before deletion.
     allowed_names = frozenset({REFERENCE_WAV_NAME, VOICE_JSON_NAME})
@@ -467,6 +554,21 @@ def remove_voice(slug: str, env: Mapping[str, str] | None = None) -> None:
     if entry_resolved.parent != root_resolved or entry_resolved == root_resolved:
         raise VoiceCorruptError(f"voice directory escapes library root: {entry_dir}")
 
+    return entry_dir, children, record
+
+
+def check_remove_voice(
+    slug: str,
+    env: Mapping[str, str] | None = None,
+) -> VoiceRecord:
+    """Preflight-validate voice removal (record, allowed children, containment) without mutating disk."""
+    _, _, record = _preflight_remove_voice(slug, env=env)
+    return record
+
+
+def remove_voice(slug: str, env: Mapping[str, str] | None = None) -> None:
+    """Safely remove a stored voice entry after verifying record validity, allowed children, and containment."""
+    entry_dir, children, _ = _preflight_remove_voice(slug, env=env)
     for child_path in children:
         os.unlink(child_path)
     os.rmdir(entry_dir)

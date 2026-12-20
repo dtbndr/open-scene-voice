@@ -18,6 +18,7 @@ def settings_mismatch(
         ("custom_model", entry.custom_model, passed.custom_model),
         ("voice_ref_sha256", entry.voice_ref_sha256, passed.voice_ref_sha256),
         ("voice_ref_text", entry.voice_ref_text, passed.voice_ref_text),
+        ("elevenlabs_voice_id", entry.elevenlabs_voice_id, passed.elevenlabs_voice_id),
     )
     parts = [
         f"{name} recorded {_shown(recorded)}, passed {_shown(given)}"

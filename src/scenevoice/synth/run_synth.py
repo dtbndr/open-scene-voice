@@ -13,12 +13,10 @@ from scenevoice.synth.make_scene_event import make_scene_event
 from scenevoice.synth.make_synth_say import make_synth_say
 from scenevoice.synth.models import MODELS
 from scenevoice.synth.provider import Provider, ProviderError, ProviderFactory
-from scenevoice.synth.provider_registry import provider_for_model
+from scenevoice.synth.provider_registry import ELEVENLABS, provider_for_model
 from scenevoice.synth.record_settings import RecordSettings
 from scenevoice.synth.resolved_custom_voice import (
     CUSTOM_VOICE_PREFIX,
-    OPTIONAL_CLONING_MODELS,
-    STATIC_CLONING_MODELS,
     ResolvedCustomVoice,
     check_custom_voice_syntax,
     resolve_custom_voice,
@@ -69,15 +67,16 @@ def run_synth(
     spec = provider_for_model(model)
     if spec is None:  # unreachable after check_model; narrows the type
         return fail(f"model must be one of {', '.join(MODELS)}", "invalid_input")
+    secret_name = spec.secret_env_name
+    if secret_name:
+        secrets.append(process_env.get(secret_name))
     if spec.check_ready is not None:  # a local provider must be usable before voice membership or any output file
         not_ready = spec.check_ready(process_env, model)
         if not_ready is not None:
             return fail(not_ready, "invalid_input")
 
     custom_model: str | None = None
-    supports_cloning: bool | None = (
-        None if model in OPTIONAL_CLONING_MODELS else (model in STATIC_CLONING_MODELS)
-    )
+    supports_cloning: bool | None = spec.cloning_support_for(model)
     if model == "local-custom":
         probe = probe_local_starter(process_env)
         if probe.custom_model is None:
@@ -104,10 +103,10 @@ def run_synth(
             custom_voice = resolve_custom_voice(voice, process_env)
         except VoiceLibraryError as exc:
             return fail(str(exc), "invalid_input")
-
-    secret_name = spec.secret_env_name
-    if secret_name:
-        secrets.append(process_env.get(secret_name))
+        if spec.validate_custom_voice is not None:
+            custom_voice_violation = spec.validate_custom_voice(custom_voice)
+            if custom_voice_violation is not None:
+                return fail(custom_voice_violation.message, "invalid_input")
 
     def body_check(scenes):
         return spec.check_body_limit(scenes, model)
@@ -120,7 +119,12 @@ def run_synth(
         voice_ref_sha256=custom_voice.sha256 if custom_voice is not None else None,
         voice_ref_text=(
             (custom_voice.transcript.strip() or None)
-            if (custom_voice is not None and model == "local-http" and custom_voice.transcript is not None)
+            if (custom_voice is not None and spec.sends_voice_ref_text and custom_voice.transcript is not None)
+            else None
+        ),
+        elevenlabs_voice_id=(
+            custom_voice.elevenlabs.voice_id
+            if (spec is ELEVENLABS and custom_voice is not None and custom_voice.elevenlabs is not None)
             else None
         ),
     )

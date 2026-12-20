@@ -17,9 +17,17 @@ import type {
   StartBody,
   ToolsView,
   VoiceCreateRequest,
+  VoiceDeleteRemoteRequest,
+  VoiceDeleteRemoteResponse,
   VoiceDesignRequest,
   VoiceDesignResponse,
+  VoiceElevenLabsUnlinkRequest,
+  VoiceElevenLabsUnlinkResponse,
+  VoiceElevenLabsUploadRequest,
+  VoiceElevenLabsUploadResponse,
   VoiceRecord,
+  VoiceSaveRemoteRequest,
+  VoiceSaveRemoteResponse,
   VoicesView
 } from './types';
 
@@ -109,7 +117,15 @@ export const api = {
   voices: () => request<VoicesView>('GET', '/api/voices'),
   addVoice: (body: VoiceCreateRequest) => request<{ voice: VoiceRecord }>('POST', '/api/voices', body),
   deleteVoice: (slug: string) => request<{ deleted: string }>('DELETE', voicePath(slug)),
-  designVoice: (body: VoiceDesignRequest) => request<VoiceDesignResponse>('POST', '/api/voices/design', body)
+  designVoice: (body: VoiceDesignRequest) => request<VoiceDesignResponse>('POST', '/api/voices/design', body),
+  saveRemoteDesign: (body: VoiceSaveRemoteRequest) =>
+    request<VoiceSaveRemoteResponse>('POST', '/api/voices/design/save-remote', body),
+  uploadVoiceElevenLabs: (slug: string, body: VoiceElevenLabsUploadRequest) =>
+    request<VoiceElevenLabsUploadResponse>('POST', voicePath(slug, '/elevenlabs/upload'), body),
+  unlinkVoiceElevenLabs: (slug: string, body: VoiceElevenLabsUnlinkRequest) =>
+    request<VoiceElevenLabsUnlinkResponse>('POST', voicePath(slug, '/elevenlabs/unlink'), body),
+  deleteVoiceRemote: (slug: string, body: VoiceDeleteRemoteRequest) =>
+    request<VoiceDeleteRemoteResponse>('POST', voicePath(slug, '/delete'), body)
 };
 
 export const getCatalog = api.catalog;

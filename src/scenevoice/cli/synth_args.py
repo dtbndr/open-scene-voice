@@ -20,10 +20,13 @@ def add_synth_parser(subparsers) -> None:
         "--voice", required=True, metavar="VOICE",
         help="voice: with google/gemini-3.8-flash-tts or google/gemini-3.8-flash-lite-tts on OpenRouter, "
         "one of the 30 prebuilt Gemini voices (default in Web UI: Leda); "
-        "with another OpenRouter author/slug model, a voice name accepted by that model (checked as non-blank); "
+        "with fish-audio/s3-pro on OpenRouter, custom:<slug> from `scenevoice voices`; "
+        "with another OpenRouter author/slug model, either a voice name accepted by that model "
+        "(checked as non-blank) or custom:<slug> from `scenevoice voices`; "
         "with deepgram-aura-2, an aura-2-* voice slug (e.g. aura-2-thalia-en); "
         "with deepgram-flux, a flux-* voice slug (e.g. flux-haley-en); "
-        "with an ElevenLabs model, an ElevenLabs voice ID (checked only as non-blank); "
+        "with an ElevenLabs model, an ElevenLabs voice ID (checked only as non-blank) "
+        "or custom:<slug> from `scenevoice voices`; "
         "with a Local starter model (local-kokoro, local-kitten, local-piper, local-custom), "
         "one of the speakers discovered for that model by scenevoice-local; "
         "with local-pocket (or a cloning local-custom model), custom:<slug> from `scenevoice voices`; "
@@ -33,8 +36,8 @@ def add_synth_parser(subparsers) -> None:
     synth.add_argument(
         "--model", required=True, metavar="MODEL",
         help="TTS model (required, no default); the provider is inferred from it: "
-        "google/gemini-3.8-flash-tts, google/gemini-3.8-flash-lite-tts, or any OpenRouter author/slug "
-        "TTS model ID use OpenRouter (OPENROUTER_API_KEY), "
+        "google/gemini-3.8-flash-tts, google/gemini-3.8-flash-lite-tts, fish-audio/s3-pro, "
+        "or any OpenRouter author/slug TTS model ID use OpenRouter (OPENROUTER_API_KEY), "
         "deepgram-aura-2 and deepgram-flux use Deepgram (DEEPGRAM_API_KEY), "
         "eleven_flash_v2_5 and eleven_v4 use ElevenLabs, "
         "local-kokoro, local-kitten, local-piper, local-pocket and local-custom run offline on this computer "

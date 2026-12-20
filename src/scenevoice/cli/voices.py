@@ -6,11 +6,18 @@ import argparse
 import json
 import os
 import stat
-import sys
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
+from scenevoice.cli.voices_elevenlabs import (
+    run_voices_design_elevenlabs,
+    run_voices_remove_remote,
+    run_voices_save_design,
+    run_voices_unlink,
+    run_voices_upload,
+)
+from scenevoice.cli.voices_progress import VoicesReporter
 from scenevoice.keys.key_file_path import key_file_path
 from scenevoice.tools.local_http import (
     LocalHttpError,
@@ -34,10 +41,6 @@ from scenevoice.voices.schema import record_to_dict
 _DEFAULT_DESIGN_SAMPLE_TEXT = (
     "The morning sun rose quietly over the harbor, casting warm golden light across the calm water."
 )
-
-
-def _say(message: str) -> None:
-    print(f"scenevoice voices: {message}", file=sys.stderr)
 
 
 def _current_umask() -> int:
@@ -112,38 +115,35 @@ def _write_preview_wav(out: Path, wav: bytes) -> str | None:
                 pass
 
 
-def _run_voices_design(args: argparse.Namespace) -> int:
+def _run_voices_design(args: argparse.Namespace, reporter: VoicesReporter) -> int:
+    if getattr(args, "out_dir", None) is not None:
+        return reporter.fail("--out-dir cannot be used with --provider local-http")
+    if getattr(args, "save_remote", False):
+        return reporter.fail("--save-remote cannot be used with --provider local-http")
     has_slug = args.slug is not None
     has_out = args.out is not None
     if has_slug and has_out:
-        _say("FAIL specify either SLUG or --out, not both")
-        return 1
+        return reporter.fail("specify either SLUG or --out, not both")
     if not has_slug and not has_out:
-        _say("FAIL specify either SLUG to save or --out FILE to preview")
-        return 1
+        return reporter.fail("specify either SLUG to save or --out FILE to preview")
     if has_out and args.name is not None:
-        _say("FAIL --name cannot be used with --out")
-        return 1
+        return reporter.fail("--name cannot be used with --out")
     if has_out and args.force:
-        _say("FAIL --force cannot be used with --out")
-        return 1
+        return reporter.fail("--force cannot be used with --out")
 
     if not args.prompt.strip() or not args.prompt.isprintable():
-        _say("FAIL --prompt must be a non-blank line of text")
-        return 1
+        return reporter.fail("--prompt must be a non-blank line of text")
     prompt = args.prompt.strip()
 
     if args.text is not None:
         if not args.text.strip() or not args.text.isprintable():
-            _say("FAIL --text must be a non-blank line of text")
-            return 1
+            return reporter.fail("--text must be a non-blank line of text")
         sample_text = args.text.strip()
     else:
         sample_text = _DEFAULT_DESIGN_SAMPLE_TEXT
 
     if args.model is not None and (not args.model.strip() or not args.model.isprintable()):
-        _say("FAIL --model must be a non-blank line of text")
-        return 1
+        return reporter.fail("--model must be a non-blank line of text")
 
     preview_target: Path | None = None
     if has_slug:
@@ -159,14 +159,12 @@ def _run_voices_design(args: argparse.Namespace) -> int:
     else:
         checked = _check_design_out_target(args.out, os.environ)
         if isinstance(checked, str):
-            _say(f"FAIL {checked}")
-            return 1
+            return reporter.fail(checked)
         preview_target = checked
 
     found = find_local_http_design(os.environ, model_override=args.model)
     if isinstance(found, str):
-        _say(f"FAIL {found}")
-        return 1
+        return reporter.fail(found)
 
     raw_wav = design_local_http(found.base_url, found.model, sample_text, prompt)
     if isinstance(raw_wav, LocalHttpError):
@@ -176,8 +174,7 @@ def _run_voices_design(args: argparse.Namespace) -> int:
                 f"{msg} (hint: set {LOCAL_HTTP_DESIGN_MODEL} or pass --model "
                 "to specify your VoiceDesign model)"
             )
-        _say(f"FAIL {msg}")
-        return 1
+        return reporter.fail_local_http_error(raw_wav, msg)
 
     if has_slug:
         record = add_voice_bytes(
@@ -197,8 +194,7 @@ def _run_voices_design(args: argparse.Namespace) -> int:
     normalized = normalize_wav_bytes(raw_wav)
     write_err = _write_preview_wav(preview_target, normalized.wav_bytes)
     if write_err is not None:
-        _say(f"FAIL {write_err}")
-        return 1
+        return reporter.fail(write_err, kind="other")
 
     preview = {
         "path": str(preview_target.resolve()),
@@ -212,6 +208,7 @@ def _run_voices_design(args: argparse.Namespace) -> int:
 
 
 def run_voices_command(args: argparse.Namespace) -> int:
+    reporter = VoicesReporter(getattr(args, "progress", "text"))
     try:
         if args.voices_command == "list":
             records = list_voices(os.environ)
@@ -242,15 +239,26 @@ def run_voices_command(args: argparse.Namespace) -> int:
             return 0
 
         if args.voices_command == "remove":
+            if getattr(args, "delete_remote", False):
+                return run_voices_remove_remote(args)
             remove_voice(args.slug, os.environ)
-            _say(f"removed {args.slug}")
+            reporter.ok(f"removed {args.slug}")
             return 0
 
         if args.voices_command == "design":
-            return _run_voices_design(args)
-    except VoiceLibraryError as exc:
-        _say(f"FAIL {exc}")
-        return 1
+            if getattr(args, "provider", "local-http") == "elevenlabs":
+                return run_voices_design_elevenlabs(args)
+            return _run_voices_design(args, reporter)
 
-    _say(f"FAIL unknown voices subcommand: {args.voices_command!r}")
-    return 1
+        if args.voices_command == "save-design":
+            return run_voices_save_design(args)
+
+        if args.voices_command == "upload":
+            return run_voices_upload(args)
+
+        if args.voices_command == "unlink":
+            return run_voices_unlink(args)
+    except VoiceLibraryError as exc:
+        return reporter.fail(str(exc), kind="invalid_input")
+
+    return reporter.fail(f"unknown voices subcommand: {args.voices_command!r}")

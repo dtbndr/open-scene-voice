@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from scenevoice.validation import Violation
 from scenevoice.voices import (
+    ElevenLabsVoiceLink,
     InvalidVoiceSlugError,
     VoiceCorruptError,
     VoiceLibraryError,
@@ -18,9 +19,6 @@ from scenevoice.voices import (
 )
 
 CUSTOM_VOICE_PREFIX = "custom:"
-STATIC_CLONING_MODELS: frozenset[str] = frozenset({"local-pocket"})
-DYNAMIC_CLONING_MODELS: frozenset[str] = frozenset({"local-custom"})
-OPTIONAL_CLONING_MODELS: frozenset[str] = frozenset({"local-http"})
 
 
 @dataclass(frozen=True)
@@ -31,24 +29,31 @@ class ResolvedCustomVoice:
     wav_bytes: bytes
     sha256: str
     transcript: str | None
+    elevenlabs: ElevenLabsVoiceLink | None = None
+
+
+class _Unset:
+    pass
+
+
+_UNSET = _Unset()
 
 
 def check_custom_voice_syntax(
     model: str,
     voice: str,
     *,
-    supports_cloning: bool | None = None,
+    supports_cloning: bool | None | _Unset = _UNSET,
 ) -> Violation | None:
     """Validate `custom:<slug>` syntax and model compatibility offline (or with known `supports_cloning`)."""
     is_custom = voice.startswith(CUSTOM_VOICE_PREFIX)
-    if supports_cloning is not None:
-        cloning: bool | None = supports_cloning
-    elif model in STATIC_CLONING_MODELS:
-        cloning = True
-    elif model in DYNAMIC_CLONING_MODELS or model in OPTIONAL_CLONING_MODELS:
-        cloning = None
+    if isinstance(supports_cloning, _Unset):
+        from scenevoice.synth.provider_registry import provider_for_model
+
+        spec = provider_for_model(model)
+        cloning: bool | None = spec.cloning_support_for(model) if spec is not None else False
     else:
-        cloning = False
+        cloning = supports_cloning
 
     if cloning is True and not is_custom:
         return Violation("synth-option", f"voice must be a custom voice (custom:<slug>) for {model}")
@@ -85,4 +90,5 @@ def resolve_custom_voice(
         wav_bytes=wav_bytes,
         sha256=live_sha256,
         transcript=record.transcript,
+        elevenlabs=record.elevenlabs,
     )

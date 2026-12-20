@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 from typing import Any
 
+from scenevoice.cli.progress_arg import add_progress_argument
+
 
 def add_voices_parser(subparsers: argparse._SubParsersAction[Any]) -> None:
     voices = subparsers.add_parser(
@@ -79,19 +81,31 @@ def add_voices_parser(subparsers: argparse._SubParsersAction[Any]) -> None:
         description="Delete a saved voice and its reference audio from the voice library.",
     )
     remove_parser.add_argument("slug", help="voice slug to remove")
+    remove_parser.add_argument(
+        "--delete-remote",
+        action="store_true",
+        help="also delete the linked remote ElevenLabs voice before removing locally",
+    )
+    add_progress_argument(remove_parser)
 
     design_parser = commands.add_parser(
         "design",
         allow_abbrev=False,
-        help="generate a reference voice from a text prompt via local HTTP VoiceDesign",
+        help="generate a reference voice from a text prompt via local HTTP or ElevenLabs VoiceDesign",
         description="Synthesize a reference voice from a voice description prompt using a loopback "
-        "local HTTP VoiceDesign server, then save it to the voice library or write a preview WAV.",
+        "local HTTP VoiceDesign server or ElevenLabs Voice Design.",
     )
     design_parser.add_argument(
         "slug",
         nargs="?",
         default=None,
-        help="voice slug to save in the voice library (omit when using --out)",
+        help="voice slug to save in the voice library (omit when using --out or --out-dir)",
+    )
+    design_parser.add_argument(
+        "--provider",
+        choices=("local-http", "elevenlabs"),
+        default="local-http",
+        help="Voice Design provider (default: local-http)",
     )
     design_parser.add_argument(
         "--prompt",
@@ -101,12 +115,22 @@ def add_voices_parser(subparsers: argparse._SubParsersAction[Any]) -> None:
     design_parser.add_argument(
         "--text",
         default=None,
-        help="sample text to synthesize (defaults to a built-in ~6 s English sentence)",
+        help="sample text to synthesize (defaults to built-in sentence for local-http, auto-generated for elevenlabs)",
     )
     design_parser.add_argument(
         "--out",
         default=None,
-        help="write a normalized preview WAV to FILE instead of saving to the voice library",
+        help="write a normalized preview WAV to FILE instead of saving to the voice library (local-http only)",
+    )
+    design_parser.add_argument(
+        "--out-dir",
+        default=None,
+        help="write preview WAVs and design.json manifest to DIR (elevenlabs only)",
+    )
+    design_parser.add_argument(
+        "--save-remote",
+        action="store_true",
+        help="also save preview 1 as a permanent ElevenLabs voice and link it (elevenlabs + SLUG only)",
     )
     design_parser.add_argument(
         "--name",
@@ -116,10 +140,92 @@ def add_voices_parser(subparsers: argparse._SubParsersAction[Any]) -> None:
     design_parser.add_argument(
         "--model",
         default=None,
-        help="override the local HTTP VoiceDesign model",
+        help="override the VoiceDesign model",
     )
     design_parser.add_argument(
         "--force",
         action="store_true",
         help="overwrite an existing voice with the same slug",
     )
+    add_progress_argument(design_parser)
+
+    save_design_parser = commands.add_parser(
+        "save-design",
+        allow_abbrev=False,
+        help="save a picked ElevenLabs Voice Design preview to the voice library",
+        description="Verify a preview WAV from a design directory, create the remote ElevenLabs voice, "
+        "and save the voice locally with its ElevenLabs link.",
+    )
+    save_design_parser.add_argument("slug", help="voice slug to save in the voice library")
+    save_design_parser.add_argument(
+        "design_dir",
+        help="directory containing design.json and preview WAVs",
+    )
+    save_design_parser.add_argument(
+        "--pick",
+        type=int,
+        required=True,
+        help="1-based preview index from design.json to save",
+    )
+    save_design_parser.add_argument(
+        "--provider",
+        choices=("elevenlabs",),
+        default="elevenlabs",
+        help="remote provider (default: elevenlabs)",
+    )
+    save_design_parser.add_argument(
+        "--name",
+        default=None,
+        help="display name when saving to the voice library (defaults to SLUG)",
+    )
+    save_design_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="overwrite an existing unlinked voice with the same slug",
+    )
+    add_progress_argument(save_design_parser)
+
+    upload_parser = commands.add_parser(
+        "upload",
+        allow_abbrev=False,
+        help="upload a local reference voice to ElevenLabs Instant Voice Cloning",
+        description="Upload a saved local voice's reference.wav to ElevenLabs IVC and link the remote voice ID.",
+    )
+    upload_parser.add_argument("slug", help="voice slug to upload")
+    upload_parser.add_argument(
+        "--provider",
+        choices=("elevenlabs",),
+        default="elevenlabs",
+        help="remote provider (default: elevenlabs)",
+    )
+    upload_parser.add_argument(
+        "--name",
+        default=None,
+        help="remote voice display name (defaults to the saved voice's name)",
+    )
+    upload_parser.add_argument(
+        "--remove-background-noise",
+        action="store_true",
+        help="enable ElevenLabs background noise removal during IVC upload",
+    )
+    add_progress_argument(upload_parser)
+
+    unlink_parser = commands.add_parser(
+        "unlink",
+        allow_abbrev=False,
+        help="unlink a voice from its remote ElevenLabs voice ID",
+        description="Remove the ElevenLabs voice link from voice.json, optionally deleting the remote voice first.",
+    )
+    unlink_parser.add_argument("slug", help="voice slug to unlink")
+    unlink_parser.add_argument(
+        "--provider",
+        choices=("elevenlabs",),
+        default="elevenlabs",
+        help="remote provider (default: elevenlabs)",
+    )
+    unlink_parser.add_argument(
+        "--delete-remote",
+        action="store_true",
+        help="delete the remote ElevenLabs voice before clearing the local link",
+    )
+    add_progress_argument(unlink_parser)

@@ -3,7 +3,7 @@
   import PageHeader from '$lib/components/PageHeader.svelte';
   import KeyRow from '$lib/components/KeyRow.svelte';
   import type { KeyName } from '$lib/api/types';
-  import { KEY_LABELS } from '$lib/keys.svelte';
+  import { ELEVENLABS_KEY_SCOPE_NOTE, KEY_LABELS } from '$lib/keys.svelte';
   import type { KeysModel } from '$lib/keys.svelte';
   import { PANEL } from '$lib/shell/surfaces';
 
@@ -55,7 +55,14 @@
       </section>
 
       {#each ROW_ORDER as name (name)}
-        <KeyRow {model} {name} label={KEY_LABELS[name]} {onsaved} primary={firstDraftName === name} />
+        <KeyRow
+          {model}
+          {name}
+          label={KEY_LABELS[name]}
+          note={name === 'ELEVENLABS_API_KEY' ? ELEVENLABS_KEY_SCOPE_NOTE : ''}
+          {onsaved}
+          primary={firstDraftName === name}
+        />
       {/each}
 
       <section class={PANEL}>

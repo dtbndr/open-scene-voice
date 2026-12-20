@@ -1,12 +1,18 @@
-"""Transport tests for the ElevenLabs label and status check (no network)."""
+"""Transport tests for hosted_post / hosted_request_with and ElevenLabs transport (no network)."""
 
 import io
+import json
 import sys
 import urllib.error
+import urllib.request
 
 import pytest
 
 import scenevoice.synth.elevenlabs_post  # noqa: F401  (ensures the module is loaded)
+from scenevoice.synth.hosted_post import (
+    _NoRedirectHandler,
+    hosted_request_with,
+)
 from scenevoice.synth.provider import ProviderError
 from scenevoice.synth.redact_secret import redact_secret
 from scenevoice.synth.secret_header_values import secret_header_values
@@ -14,9 +20,10 @@ from scenevoice.synth.urllib_post import _map_error, _post_with
 
 
 class _Response(io.BytesIO):
-    def __init__(self, data, status):
+    def __init__(self, data, status, headers=None):
         super().__init__(data)
         self.status = status
+        self.headers = headers if headers is not None else {}
 
 
 def _http_error(code, body=b""):
@@ -81,26 +88,230 @@ def test_map_error_http_status_is_in_the_message():
     assert str(error) == 'HTTP 401 {"detail": "x"}'
 
 
-def test_elevenlabs_post_calls_post_with_label_and_status():
-    module = sys.modules["scenevoice.synth.elevenlabs_post"]
+def test_p0_elevenlabs_post_delegates_to_hosted_post_with_label_and_kind(monkeypatch):
+    # P0: elevenlabs_post uses hardened hosted_post_with with label="ElevenLabs" and provider_kind="tts".
+    elevenlabs_post_mod = sys.modules["scenevoice.synth.elevenlabs_post"]
     calls = []
 
-    def recorder(*args, **kwargs):
-        calls.append((args, kwargs))
-        return b"raw"
+    def fake_hosted_post(url, headers, body, timeout, **kwargs):
+        calls.append((url, headers, body, timeout, kwargs))
+        return ("application/json", b"raw")
 
-    original = module._post_with
-    module._post_with = recorder
-    try:
-        result = module.elevenlabs_post(
-            "https://example.test/p", {"k": "v"}, b"{}", 180
-        )
-    finally:
-        module._post_with = original
-    assert calls, "positive control: the recorder was reached"
+    monkeypatch.setattr(elevenlabs_post_mod, "hosted_post_with", fake_hosted_post, raising=False)
+    result = elevenlabs_post_mod.elevenlabs_post(
+        "https://api.elevenlabs.io/v1/test",
+        {"xi-api-key": "k"},
+        b"{}",
+        180,
+        extra_secrets=(" k \n",),
+    )
+    assert calls, "positive control: hosted_post_with was called"
     assert result == b"raw"
-    assert calls[0][0] == ("https://example.test/p", {"k": "v"}, b"{}", 180)
-    assert calls[0][1] == {"label": "ElevenLabs", "expect_status": 200}
+    url, headers, body, timeout, kwargs = calls[0]
+    assert (url, headers, body, timeout) == (
+        "https://api.elevenlabs.io/v1/test",
+        {"xi-api-key": "k"},
+        b"{}",
+        180,
+    )
+    assert kwargs["label"] == "ElevenLabs"
+    assert kwargs["provider_kind"] == "tts"
+    assert kwargs["extra_secrets"] == (" k \n",)
+
+
+def test_security_key_leak_elevenlabs_post_rejects_redirect_caps_size_and_redacts():
+    # Security (key leak) + P0: elevenlabs_post rejects 3xx redirects, enforces max_bytes cap, and redacts xi-api-key + extra_secrets.
+    elevenlabs_post_mod = sys.modules["scenevoice.synth.elevenlabs_post"]
+    raw_key = " el-secret-xyz \n"
+    key = raw_key.strip()
+
+    def redirect_opener(req, timeout):
+        _NoRedirectHandler().redirect_request(
+            req, io.BytesIO(b""), 302, "Found", {}, "https://evil.test/"
+        )
+
+    with pytest.raises(ProviderError) as redir_exc:
+        elevenlabs_post_mod._elevenlabs_post_with(
+            "https://api.elevenlabs.io/v1/test",
+            {"xi-api-key": key},
+            b"{}",
+            10.0,
+            opener=redirect_opener,
+        )
+    assert redir_exc.value.status == 302
+    assert "ElevenLabs" in str(redir_exc.value)
+    assert "redirect" in str(redir_exc.value).lower()
+
+    with pytest.raises(ProviderError) as cap_exc:
+        elevenlabs_post_mod._elevenlabs_post_with(
+            "https://api.elevenlabs.io/v1/test",
+            {"xi-api-key": key},
+            b"{}",
+            10.0,
+            opener=_opener_returning(b"x" * 100, 200),
+            max_bytes=50,
+        )
+    assert "exceeded 50 byte limit" in str(cap_exc.value)
+
+    def err_opener(req, timeout):
+        raise _http_error(401, f"bad key {raw_key} and {key}".encode())
+
+    with pytest.raises(ProviderError) as leak_exc:
+        elevenlabs_post_mod._elevenlabs_post_with(
+            "https://api.elevenlabs.io/v1/test",
+            {"xi-api-key": key},
+            b"{}",
+            10.0,
+            opener=err_opener,
+            extra_secrets=(raw_key,),
+        )
+    assert leak_exc.value.status == 401
+    assert leak_exc.value.kind == "bad_key"
+    assert key not in str(leak_exc.value)
+    assert "[redacted]" in str(leak_exc.value)
+
+
+def test_p0_hosted_request_with_delete_sends_no_body_and_enforces_hardening():
+    # P0 + Security (key leak): hosted_request_with supports DELETE with body=None, rejects 3xx, enforces cap, redacts secrets.
+    seen = []
+
+    def ok_opener(req: urllib.request.Request, timeout: float):
+        seen.append((req.get_method(), req.data, req.full_url, timeout))
+        return _Response(b'{"status":"ok"}', 200, {"Content-Type": "application/json"})
+
+    ct, data = hosted_request_with(
+        "https://api.elevenlabs.io/v1/voices/v1",
+        {"xi-api-key": "el-key-del"},
+        None,
+        30.0,
+        method="DELETE",
+        label="ElevenLabs",
+        provider_kind="tts",
+        opener=ok_opener,
+    )
+    assert ct == "application/json"
+    assert data == b'{"status":"ok"}'
+    assert seen == [("DELETE", None, "https://api.elevenlabs.io/v1/voices/v1", 30.0)]
+
+    def redir_opener(req, timeout):
+        _NoRedirectHandler().redirect_request(
+            req, io.BytesIO(b""), 307, "Temporary Redirect", {}, "https://evil.test/"
+        )
+
+    with pytest.raises(ProviderError) as redir_exc:
+        hosted_request_with(
+            "https://api.elevenlabs.io/v1/voices/v1",
+            {"xi-api-key": "el-key-del"},
+            None,
+            30.0,
+            method="DELETE",
+            label="ElevenLabs",
+            provider_kind="tts",
+            opener=redir_opener,
+        )
+    assert redir_exc.value.status == 307
+
+    with pytest.raises(ProviderError) as cap_exc:
+        hosted_request_with(
+            "https://api.elevenlabs.io/v1/voices/v1",
+            {"xi-api-key": "el-key-del"},
+            None,
+            30.0,
+            method="DELETE",
+            label="ElevenLabs",
+            provider_kind="tts",
+            opener=_opener_returning(b"a" * 32, 200),
+            max_bytes=16,
+        )
+    assert "exceeded 16 byte limit" in str(cap_exc.value)
+
+    raw_secret = " el-key-del \n"
+
+    def err_opener(req, timeout):
+        raise _http_error(403, f"denied for {raw_secret} / el-key-del".encode())
+
+    with pytest.raises(ProviderError) as err_exc:
+        hosted_request_with(
+            "https://api.elevenlabs.io/v1/voices/v1",
+            {"xi-api-key": "el-key-del"},
+            None,
+            30.0,
+            method="DELETE",
+            label="ElevenLabs",
+            provider_kind="tts",
+            opener=err_opener,
+            extra_secrets=(raw_secret,),
+        )
+    assert "el-key-del" not in str(err_exc.value)
+    assert "[redacted]" in str(err_exc.value)
+
+
+def test_p0_hosted_request_extracts_error_code_past_500_chars_and_redacts_before_parsing():
+    # P0 + Security (key leak): C2 structured error_code extracted from detail.status past char 500 after secret redaction.
+    secret = "sk-eleven-secret-999"
+    padding = "p" * 620
+    payload = json.dumps(
+        {
+            "detail": {
+                "message": f"Key {secret} blocked. {padding}",
+                "status": "can_not_use_instant_voice_cloning",
+            }
+        }
+    ).encode("utf-8")
+
+    def err_opener(req, timeout):
+        raise _http_error(403, payload)
+
+    with pytest.raises(ProviderError) as exc_info:
+        hosted_request_with(
+            "https://api.elevenlabs.io/v1/voices/add",
+            {"xi-api-key": secret},
+            b"x",
+            10.0,
+            method="POST",
+            label="ElevenLabs",
+            provider_kind="tts",
+            opener=err_opener,
+            extra_secrets=(secret,),
+        )
+    err = exc_info.value
+    assert err.status == 403
+    assert err.error_code == "can_not_use_instant_voice_cloning"
+    assert secret not in str(err)
+    assert "[redacted]" in str(err)
+    assert len(str(err)) <= len("HTTP 403 ") + 500
+
+
+@pytest.mark.parametrize(
+    ("body_obj", "expected_code"),
+    [
+        ({"error": {"code": "rate_limit.exceeded-1", "message": "slow down"}}, "rate_limit.exceeded-1"),
+        ({"detail": {"status": "INVALID UPPERCASE OR SPACES"}}, None),
+        ({"detail": {"status": "a" * 101}}, None),
+        ({"error": {"code": "sk-secret-value-in-code"}}, None),
+    ],
+)
+def test_p0_hosted_request_error_code_regex_and_secret_rejection(body_obj, expected_code):
+    # P0 + Security (key leak): error.code is extracted when matching ^[a-z0-9_.-]{1,100}$, and redacted secrets or invalid strings are rejected.
+    secret = "sk-secret-value-in-code"
+    raw = json.dumps(body_obj).encode("utf-8")
+
+    def err_opener(req, timeout):
+        raise _http_error(400, raw)
+
+    with pytest.raises(ProviderError) as exc_info:
+        hosted_request_with(
+            "https://openrouter.ai/api/v1/audio/speech",
+            {"Authorization": f"Bearer {secret}"},
+            b"{}",
+            10.0,
+            method="POST",
+            label="OpenRouter",
+            provider_kind="openrouter",
+            opener=err_opener,
+        )
+    assert exc_info.value.error_code == expected_code
+    assert secret not in str(exc_info.value)
 
 
 @pytest.mark.parametrize("name", ["xi-api-key", "x-GOOG-api-KEY"])

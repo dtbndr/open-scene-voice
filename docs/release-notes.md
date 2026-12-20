@@ -2,6 +2,27 @@
 
 Changes that users of the `scenevoice` command will notice. Backward compatibility is not kept between releases; anything that changes how you run a command is listed here.
 
+## 0.8.0 (2026-12-20)
+
+### New
+
+- Added hosted zero-shot voice cloning via OpenRouter (`OPENROUTER_API_KEY`):
+  - `scenevoice synth` and `scenevoice speak` add the curated cloning-only preset `--model fish-audio/s3-pro` (requiring `--voice custom:<slug>` from your per-user Voice Library, sending base64 WAV `input_references` and optional transcript, 10,000-character scene cap) and dual-mode `--voice custom:<slug>` support on any custom OpenRouter `author/slug` TTS model, recording `voice_ref_sha256` and `voice_ref_text` provenance in `synth_record.json` and failing closed on voice drift during `--scene` regeneration.
+- Added hosted ElevenLabs Voice Design, Instant Voice Cloning (IVC), and linked custom-voice synthesis (`ELEVENLABS_API_KEY`, requiring `text_to_speech` for synthesis plus `voice_generation` and `voices_write` for Voice Design and IVC):
+  - `scenevoice voices design --provider elevenlabs --prompt TEXT [--text TEXT] [--out-dir DIR | SLUG [--save-remote]]` generates multi-preview voices via ElevenLabs Voice Design (prompt 20–1,000 characters; `--text` 100–1,000 characters or auto-generated; default model `eleven_multilingual_ttv_v2`).
+  - `scenevoice voices save-design SLUG DESIGN_DIR --pick N [--name NAME] [--force]` verifies a preview WAV against `design.json`, creates the permanent ElevenLabs voice, and saves it locally with its `"elevenlabs"` link.
+  - `scenevoice voices upload SLUG --provider elevenlabs [--name NAME] [--remove-background-noise]` uploads a saved local voice to ElevenLabs IVC (requires a paid Starter+ plan) and links the remote voice ID; `scenevoice voices unlink SLUG --provider elevenlabs [--delete-remote]` and `scenevoice voices remove SLUG --delete-remote` manage unlinking and remote deletion.
+  - `scenevoice synth` and `scenevoice speak` with `--model eleven_flash_v2_5` or `eleven_v4` now accept `--voice custom:<slug>` for Voice Library entries with a fresh ElevenLabs link, recording `elevenlabs_voice_id` and `voice_ref_sha256` in `synth_record.json` and failing closed if `reference.wav` changed.
+  - `scenevoice voices remove`, `design`, `save-design`, `upload`, and `unlink` now accept `--progress json`.
+- Added hosted voice cloning and ElevenLabs Voice Design / IVC management across the local web client (`scenevoice web`):
+  - Updated **Voices** (`/voices`) with an ElevenLabs provider option in **Design voice** (multi-preview playback, explicit confirmation dialogs, and local-only or remote-linked save), ElevenLabs link status badges (**ElevenLabs linked** / **ElevenLabs out of sync**), and confirmation-gated **Upload to ElevenLabs**, **Unlink ElevenLabs**, and **Delete** (with optional remote deletion) dialogs, all backed by isolated CLI subprocesses and server-side confirmation checks.
+  - Updated **Try** (`/try`) and each project's **Voice** screen with hosted cloning selectors for OpenRouter `fish-audio/s3-pro`, custom OpenRouter `author/slug` (**Preset voice** / **Cloned voice**), and ElevenLabs `eleven_flash_v2_5` / `eleven_v4` (**Voice ID** / **Cloned voice**, surfacing link readiness and direct links to `/voices`), plus a 4-tier `/voices` → `/try` handoff that prefers `eleven_flash_v2_5` for linked voices, then ready local cloning models, then `fish-audio/s3-pro`.
+  - Updated **Keys** (`/keys`) to show the required ElevenLabs API key scopes (`text_to_speech`, `voice_generation`, `voices_write`).
+
+### Changed
+
+- **Breaking (`voice.json`):** Voice Library metadata (`<voices_dir>/<slug>/voice.json`) now requires the `"elevenlabs"` field (`null` when unlinked, or `{"voice_id": "...", "ref_sha256": "..."}` when linked). Existing pre-M20 `voice.json` files without `"elevenlabs"` are rejected as corrupt; re-add those clips with `scenevoice voices add --force` (or add `"elevenlabs": null`).
+
 ## 0.7.0 (2026-12-16)
 
 ### New

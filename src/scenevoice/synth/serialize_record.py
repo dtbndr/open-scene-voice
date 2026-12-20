@@ -41,6 +41,8 @@ def _scene_dict(entry: RecordEntry) -> dict[str, object]:
     if entry.voice.startswith("custom:"):
         item["voice_ref_sha256"] = entry.voice_ref_sha256
         item["voice_ref_text"] = entry.voice_ref_text
+    if entry.elevenlabs_voice_id is not None:
+        item["elevenlabs_voice_id"] = entry.elevenlabs_voice_id
     return item
 
 

@@ -14,6 +14,10 @@ export const KEY_LABELS: Record<KeyName, string> = {
   ELEVENLABS_API_KEY: 'ElevenLabs (Voice)'
 };
 
+/** Required ElevenLabs scoped-key permissions shown on `/keys` and in `KeysDialog`. */
+export const ELEVENLABS_KEY_SCOPE_NOTE =
+  'Scoped ElevenLabs keys need text_to_speech (voicing), voice_generation (Voice Design), and voices_write (saving, uploading, or deleting custom voices).';
+
 export class KeyField {
   readonly name: KeyName;
   readonly secret = true;

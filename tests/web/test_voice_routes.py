@@ -17,7 +17,12 @@ from typing import Any
 
 import pytest
 
-from scenevoice.voices import add_voice_bytes, voices_dir
+from scenevoice.voices import (
+    ElevenLabsVoiceLink,
+    add_voice_bytes,
+    set_voice_elevenlabs,
+    voices_dir,
+)
 from scenevoice.voices.normalize import MAX_WAV_BYTES
 from scenevoice.web import (
     JobRunner,
@@ -56,6 +61,7 @@ def _setup(
     extra_env: dict[str, str] | None = None,
     key_file: Path | None = None,
     timeout: float = 10.0,
+    elevenlabs_timeout: float = 10.0,
 ) -> tuple[Any, JobRunner, dict[str, str], Path, Path, Path, threading.Lock]:
     launch_dir = tmp_path / "launch"
     launch_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
@@ -85,8 +91,16 @@ def _setup(
         key_file=key_file,
         voices_lock=voices_lock,
         timeout=timeout,
+        elevenlabs_timeout=elevenlabs_timeout,
     )
     return routes, runner, env, launch_dir, workspace, key_file, voices_lock
+
+
+def _find_preview_file(launch_dir: Path, preview_id: str) -> Path:
+    design_dir = launch_dir / "voice-design"
+    matches = [p for p in design_dir.glob(f"*/{preview_id}.wav") if re.fullmatch(r"[0-9a-f]{32}", p.parent.name)]
+    assert len(matches) == 1, f"expected preview {preview_id}.wav inside <batch-id>/ under {design_dir}, got {list(design_dir.rglob('*'))}"
+    return matches[0]
 
 
 def _call(routes: Any, method: str, path: str, body: object = None, headers: tuple[tuple[str, str], ...] = ()) -> tuple[int, Any]:
@@ -380,12 +394,22 @@ def test_p0_post_voices_design_spawns_equals_flags_evicts_prior_and_streams_dige
         )
         assert status == 200
         assert data["ok"] is True
+        assert data.get("provider") == "local-http"
         pid1 = data["id"]
         assert re.fullmatch(r"[0-9a-f]{32}", pid1)
         assert data["audio_url"] == f"/api/voices/design/previews/{pid1}.wav"
         assert data["sha256"] == hashlib.sha256(_VALID_WAV_2S).hexdigest()
         assert data["transcript"] == "Sample line."
         assert data["design_prompt"] == "-warm narrator"
+        assert data["previews"] == [
+            {
+                "id": pid1,
+                "index": 1,
+                "audio_url": f"/api/voices/design/previews/{pid1}.wav",
+                "duration_s": 2.0,
+                "sha256": hashlib.sha256(_VALID_WAV_2S).hexdigest(),
+            }
+        ]
 
         rec = stub.recording()
         assert rec["argv"][:2] == ["voices", "design"]
@@ -408,13 +432,14 @@ def test_p0_post_voices_design_spawns_equals_flags_evicts_prior_and_streams_dige
         assert d_bad["error"]["kind"] == "not_found"
 
         # Tamper preview WAV on disk -> Range request returns 409 changed
-        preview_file = launch_dir / "voice-design" / f"{pid1}.wav"
+        preview_file = _find_preview_file(launch_dir, pid1)
+        preview_batch_dir = preview_file.parent
         preview_file.write_bytes(_VALID_WAV_2S_ALT)
         s_chg, d_chg = _call(routes, "GET", data["audio_url"], headers=(("range", "bytes=0-31"),))
         assert s_chg == 409
         assert d_chg["error"]["kind"] == "changed"
 
-        # Second design evicts prior preview
+        # Second design evicts prior preview batch directory
         stub_cli(**_design_stub_spec(_VALID_WAV_2S_ALT, prompt="Crisp host", transcript="Second sample."))
         status2, data2 = _call(routes, "POST", "/api/voices/design", {"prompt": "Crisp host"})
         assert status2 == 200
@@ -422,6 +447,7 @@ def test_p0_post_voices_design_spawns_equals_flags_evicts_prior_and_streams_dige
         pid2 = data2["id"]
         assert pid2 != pid1
         assert not preview_file.exists()
+        assert not preview_batch_dir.exists()
 
         s_old, d_old = _call(routes, "GET", f"/api/voices/design/previews/{pid1}.wav")
         assert s_old == 404
@@ -510,6 +536,7 @@ def test_p0_post_voices_preview_save_preserves_sha256_defaults_transcript_and_cl
         # Generate preview 1 and save with omitted source/name/transcript
         _, p1 = _call(routes, "POST", "/api/voices/design", {"prompt": "Deep documentary", "text": "Harbor dawn."})
         pid1 = p1["id"]
+        batch_dir1 = _find_preview_file(launch_dir, pid1).parent
         st1, d1 = _call(routes, "POST", "/api/voices", {"slug": "doc-voice", "preview_id": pid1})
         assert st1 == 201
         assert d1["voice"]["slug"] == "doc-voice"
@@ -518,7 +545,7 @@ def test_p0_post_voices_preview_save_preserves_sha256_defaults_transcript_and_cl
         assert d1["voice"]["sha256"] == p1["sha256"]
         assert d1["voice"]["transcript"] == "Harbor dawn."
         assert d1["voice"]["design_prompt"] == "Deep documentary"
-        assert not (launch_dir / "voice-design" / f"{pid1}.wav").exists()
+        assert not batch_dir1.exists()
 
         # Re-saving same preview_id -> 404 expired
         st_again, d_again = _call(routes, "POST", "/api/voices", {"slug": "doc-voice-2", "preview_id": pid1})
@@ -551,7 +578,7 @@ def test_security_preview_save_missing_or_tampered_file_maps_cleanly_without_lau
         # Case 1: unlinked preview file -> 404
         st_p1, p1 = _call(routes, "POST", "/api/voices/design", {"prompt": "Warm"})
         assert st_p1 == 200
-        preview_path1 = launch_dir / "voice-design" / f"{p1['id']}.wav"
+        preview_path1 = _find_preview_file(launch_dir, p1["id"])
         preview_path1.unlink()
         st1, d1 = _call(routes, "POST", "/api/voices", {"slug": "gone", "preview_id": p1["id"]})
         assert st1 == 404
@@ -561,7 +588,7 @@ def test_security_preview_save_missing_or_tampered_file_maps_cleanly_without_lau
 
         # Case 2: SHA mismatch (tampered bytes) -> 409 changed
         _, p2 = _call(routes, "POST", "/api/voices/design", {"prompt": "Warm"})
-        preview_path2 = launch_dir / "voice-design" / f"{p2['id']}.wav"
+        preview_path2 = _find_preview_file(launch_dir, p2["id"])
         preview_path2.write_bytes(_VALID_WAV_2S_ALT)
         st2, d2 = _call(routes, "POST", "/api/voices", {"slug": "tampered", "preview_id": p2["id"]})
         assert st2 == 409
@@ -571,7 +598,7 @@ def test_security_preview_save_missing_or_tampered_file_maps_cleanly_without_lau
 
         # Case 3: symlink swap -> 409 changed without leaking launch_dir
         _, p3 = _call(routes, "POST", "/api/voices/design", {"prompt": "Warm"})
-        preview_path3 = launch_dir / "voice-design" / f"{p3['id']}.wav"
+        preview_path3 = _find_preview_file(launch_dir, p3["id"])
         other = tmp_path / "other.wav"
         other.write_bytes(_VALID_WAV_2S)
         preview_path3.unlink()
@@ -849,3 +876,730 @@ def test_p0_run_web_wires_voice_routes_and_shared_voices_lock(tmp_path: Path, lo
     assert observed["status"] == 200
     assert observed["body"]["voices"] == []
     assert observed["body"]["design"]["configured"] is False
+
+
+# ---------------------------------------------------------------------------
+# Slice B: Hosted ElevenLabs voice design, save-remote, upload, unlink, delete
+# ---------------------------------------------------------------------------
+
+_EL_PROMPT = "Warm, resonant baritone documentary narrator with calm studio pacing."
+_EL_TEXT = (
+    "The morning sun rose quietly over the harbor, casting warm golden light across the calm water "
+    "as boats drifted past the stone pier."
+)
+
+
+def _el_design_stub_spec(
+    wavs: tuple[bytes, ...] = (_VALID_WAV_2S, _VALID_WAV_2S_ALT),
+    *,
+    prompt: str = _EL_PROMPT,
+    transcript: str = _EL_TEXT,
+    include_manifest: bool = True,
+    override_sha: str | None = None,
+) -> dict[str, Any]:
+    files: dict[str, str] = {}
+    previews: list[dict[str, Any]] = []
+    for idx, wav in enumerate(wavs, start=1):
+        fname = f"preview-{idx}.wav"
+        files[fname] = wav.hex()
+        previews.append(
+            {
+                "index": idx,
+                "file": fname,
+                "generated_voice_id": f"gen-secret-id-{idx}",
+                "duration_s": 2.0,
+                "sha256": override_sha if override_sha is not None else hashlib.sha256(wav).hexdigest(),
+            }
+        )
+    manifest = {
+        "provider": "elevenlabs",
+        "design_prompt": prompt,
+        "transcript": transcript,
+        "previews": previews,
+    }
+    if include_manifest:
+        files["design.json"] = json.dumps(manifest).encode("utf-8").hex()
+    return {
+        "write_out_dir_hex": files,
+        "stdout": json.dumps({"dir": "/fake/batch/dir", **manifest}),
+    }
+
+
+def test_p0_elevenlabs_design_constants_and_default_timeouts_match_synth() -> None:
+    # P0: Mirrored ElevenLabs length bounds and 180s timeout match synth.elevenlabs_voices without importing synth in web routes.
+    import inspect
+
+    from scenevoice.synth import elevenlabs_voices as synth_el
+    from scenevoice.web import voice_design_routes as dr
+    from scenevoice.web import voice_elevenlabs_routes as er
+    from scenevoice.web.voice_routes import VoiceRoutes
+
+    assert dr.ELEVENLABS_PROMPT_MIN_CHARS == synth_el.VOICE_DESCRIPTION_MIN_CHARS == 20
+    assert dr.ELEVENLABS_PROMPT_MAX_CHARS == synth_el.VOICE_DESCRIPTION_MAX_CHARS == 1000
+    assert dr.ELEVENLABS_TEXT_MIN_CHARS == synth_el.DESIGN_TEXT_MIN_CHARS == 100
+    assert dr.ELEVENLABS_TEXT_MAX_CHARS == synth_el.DESIGN_TEXT_MAX_CHARS == 1000
+    assert dr.ELEVENLABS_VOICES_TIMEOUT_SECONDS == synth_el.ELEVENLABS_VOICES_TIMEOUT_SECONDS == 180.0
+    assert er.ELEVENLABS_VOICES_TIMEOUT_SECONDS == 180.0
+
+    sig_cls = inspect.signature(VoiceRoutes.__init__)
+    sig_fn = inspect.signature(register_voice_routes)
+    assert sig_cls.parameters["timeout"].default == 120.0
+    assert sig_cls.parameters["elevenlabs_timeout"].default == 180.0
+    assert sig_fn.parameters["timeout"].default == 120.0
+    assert sig_fn.parameters["elevenlabs_timeout"].default == 180.0
+
+
+def test_p0_post_voices_design_elevenlabs_multi_preview_batch_stream_evict_and_offline_save(
+    stub_cli: Any, tmp_path: Path
+) -> None:
+    # P0 + Security (path/secret leak): POST /api/voices/design (provider="elevenlabs") spawns --provider elevenlabs --out-dir --progress json,
+    # returns previews without generated_voice_id or server paths, streams digest-bound WAVs, evicts prior batch dir,
+    # and allows 100% offline local-only save of any preview via POST /api/voices.
+    stub = stub_cli(**_el_design_stub_spec())
+    routes, runner, _, launch_dir, _, _, _ = _setup(tmp_path, stub)
+    try:
+        body = {
+            "provider": "elevenlabs",
+            "prompt": f"  {_EL_PROMPT}  ",
+            "text": f"  {_EL_TEXT}  ",
+            "model": "eleven_multilingual_ttv_v2",
+            "confirm": {
+                "provider": "elevenlabs",
+                "prompt": _EL_PROMPT,
+                "text": _EL_TEXT,
+                "model": "eleven_multilingual_ttv_v2",
+            },
+        }
+        st, data = _call(routes, "POST", "/api/voices/design", body)
+        assert st == 200
+        assert data["ok"] is True
+        assert data["provider"] == "elevenlabs"
+        assert data["transcript"] == _EL_TEXT
+        assert data["design_prompt"] == _EL_PROMPT
+        assert len(data["previews"]) == 2
+        raw_json = json.dumps(data)
+        assert "gen-secret-id" not in raw_json
+        assert str(launch_dir) not in raw_json
+        assert "/fake/batch/dir" not in raw_json
+
+        rec = stub.recording()
+        assert rec["argv"][:4] == ["voices", "design", "--provider", "elevenlabs"]
+        assert f"--prompt={_EL_PROMPT}" in rec["argv"]
+        assert f"--text={_EL_TEXT}" in rec["argv"]
+        assert "--model=eleven_multilingual_ttv_v2" in rec["argv"]
+        assert "--progress" in rec["argv"] and "json" in rec["argv"]
+        out_dir_arg = next(a for a in rec["argv"] if a.startswith("--out-dir="))
+        batch_dir1 = Path(out_dir_arg.split("=", 1)[1])
+        assert batch_dir1.parent == launch_dir / "voice-design"
+        assert re.fullmatch(r"[0-9a-f]{32}", batch_dir1.name)
+
+        p1, p2 = data["previews"]
+        assert p1["index"] == 1 and p2["index"] == 2
+        s_wav1, r_wav1 = _call(routes, "GET", p1["audio_url"])
+        assert s_wav1 == 200 and r_wav1.body == _VALID_WAV_2S
+        s_wav2, r_wav2 = _call(routes, "GET", p2["audio_url"])
+        assert s_wav2 == 200 and r_wav2.body == _VALID_WAV_2S_ALT
+
+        # Second batch evicts prior batch dir completely
+        stub_cli(**_el_design_stub_spec((_VALID_WAV_2S_ALT,)))
+        st2, data2 = _call(
+            routes,
+            "POST",
+            "/api/voices/design",
+            {
+                "provider": "elevenlabs",
+                "prompt": _EL_PROMPT,
+                "confirm": {"provider": "elevenlabs", "prompt": _EL_PROMPT, "text": None, "model": None},
+            },
+        )
+        assert st2 == 200 and data2["ok"] is True
+        assert not batch_dir1.exists()
+        assert _call(routes, "GET", p1["audio_url"])[0] == 404
+
+        # Offline save of ElevenLabs preview via POST /api/voices makes zero new subprocess calls and cleans up batch dir
+        calls_before = len(stub.calls())
+        batch_dir2 = Path(next(a for a in stub.recording()["argv"] if a.startswith("--out-dir=")).split("=", 1)[1])
+        st_save, d_save = _call(routes, "POST", "/api/voices", {"slug": "el-local", "preview_id": data2["previews"][0]["id"]})
+        assert st_save == 201
+        assert d_save["voice"]["slug"] == "el-local"
+        assert d_save["voice"]["elevenlabs"] is None
+        assert len(stub.calls()) == calls_before
+        assert not batch_dir2.exists()
+    finally:
+        runner.shutdown()
+
+
+def test_security_paid_call_without_confirm_elevenlabs_design_validation_and_confirm_gate(
+    stub_cli: Any, tmp_path: Path
+) -> None:
+    # Security (paid call without confirm): ElevenLabs design enforces prompt/text bounds, _opt_printable strictness,
+    # exact confirm key set/types (400) and value match (409 changed) before spawn; local-http rejects unexpected confirm (400).
+    stub = stub_cli(**_el_design_stub_spec())
+    routes, runner, _, _, _, _, _ = _setup(tmp_path, stub)
+    try:
+        valid_confirm = {"provider": "elevenlabs", "prompt": _EL_PROMPT, "text": None, "model": None}
+        bad_400 = [
+            {"provider": "unknown", "prompt": _EL_PROMPT},
+            {"provider": None, "prompt": _EL_PROMPT},
+            {"provider": "local-http", "prompt": "Warm", "confirm": valid_confirm},
+            {"provider": "elevenlabs", "prompt": "too short", "confirm": {**valid_confirm, "prompt": "too short"}},
+            {"provider": "elevenlabs", "prompt": "a" * 1001, "confirm": {**valid_confirm, "prompt": "a" * 1001}},
+            {"provider": "elevenlabs", "prompt": _EL_PROMPT, "text": "short text", "confirm": {**valid_confirm, "text": "short text"}},
+            {"provider": "elevenlabs", "prompt": _EL_PROMPT, "text": "a" * 1001, "confirm": {**valid_confirm, "text": "a" * 1001}},
+            {"provider": "elevenlabs", "prompt": _EL_PROMPT, "text": "   ", "confirm": valid_confirm},
+            {"provider": "elevenlabs", "prompt": _EL_PROMPT, "model": "   ", "confirm": valid_confirm},
+            {"provider": "elevenlabs", "prompt": _EL_PROMPT},
+            {"provider": "elevenlabs", "prompt": _EL_PROMPT, "confirm": {"provider": "elevenlabs", "prompt": _EL_PROMPT}},
+            {"provider": "elevenlabs", "prompt": _EL_PROMPT, "confirm": {**valid_confirm, "extra": 1}},
+            {"provider": "elevenlabs", "prompt": _EL_PROMPT, "confirm": {**valid_confirm, "text": 123}},
+        ]
+        for body in bad_400:
+            st, d = _call(routes, "POST", "/api/voices/design", body)
+            assert st == 400, f"expected 400 for {body}, got {st}: {d}"
+            assert d["error"]["kind"] == "bad_request"
+
+        bad_409 = [
+            {"provider": "elevenlabs", "prompt": _EL_PROMPT, "confirm": {**valid_confirm, "provider": "local-http"}},
+            {"provider": "elevenlabs", "prompt": _EL_PROMPT, "confirm": {**valid_confirm, "prompt": "Different prompt text here"}},
+            {"provider": "elevenlabs", "prompt": _EL_PROMPT, "text": _EL_TEXT, "confirm": {**valid_confirm, "text": None}},
+            {"provider": "elevenlabs", "prompt": _EL_PROMPT, "model": "m1", "confirm": {**valid_confirm, "model": "m2"}},
+        ]
+        for body in bad_409:
+            st, d = _call(routes, "POST", "/api/voices/design", body)
+            assert st == 409, f"expected 409 for {body}, got {st}: {d}"
+            assert d["error"]["kind"] == "changed"
+
+        assert stub.calls() == []
+
+        # Positive control: exact matching confirm spawns CLI
+        st_ok, d_ok = _call(routes, "POST", "/api/voices/design", {"provider": "elevenlabs", "prompt": _EL_PROMPT, "confirm": valid_confirm})
+        assert st_ok == 200 and d_ok["ok"] is True
+        assert len(stub.calls()) == 1
+    finally:
+        runner.shutdown()
+
+
+def test_p0_post_voices_design_elevenlabs_failure_scrubbing_timeout_and_cleanup(
+    stub_cli: Any, tmp_path: Path
+) -> None:
+    # P0 + Security (key/path leak): ElevenLabs design forwards scrubbed invalid_input (scrubbing voices_dir, launch_dir, workspace, key_file),
+    # maps raw bad_key/quota/provider_down/missing_key/other to FIXED_FAILURE, and cleans up batch dir on error/timeout/malformed/mismatch.
+    from scenevoice.web.progress_vocabulary import FIXED_FAILURE
+
+    stub = stub_cli(**_el_design_stub_spec())
+    routes, runner, env, launch_dir, workspace, key_file, _ = _setup(tmp_path, stub, elevenlabs_timeout=0.4)
+    vdir = voices_dir(env)
+    valid_body = {
+        "provider": "elevenlabs",
+        "prompt": _EL_PROMPT,
+        "confirm": {"provider": "elevenlabs", "prompt": _EL_PROMPT, "text": None, "model": None},
+    }
+    try:
+        # 1. invalid_input forwards scrubbed message including voices_dir scrubbing
+        stub_cli(
+            exit_code=1,
+            stderr_lines=[
+                json.dumps(
+                    {
+                        "event": "fail",
+                        "command": "voices",
+                        "kind": "invalid_input",
+                        "status": 403,
+                        "message": f"Paid plan needed near {vdir}/a {launch_dir}/b {workspace}/c {key_file}",
+                    }
+                )
+            ],
+        )
+        st, d = _call(routes, "POST", "/api/voices/design", valid_body)
+        assert st == 200 and d["ok"] is False
+        assert d["failure"]["kind"] == "invalid_input"
+        assert d["failure"]["status"] == 403
+        msg = d["failure"]["message"]
+        assert "Paid plan needed" in msg
+        assert str(vdir) not in msg and str(launch_dir) not in msg and str(workspace) not in msg and str(key_file) not in msg
+        assert "the key file" in msg
+        assert list((launch_dir / "voice-design").iterdir()) == []
+
+        # 2. bad_key/quota/provider_down/missing_key/other map raw provider text to FIXED_FAILURE
+        for kind, code in (("bad_key", 401), ("quota", 429), ("provider_down", 503), ("missing_key", None), ("other", 500)):
+            stub_cli(
+                exit_code=1,
+                stderr_lines=[
+                    json.dumps({"event": "fail", "command": "voices", "kind": kind, "status": code, "message": "raw secret provider detail"})
+                ],
+            )
+            st_k, d_k = _call(routes, "POST", "/api/voices/design", valid_body)
+            assert st_k == 200 and d_k["ok"] is False
+            assert d_k["failure"] == {"kind": kind, "message": FIXED_FAILURE, "status": code}
+
+        # 3. Missing design.json or SHA mismatch -> 502 cli_failed + batch dir cleaned up
+        stub_cli(**_el_design_stub_spec(include_manifest=False))
+        assert _call(routes, "POST", "/api/voices/design", valid_body)[0] == 502
+        assert list((launch_dir / "voice-design").iterdir()) == []
+
+        stub_cli(**_el_design_stub_spec(override_sha="0" * 64))
+        assert _call(routes, "POST", "/api/voices/design", valid_body)[0] == 502
+        assert list((launch_dir / "voice-design").iterdir()) == []
+
+        # 4. Timeout using elevenlabs_timeout -> 502 cli_failed + batch dir cleaned up
+        stub_cli(sleep=2.0)
+        st_to, d_to = _call(routes, "POST", "/api/voices/design", valid_body)
+        assert st_to == 502 and d_to["error"]["kind"] == "cli_failed"
+        assert list((launch_dir / "voice-design").iterdir()) == []
+    finally:
+        runner.shutdown()
+
+
+def test_p0_post_voices_design_save_remote_happy_path_guards_and_partial_prefix(
+    stub_cli: Any, tmp_path: Path
+) -> None:
+    # P0 + Security (paid call without confirm, key_file overlap, path leak): POST /api/voices/design/save-remote
+    # enforces 64 KiB cap, exact keys, confirm gate, key-file overlap, ElevenLabs-only preview, digest check,
+    # existing-slug preflight, spawns voices save-design, clears batch on success, and forwards partial-success prefix.
+    stub = stub_cli(**_el_design_stub_spec())
+    routes, runner, env, launch_dir, _, _, _ = _setup(tmp_path, stub)
+    vdir = voices_dir(env)
+    try:
+        assert getattr(routes["/api/voices/design/save-remote"]["POST"], "body_cap", None) is None
+
+        # Create an ElevenLabs batch
+        st_des, des = _call(
+            routes,
+            "POST",
+            "/api/voices/design",
+            {
+                "provider": "elevenlabs",
+                "prompt": _EL_PROMPT,
+                "confirm": {"provider": "elevenlabs", "prompt": _EL_PROMPT, "text": None, "model": None},
+            },
+        )
+        assert st_des == 200 and des.get("ok") is True
+        pid2 = des["previews"][1]["id"]
+        batch_dir = Path(next(a for a in stub.recording()["argv"] if a.startswith("--out-dir=")).split("=", 1)[1])
+
+        # 400 on unknown keys (e.g. transcript), whitespace-only name, non-bool force, bad confirm shape
+        base_confirm = {"preview_id": pid2, "slug": "el-saved", "save_remote": True}
+        for bad in (
+            {"preview_id": pid2, "slug": "el-saved", "transcript": "nope", "confirm": base_confirm},
+            {"preview_id": pid2, "slug": "el-saved", "name": "   ", "confirm": base_confirm},
+            {"preview_id": pid2, "slug": "el-saved", "force": 1, "confirm": base_confirm},
+            {"preview_id": pid2, "slug": "el-saved"},
+            {"preview_id": pid2, "slug": "el-saved", "confirm": {"preview_id": pid2, "slug": "el-saved", "save_remote": "yes"}},
+        ):
+            st, d = _call(routes, "POST", "/api/voices/design/save-remote", bad)
+            assert st == 400 and d["error"]["kind"] == "bad_request"
+
+        # 409 changed on confirm mismatch (paid call without confirm)
+        for bad_c in (
+            {"preview_id": pid2, "slug": "other", "save_remote": True},
+            {"preview_id": "a" * 32, "slug": "el-saved", "save_remote": True},
+            {"preview_id": pid2, "slug": "el-saved", "save_remote": False},
+        ):
+            st, d = _call(routes, "POST", "/api/voices/design/save-remote", {"preview_id": pid2, "slug": "el-saved", "confirm": bad_c})
+            assert st == 409 and d["error"]["kind"] == "changed"
+
+        # Existing slug with force=False -> 409 not_allowed before spawn
+        add_voice_bytes("taken", _VALID_WAV_2S, name="Taken", source="upload", env=env)
+        calls_before = len(stub.calls())
+        st_ex, d_ex = _call(
+            routes,
+            "POST",
+            "/api/voices/design/save-remote",
+            {"preview_id": pid2, "slug": "taken", "confirm": {"preview_id": pid2, "slug": "taken", "save_remote": True}},
+        )
+        assert st_ex == 409 and d_ex["error"]["kind"] == "not_allowed"
+        assert len(stub.calls()) == calls_before
+
+        # Partial-success prefix on kind="other" forwards scrubbed message
+        stub_cli(
+            exit_code=1,
+            stderr_lines=[
+                json.dumps(
+                    {
+                        "event": "fail",
+                        "command": "voices",
+                        "kind": "other",
+                        "message": f"created ElevenLabs voice 'vid_1' for 'el-saved', but local save failed ({vdir}/el-saved)",
+                    }
+                )
+            ],
+        )
+        st_ps, d_ps = _call(
+            routes,
+            "POST",
+            "/api/voices/design/save-remote",
+            {"preview_id": pid2, "slug": "el-saved", "confirm": base_confirm},
+        )
+        assert st_ps == 200 and d_ps["ok"] is False
+        assert d_ps["failure"]["kind"] == "other"
+        assert d_ps["failure"]["message"].startswith("created ElevenLabs voice ")
+        assert str(vdir) not in d_ps["failure"]["message"]
+
+        # Happy path: spawns voices save-design with --pick 2 --name=... --force --progress json and clears batch
+        voice_payload = {"slug": "el-saved", "name": "-My Voice", "elevenlabs": {"voice_id": "vid_99", "ref_sha256": des["previews"][1]["sha256"]}}
+        stub_cli(stdout=json.dumps(voice_payload))
+        st_ok, d_ok = _call(
+            routes,
+            "POST",
+            "/api/voices/design/save-remote",
+            {"preview_id": pid2, "slug": "el-saved", "name": "-My Voice", "force": True, "confirm": base_confirm},
+        )
+        assert st_ok == 200 and d_ok == {"ok": True, "voice": voice_payload}
+        rec = stub.recording()
+        assert rec["argv"] == [
+            "voices",
+            "save-design",
+            "el-saved",
+            os.path.abspath(batch_dir),
+            "--pick",
+            "2",
+            "--provider",
+            "elevenlabs",
+            "--name=-My Voice",
+            "--force",
+            "--progress",
+            "json",
+        ]
+        assert not batch_dir.exists()
+
+        # Non-ElevenLabs (local-http) preview -> 404 not_found
+        stub_cli(**_design_stub_spec(_VALID_WAV_2S))
+        _, loc = _call(routes, "POST", "/api/voices/design", {"prompt": "Local voice"})
+        st_loc, d_loc = _call(
+            routes,
+            "POST",
+            "/api/voices/design/save-remote",
+            {"preview_id": loc["id"], "slug": "el-from-local", "confirm": {"preview_id": loc["id"], "slug": "el-from-local", "save_remote": True}},
+        )
+        assert st_loc == 404 and d_loc["error"]["kind"] == "not_found"
+
+        # Tampered preview WAV -> 409 changed
+        stub_cli(**_el_design_stub_spec((_VALID_WAV_2S,)))
+        _, des2 = _call(
+            routes,
+            "POST",
+            "/api/voices/design",
+            {"provider": "elevenlabs", "prompt": _EL_PROMPT, "confirm": {"provider": "elevenlabs", "prompt": _EL_PROMPT, "text": None, "model": None}},
+        )
+        bdir2 = Path(next(a for a in stub.recording()["argv"] if a.startswith("--out-dir=")).split("=", 1)[1])
+        (bdir2 / "preview-1.wav").write_bytes(_VALID_WAV_2S_ALT)
+        pid_tamper = des2["previews"][0]["id"]
+        st_t, d_t = _call(
+            routes,
+            "POST",
+            "/api/voices/design/save-remote",
+            {"preview_id": pid_tamper, "slug": "el-tamper", "confirm": {"preview_id": pid_tamper, "slug": "el-tamper", "save_remote": True}},
+        )
+        assert st_t == 409 and d_t["error"]["kind"] == "changed"
+    finally:
+        runner.shutdown()
+
+
+def test_p0_post_voices_elevenlabs_upload_happy_path_verification_and_guards(
+    stub_cli: Any, tmp_path: Path
+) -> None:
+    # P0 + Security (paid call without confirm): POST /api/voices/{slug}/elevenlabs/upload enforces slug/corrupt/already-linked/confirm
+    # guards, spawns voices upload --provider elevenlabs [--name=...] [--remove-background-noise] --progress json,
+    # and parses requires_verification from stderr JSON note event.
+    stub = stub_cli()
+    routes, runner, env, _, _, _, _ = _setup(tmp_path, stub)
+    try:
+        rec_local = add_voice_bytes("narrator", _VALID_WAV_2S, name="Narrator", source="upload", env=env)
+        valid_confirm = {"slug": "narrator", "sha256": rec_local.sha256}
+
+        # Invalid/missing slug -> 404; corrupt voice.json -> 500
+        assert _call(routes, "POST", "/api/voices/BAD_SLUG/elevenlabs/upload", {"confirm": valid_confirm})[0] == 404
+        assert _call(routes, "POST", "/api/voices/missing/elevenlabs/upload", {"confirm": {"slug": "missing", "sha256": "0" * 64}})[0] == 404
+        corrupt_dir = voices_dir(env) / "corrupt-u"
+        corrupt_dir.mkdir(parents=True)
+        (corrupt_dir / "reference.wav").write_bytes(_VALID_WAV_2S)
+        (corrupt_dir / "voice.json").write_text("{bad", encoding="utf-8")
+        assert _call(routes, "POST", "/api/voices/corrupt-u/elevenlabs/upload", {"confirm": {"slug": "corrupt-u", "sha256": "0" * 64}})[0] == 500
+
+        # 400 on bad body keys, whitespace name, non-bool remove_background_noise, missing/bad confirm
+        for bad in (
+            {"confirm": valid_confirm, "extra": 1},
+            {"name": "   ", "confirm": valid_confirm},
+            {"remove_background_noise": 1, "confirm": valid_confirm},
+            {},
+            {"confirm": {"slug": "narrator"}},
+        ):
+            st, d = _call(routes, "POST", "/api/voices/narrator/elevenlabs/upload", bad)
+            assert st == 400 and d["error"]["kind"] == "bad_request"
+
+        # 409 changed on confirm mismatch
+        st_m, d_m = _call(
+            routes,
+            "POST",
+            "/api/voices/narrator/elevenlabs/upload",
+            {"confirm": {"slug": "narrator", "sha256": "f" * 64}},
+        )
+        assert st_m == 409 and d_m["error"]["kind"] == "changed"
+        assert stub.calls() == []
+
+        # Happy path with requires_verification note event
+        uploaded_voice = {"slug": "narrator", "name": "Narrator", "elevenlabs": {"voice_id": "vid_up", "ref_sha256": rec_local.sha256}}
+        stub_cli(
+            stdout=json.dumps(uploaded_voice),
+            stderr_lines=[json.dumps({"event": "note", "command": "voices", "message": "requires_verification"})],
+        )
+        st_ok, d_ok = _call(
+            routes,
+            "POST",
+            "/api/voices/narrator/elevenlabs/upload",
+            {"name": "-Studio Voice", "remove_background_noise": True, "confirm": valid_confirm},
+        )
+        assert st_ok == 200
+        assert d_ok == {"ok": True, "voice": uploaded_voice, "requires_verification": True}
+        assert stub.recording()["argv"] == [
+            "voices",
+            "upload",
+            "narrator",
+            "--provider",
+            "elevenlabs",
+            "--name=-Studio Voice",
+            "--remove-background-noise",
+            "--progress",
+            "json",
+        ]
+
+        # Already linked -> 409 not_allowed without spawning
+        set_voice_elevenlabs("narrator", ElevenLabsVoiceLink(voice_id="vid_up", ref_sha256=rec_local.sha256), env=env)
+        calls_before = len(stub.calls())
+        st_al, d_al = _call(routes, "POST", "/api/voices/narrator/elevenlabs/upload", {"confirm": valid_confirm})
+        assert st_al == 409 and d_al["error"]["kind"] == "not_allowed"
+        assert len(stub.calls()) == calls_before
+    finally:
+        runner.shutdown()
+
+
+def test_p0_post_voices_elevenlabs_unlink_local_and_remote_guards(
+    stub_cli: Any, tmp_path: Path
+) -> None:
+    # P0 + Security (paid call without confirm, path leak): POST /api/voices/{slug}/elevenlabs/unlink runs local-only
+    # clear_voice_elevenlabs when delete_remote is false/omitted (rejecting unexpected confirm), and requires matching
+    # confirm {slug, voice_id} when delete_remote is true, forwarding scrubbed "deleted ElevenLabs voice " prefix.
+    stub = stub_cli()
+    routes, runner, env, _, _, _, _ = _setup(tmp_path, stub)
+    vdir = voices_dir(env)
+    try:
+        rec = add_voice_bytes("linked", _VALID_WAV_2S, name="Linked", source="upload", env=env)
+        # Unlinked -> 409 not_allowed
+        st_u, d_u = _call(routes, "POST", "/api/voices/linked/elevenlabs/unlink", {})
+        assert st_u == 409 and d_u["error"]["kind"] == "not_allowed"
+
+        set_voice_elevenlabs("linked", ElevenLabsVoiceLink(voice_id="vid_123", ref_sha256=rec.sha256), env=env)
+
+        # Local-only rejects unexpected confirm key (400) and non-bool delete_remote (400)
+        assert _call(routes, "POST", "/api/voices/linked/elevenlabs/unlink", {"confirm": {"slug": "linked", "voice_id": "vid_123"}})[0] == 400
+        assert _call(routes, "POST", "/api/voices/linked/elevenlabs/unlink", {"delete_remote": "true"})[0] == 400
+
+        # Local-only unlink succeeds with zero subprocess calls
+        st_loc, d_loc = _call(routes, "POST", "/api/voices/linked/elevenlabs/unlink", {"delete_remote": False})
+        assert st_loc == 200 and d_loc["ok"] is True
+        assert d_loc["voice"]["elevenlabs"] is None
+        assert stub.calls() == []
+
+        # Re-link and test remote unlink
+        set_voice_elevenlabs("linked", ElevenLabsVoiceLink(voice_id="vid_123", ref_sha256=rec.sha256), env=env)
+        # Missing confirm -> 400; mismatched voice_id -> 409 changed
+        assert _call(routes, "POST", "/api/voices/linked/elevenlabs/unlink", {"delete_remote": True})[0] == 400
+        st_cm, d_cm = _call(
+            routes,
+            "POST",
+            "/api/voices/linked/elevenlabs/unlink",
+            {"delete_remote": True, "confirm": {"slug": "linked", "voice_id": "vid_wrong"}},
+        )
+        assert st_cm == 409 and d_cm["error"]["kind"] == "changed"
+        assert stub.calls() == []
+
+        # Partial-success prefix "deleted ElevenLabs voice " forwarded with voices_dir scrubbed
+        stub_cli(
+            exit_code=1,
+            stderr_lines=[
+                json.dumps(
+                    {
+                        "event": "fail",
+                        "command": "voices",
+                        "kind": "other",
+                        "message": f"deleted ElevenLabs voice vid_123 remotely, but local unlink failed ({vdir}/linked)",
+                    }
+                )
+            ],
+        )
+        st_pf, d_pf = _call(
+            routes,
+            "POST",
+            "/api/voices/linked/elevenlabs/unlink",
+            {"delete_remote": True, "confirm": {"slug": "linked", "voice_id": "vid_123"}},
+        )
+        assert st_pf == 200 and d_pf["ok"] is False
+        assert d_pf["failure"]["message"].startswith("deleted ElevenLabs voice ")
+        assert str(vdir) not in d_pf["failure"]["message"]
+
+        # Happy path remote unlink
+        unlinked_voice = {"slug": "linked", "name": "Linked", "elevenlabs": None}
+        stub_cli(stdout=json.dumps(unlinked_voice))
+        st_ok, d_ok = _call(
+            routes,
+            "POST",
+            "/api/voices/linked/elevenlabs/unlink",
+            {"delete_remote": True, "confirm": {"slug": "linked", "voice_id": "vid_123"}},
+        )
+        assert st_ok == 200 and d_ok == {"ok": True, "voice": unlinked_voice}
+        assert stub.recording()["argv"] == ["voices", "unlink", "linked", "--provider", "elevenlabs", "--delete-remote", "--progress", "json"]
+    finally:
+        runner.shutdown()
+
+
+def test_p0_post_voices_delete_remote_preflight_empty_stdout_and_key_file_overlap(
+    stub_cli: Any, tmp_path: Path
+) -> None:
+    # P0 + Security (paid call without confirm, delete outside workspace, key_file overlap):
+    # POST /api/voices/{slug}/delete preflights via check_remove_voice (stray file -> 500 without spawn or path leak),
+    # requires {delete_remote: true, confirm: {slug, voice_id}}, handles empty stdout on exit 0 -> 200 {ok: true, deleted: slug},
+    # and enforces key_file overlap across all ElevenLabs routes.
+    stub = stub_cli(stdout="", stderr_lines=[json.dumps({"event": "ok", "command": "voices", "message": "removed victim"})])
+    routes, runner, env, _, _, _, _ = _setup(tmp_path, stub)
+    vdir = voices_dir(env)
+    try:
+        rec = add_voice_bytes("victim", _VALID_WAV_2S, name="Victim", source="upload", env=env)
+        # Unlinked -> 409 not_allowed
+        st_un, d_un = _call(
+            routes,
+            "POST",
+            "/api/voices/victim/delete",
+            {"delete_remote": True, "confirm": {"slug": "victim", "voice_id": "vid_1"}},
+        )
+        assert st_un == 409 and d_un["error"]["kind"] == "not_allowed"
+
+        set_voice_elevenlabs("victim", ElevenLabsVoiceLink(voice_id="vid_del", ref_sha256=rec.sha256), env=env)
+
+        # 400 on delete_remote=False / missing confirm; 409 on confirm mismatch
+        assert _call(routes, "POST", "/api/voices/victim/delete", {"delete_remote": False, "confirm": {"slug": "victim", "voice_id": "vid_del"}})[0] == 400
+        assert _call(routes, "POST", "/api/voices/victim/delete", {"delete_remote": True, "confirm": {"slug": "victim", "voice_id": "wrong"}})[0] == 409
+
+        # Stray file in voice dir -> check_remove_voice preflight returns 500 without spawning subprocess or leaking vdir
+        stray = vdir / "victim" / "stray.txt"
+        stray.write_text("do not touch", encoding="utf-8")
+        st_cor, d_cor = _call(
+            routes,
+            "POST",
+            "/api/voices/victim/delete",
+            {"delete_remote": True, "confirm": {"slug": "victim", "voice_id": "vid_del"}},
+        )
+        assert st_cor == 500 and d_cor["error"]["kind"] == "internal_error"
+        assert str(vdir) not in d_cor["error"]["message"]
+        assert stub.calls() == []
+        stray.unlink()
+
+        # Happy path: empty stdout on exit 0 -> 200 {ok: true, deleted: "victim"}
+        st_ok, d_ok = _call(
+            routes,
+            "POST",
+            "/api/voices/victim/delete",
+            {"delete_remote": True, "confirm": {"slug": "victim", "voice_id": "vid_del"}},
+        )
+        assert st_ok == 200 and d_ok == {"ok": True, "deleted": "victim"}
+        assert stub.recording()["argv"] == ["voices", "remove", "victim", "--delete-remote", "--progress", "json"]
+    finally:
+        runner.shutdown()
+
+    # Key-file overlap refuses upload, unlink, delete, and save-remote with 409 not_allowed
+    ov_dir = tmp_path / "ov_voices"
+    ov_dir.mkdir()
+    ov_key = ov_dir / "keys.env"
+    ov_key.write_text("ELEVENLABS_API_KEY=sk-test\n", encoding="utf-8")
+    ov_routes, ov_runner, _, _, _, _, _ = _setup(
+        tmp_path / "ov", stub, extra_env={"SCENEVOICE_VOICES_DIR": str(ov_dir)}, key_file=ov_key
+    )
+    try:
+        for path, body in (
+            ("/api/voices/design/save-remote", {"preview_id": "a" * 32, "slug": "s", "confirm": {"preview_id": "a" * 32, "slug": "s", "save_remote": True}}),
+            ("/api/voices/s/elevenlabs/upload", {"confirm": {"slug": "s", "sha256": "0" * 64}}),
+            ("/api/voices/s/elevenlabs/unlink", {}),
+            ("/api/voices/s/delete", {"delete_remote": True, "confirm": {"slug": "s", "voice_id": "v1"}}),
+        ):
+            st_ov, d_ov = _call(ov_routes, "POST", path, body)
+            assert st_ov == 409 and d_ov["error"]["kind"] == "not_allowed"
+            assert str(ov_key) not in d_ov["error"]["message"]
+    finally:
+        ov_runner.shutdown()
+
+
+def test_p1_in_flight_slug_and_save_remote_guards_block_conflicting_offline_post_voices(
+    stub_cli: Any, tmp_path: Path
+) -> None:
+    # P1: While a hosted ElevenLabs mutation is in flight (voices_lock released), POST /api/voices (force=False)
+    # returns 409 busy for slug == in_flight_slug (and for ANY preview_id when in_flight_save_remote is True),
+    # while allowing unrelated offline uploads, and clears flags in finally.
+    release_file = tmp_path / "release.flag"
+    stub = stub_cli(
+        wait_for_file=str(release_file),
+        stdout=json.dumps({"slug": "busy-slug", "name": "Busy", "elevenlabs": {"voice_id": "v1", "ref_sha256": "0" * 64}}),
+    )
+    routes, runner, env, _, _, _, _ = _setup(tmp_path, stub)
+    try:
+        # Prepare ElevenLabs preview batch first
+        stub_cli(**_el_design_stub_spec())
+        st_des, des = _call(
+            routes,
+            "POST",
+            "/api/voices/design",
+            {"provider": "elevenlabs", "prompt": _EL_PROMPT, "confirm": {"provider": "elevenlabs", "prompt": _EL_PROMPT, "text": None, "model": None}},
+        )
+        assert st_des == 200 and des.get("ok") is True
+        pid1, pid2 = des["previews"][0]["id"], des["previews"][1]["id"]
+
+        # Switch stub to wait_for_file for save-remote
+        stub_cli(
+            wait_for_file=str(release_file),
+            stdout=json.dumps({"slug": "busy-slug", "name": "Busy", "elevenlabs": {"voice_id": "v1", "ref_sha256": des["previews"][0]["sha256"]}}),
+        )
+        save_out: dict[str, Any] = {}
+        t_save = threading.Thread(
+            target=lambda: save_out.setdefault(
+                "res",
+                _call(
+                    routes,
+                    "POST",
+                    "/api/voices/design/save-remote",
+                    {"preview_id": pid1, "slug": "busy-slug", "confirm": {"preview_id": pid1, "slug": "busy-slug", "save_remote": True}},
+                ),
+            )
+        )
+        t_save.start()
+
+        # Wait until child has started
+        import time
+
+        deadline = time.monotonic() + 5.0
+        while len(stub.events()) < 3 and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+        b64 = base64.b64encode(_VALID_WAV_2S).decode("ascii")
+        # 1. Same slug offline upload -> 409 busy
+        st_same, d_same = _call(routes, "POST", "/api/voices", {"slug": "busy-slug", "source": "upload", "wav_base64": b64})
+        assert st_same == 409 and d_same["error"]["kind"] == "busy"
+        assert d_same["error"]["message"] == "SceneVoice is busy updating voices."
+
+        # 2. ANY preview_id offline save during in_flight_save_remote -> 409 busy
+        st_prev, d_prev = _call(routes, "POST", "/api/voices", {"slug": "other-slug", "preview_id": pid2})
+        assert st_prev == 409 and d_prev["error"]["kind"] == "busy"
+        assert d_prev["error"]["message"] == "SceneVoice is busy updating voices."
+
+        # 3. Unrelated offline upload (different slug, no preview_id) still succeeds without waiting on subprocess!
+        st_ok, _ = _call(routes, "POST", "/api/voices", {"slug": "unrelated-slug", "source": "upload", "wav_base64": b64})
+        assert st_ok == 201
+
+        release_file.write_text("go", encoding="utf-8")
+        t_save.join(timeout=5.0)
+        assert not t_save.is_alive()
+        assert save_out["res"][0] == 200 and save_out["res"][1]["ok"] is True
+
+        # After completion, flags are cleared (same slug no longer returns busy; it returns normal 201 since stub didn't write disk)
+        st_after, _ = _call(routes, "POST", "/api/voices", {"slug": "busy-slug", "source": "upload", "wav_base64": b64})
+        assert st_after == 201
+    finally:
+        release_file.write_text("go", encoding="utf-8")
+        runner.shutdown()

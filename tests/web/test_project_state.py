@@ -227,6 +227,85 @@ def test_p1_read_record_accepts_custom_voice_provenance_and_rejects_malformed(tm
         assert read_record(tmp_path, None) == RecordRead("unreadable")
 
 
+def test_p1_web_read_record_and_common_settings_elevenlabs_custom_voice_provenance(tmp_path):
+    # P1: web read_record and common_settings round-trip and drift-check conditional elevenlabs_voice_id
+    # ONLY on ElevenLabs custom:<slug> entries, rejecting missing/invalid values and forbidding it elsewhere.
+    ref_sha = "d" * 64
+    el_align = {
+        "characters": ["H", "i"],
+        "character_start_times_seconds": [0.0, 0.1],
+        "character_end_times_seconds": [0.1, 0.2],
+    }
+    good_doc = {
+        "scenes": [
+            {
+                "ordinal": 1,
+                "sha256": "a" * 64,
+                "voice": "custom:alice",
+                "model": "eleven_flash_v2_5",
+                "instruction": None,
+                "alignment": el_align,
+                "voice_ref_sha256": ref_sha,
+                "voice_ref_text": None,
+                "elevenlabs_voice_id": "el_v1",
+            },
+            {
+                "ordinal": 2,
+                "sha256": "b" * 64,
+                "voice": "custom:alice",
+                "model": "eleven_flash_v2_5",
+                "instruction": None,
+                "alignment": el_align,
+                "voice_ref_sha256": ref_sha,
+                "voice_ref_text": None,
+                "elevenlabs_voice_id": "el_v1",
+            },
+        ]
+    }
+    (tmp_path / "synth_record.json").write_text(json.dumps(good_doc))
+    got = read_record(tmp_path, None)
+    assert got.state == "ok"
+    assert [i.elevenlabs_voice_id for i in got.items] == ["el_v1", "el_v1"]
+    assert common_settings(got.items) == {
+        "voice": "custom:alice",
+        "model": "eleven_flash_v2_5",
+        "instruction": None,
+    }
+
+    # Drift in elevenlabs_voice_id across scenes makes common_settings return None.
+    drift_doc = copy.deepcopy(good_doc)
+    drift_doc["scenes"][1]["elevenlabs_voice_id"] = "el_v2"
+    (tmp_path / "synth_record.json").write_text(json.dumps(drift_doc))
+    got_drift = read_record(tmp_path, None)
+    assert got_drift.state == "ok"
+    assert common_settings(got_drift.items) is None
+
+    bad_entries: list[dict[str, Any]] = [
+        # Missing elevenlabs_voice_id on ElevenLabs custom:<slug>
+        {k: v for k, v in good_doc["scenes"][0].items() if k != "elevenlabs_voice_id"},
+        # Blank / non-printable / non-string elevenlabs_voice_id
+        {**good_doc["scenes"][0], "elevenlabs_voice_id": "   "},
+        {**good_doc["scenes"][0], "elevenlabs_voice_id": "bad\nid"},
+        {**good_doc["scenes"][0], "elevenlabs_voice_id": 123},
+        # Forbidden on preset ElevenLabs voice
+        {
+            "ordinal": 1, "sha256": "a" * 64, "voice": "EXAVITQu4vr4xnSDxMaL",
+            "model": "eleven_flash_v2_5", "instruction": None, "alignment": el_align,
+            "elevenlabs_voice_id": "el_v1",
+        },
+        # Forbidden on non-ElevenLabs custom voice
+        {
+            "ordinal": 1, "sha256": "a" * 64, "voice": "custom:alice",
+            "model": "local-pocket", "instruction": None, "alignment": None,
+            "voice_ref_sha256": ref_sha, "voice_ref_text": None,
+            "elevenlabs_voice_id": "el_v1",
+        },
+    ]
+    for bad in bad_entries:
+        (tmp_path / "synth_record.json").write_text(json.dumps({"scenes": [bad]}))
+        assert read_record(tmp_path, None) == RecordRead("unreadable")
+
+
 def test_p1_common_settings_detects_voice_ref_provenance_drift():
     # P1: common_settings includes voice_ref_sha256 and voice_ref_text so rest/job checks detect voice-reference drift.
     sha1, sha2 = "1" * 64, "2" * 64

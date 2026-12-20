@@ -1,0 +1,5 @@
+{
+  "_fixture_note": "ElevenLabs /v1/voices/add response shape (requires verification), observed 2026-12-17",
+  "voice_id": "el_ivc_voice_002",
+  "requires_verification": true
+}

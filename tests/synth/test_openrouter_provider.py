@@ -27,6 +27,7 @@ from scenevoice.synth import (
     PlanScene,
     ProviderError,
     ProviderRequest,
+    ResolvedCustomVoice,
     WordAlignment,
     WordTiming,
     check_body_chars,
@@ -39,6 +40,7 @@ from scenevoice.synth import (
     run_synth,
     synth_scenes,
     validate_audio,
+    validate_openrouter_custom_voice,
 )
 from scenevoice.synth.make_openrouter_provider import (
     OPENROUTER_MAX_RESPONSE_BYTES,
@@ -73,7 +75,7 @@ def test_p0_openrouter_spec_and_registry_order():
     assert PROVIDERS == (OPENROUTER, DEEPGRAM, ELEVENLABS, LOCAL_STARTER, LOCAL_HTTP)
     assert OPENROUTER.id == "openrouter"
     assert OPENROUTER.display_name == "OpenRouter"
-    assert OPENROUTER.models == (GEMINI_FLASH, GEMINI_LITE)
+    assert OPENROUTER.models == (GEMINI_FLASH, GEMINI_LITE, "fish-audio/s3-pro")
     assert OPENROUTER.voices is None
     assert OPENROUTER.voices_by_model == {GEMINI_FLASH: VOICES, GEMINI_LITE: VOICES}
     assert OPENROUTER.default_voices_by_model == {GEMINI_FLASH: "Leda", GEMINI_LITE: "Leda"}
@@ -788,3 +790,475 @@ def test_p0_openrouter_double_charge_guard_never_retries_non_400_404_422_or_tran
     assert calls == 1
     assert exc_info.value.status == status
     assert exc_info.value.transport is transport
+
+
+# --- Voice cloning (input_references, voice omission, offline caps, pre-encoding) (P0) ---
+
+
+FISH_S3_PRO = "fish-audio/s3-pro"
+_SAMPLE_WAV = b"RIFF\x24\x00\x00\x00WAVEfmt "
+
+
+def _custom_voice(
+    wav_bytes: bytes = _SAMPLE_WAV,
+    transcript: str | None = "  Hello reference.  ",
+    slug: str = "alice",
+) -> ResolvedCustomVoice:
+    return ResolvedCustomVoice(slug=slug, wav_bytes=wav_bytes, sha256="0" * 64, transcript=transcript)
+
+
+def test_p0_build_openrouter_request_custom_voice_and_input_references_precedence():
+    # P0: build_openrouter_request precedence: input_references wins over custom_voice (without re-encoding);
+    # custom_voice encodes input_audio + optional stripped text and omits voice; both None keeps voice.
+    req = ProviderRequest("Speak this.", None, None, "custom:alice", None)
+    cv = _custom_voice()
+    expected_b64 = base64.b64encode(_SAMPLE_WAV).decode("ascii")
+
+    # 1. custom_voice with non-blank transcript -> input_audio + stripped text, voice omitted.
+    _, _, body_with_text = build_openrouter_request("sk-or-test", FISH_S3_PRO, req, custom_voice=cv)
+    parsed_with_text = json.loads(body_with_text.decode("utf-8"))
+    assert "voice" not in parsed_with_text
+    assert parsed_with_text["input_references"] == [
+        {
+            "type": "input_audio",
+            "input_audio": {"data": f"data:audio/wav;base64,{expected_b64}", "format": "wav"},
+        },
+        {"type": "text", "text": "Hello reference."},
+    ]
+
+    # 2. custom_voice with None or whitespace-only transcript -> input_audio only, voice omitted.
+    for blank_transcript in (None, "   \t\n "):
+        _, _, body_no_text = build_openrouter_request(
+            "sk-or-test", FISH_S3_PRO, req, custom_voice=_custom_voice(transcript=blank_transcript)
+        )
+        parsed_no_text = json.loads(body_no_text.decode("utf-8"))
+        assert "voice" not in parsed_no_text
+        assert parsed_no_text["input_references"] == [
+            {
+                "type": "input_audio",
+                "input_audio": {"data": f"data:audio/wav;base64,{expected_b64}", "format": "wav"},
+            }
+        ]
+
+    # 3. Pre-encoded input_references takes precedence over custom_voice and omits voice.
+    pre_encoded = [
+        {
+            "type": "input_audio",
+            "input_audio": {"data": "data:audio/wav;base64,QUJD", "format": "wav"},
+        }
+    ]
+    _, _, body_pre = build_openrouter_request(
+        "sk-or-test", FISH_S3_PRO, req, custom_voice=cv, input_references=pre_encoded
+    )
+    parsed_pre = json.loads(body_pre.decode("utf-8"))
+    assert "voice" not in parsed_pre
+    assert parsed_pre["input_references"] == pre_encoded
+
+    # 4. Both None -> keeps voice and omits input_references.
+    _, _, body_plain = build_openrouter_request(
+        "sk-or-test", GEMINI_FLASH, ProviderRequest("Speak this.", None, None, "Leda", None)
+    )
+    parsed_plain = json.loads(body_plain.decode("utf-8"))
+    assert parsed_plain["voice"] == "Leda"
+    assert "input_references" not in parsed_plain
+
+
+@pytest.mark.parametrize(
+    "bad_refs",
+    [
+        pytest.param([], id="empty-list"),
+        pytest.param(
+            [{"type": "input_audio", "input_audio": {"data": "", "format": "wav"}}],
+            id="empty-audio-data",
+        ),
+        pytest.param(
+            [{"type": "input_audio", "input_audio": {"data": "data:audio/wav;base64,", "format": "wav"}}],
+            id="prefix-only-audio-data",
+        ),
+        pytest.param(
+            [
+                {
+                    "type": "input_audio",
+                    "input_audio": {"data": "data:audio/wav;base64," + ("A" * (20 * 1024 * 1024)), "format": "wav"},
+                }
+            ],
+            id="over-20mib-data-uri",
+        ),
+        pytest.param(
+            [
+                {"type": "input_audio", "input_audio": {"data": "data:audio/wav;base64,QUJD", "format": "wav"}},
+                {"type": "text", "text": "x" * 10_001},
+            ],
+            id="over-10000-char-text",
+        ),
+    ],
+)
+def test_p0_build_openrouter_request_rejects_invalid_pre_encoded_input_references(bad_refs, monkeypatch):
+    # P0: invalid/empty/over-cap pre-encoded input_references raises ProviderError(kind='invalid_input')
+    # even when a valid custom_voice is also passed, without calling base64.b64encode.
+    req = ProviderRequest("Speak.", None, None, "custom:alice", None)
+    valid_cv = _custom_voice()
+
+    def _forbid_encode(_data: bytes) -> bytes:
+        raise AssertionError("must not re-encode custom_voice when input_references is provided")
+
+    monkeypatch.setattr(base64, "b64encode", _forbid_encode)
+
+    # Positive control: valid pre-encoded input_references succeeds without re-encoding.
+    ok_refs = [{"type": "input_audio", "input_audio": {"data": "data:audio/wav;base64,QUJD", "format": "wav"}}]
+    _, _, ok_body = build_openrouter_request(
+        "sk-or-test", FISH_S3_PRO, req, custom_voice=valid_cv, input_references=ok_refs
+    )
+    assert json.loads(ok_body.decode("utf-8"))["input_references"] == ok_refs
+
+    with pytest.raises(ProviderError) as exc_info:
+        build_openrouter_request("sk-or-test", FISH_S3_PRO, req, custom_voice=valid_cv, input_references=bad_refs)
+    assert exc_info.value.kind == "invalid_input"
+
+
+def test_p0_make_openrouter_provider_pre_encodes_input_references_once(monkeypatch):
+    # P0: make_openrouter_provider pre-encodes custom_voice input_references once per provider instance across scenes.
+    real_b64encode = base64.b64encode
+    encode_calls = 0
+
+    def counting_b64encode(data: bytes) -> bytes:
+        nonlocal encode_calls
+        encode_calls += 1
+        return real_b64encode(data)
+
+    monkeypatch.setattr(base64, "b64encode", counting_b64encode)
+    seen_payloads: list[dict[str, Any]] = []
+
+    def fake_post(url: str, headers: dict[str, str], body: bytes, timeout: float) -> tuple[str, bytes]:
+        seen_payloads.append(json.loads(body.decode("utf-8")))
+        return ("audio/pcm;rate=24000;channels=1", SYNTHETIC_PCM)
+
+    provider = make_openrouter_provider(
+        {"OPENROUTER_API_KEY": "sk-or-test"}, FISH_S3_PRO, post=fake_post, custom_voice=_custom_voice()
+    )
+    assert encode_calls == 1
+
+    provider(ProviderRequest("Scene one.", None, None, "custom:alice", None))
+    provider(ProviderRequest("Scene two.", None, None, "custom:alice", None))
+    assert encode_calls == 1
+    assert len(seen_payloads) == 2
+    assert "voice" not in seen_payloads[0]
+    assert "voice" not in seen_payloads[1]
+    assert seen_payloads[0]["input_references"] == seen_payloads[1]["input_references"]
+
+
+def test_p0_validate_openrouter_custom_voice_exact_boundaries_and_defense_in_depth(monkeypatch):
+    # P0: OpenRouter OpenAPI reference caps: valid at 15,728,622 bytes + 10,000-char stripped transcript
+    # (validated arithmetically without base64 allocation); rejects empty audio, 15,728,623..15,728,640 bytes
+    # (20 MiB data URI cap), 15,728,641 bytes (15 MiB decoded cap), and 10,001-char stripped transcript.
+    def _forbid_encode(_data: bytes) -> bytes:
+        raise AssertionError("validate_openrouter_custom_voice must check data URI cap arithmetically")
+
+    monkeypatch.setattr(base64, "b64encode", _forbid_encode)
+
+    # Exact passing boundary: 15,728,622 decoded bytes -> 22 + 20,971,496 = 20,971,518 <= 20,971,520.
+    max_passing = _custom_voice(wav_bytes=b"\x00" * 15_728_622, transcript="  " + ("a" * 10_000) + "  ")
+    assert validate_openrouter_custom_voice(max_passing) is None
+
+    # Failing boundaries (each equivalence class + exact boundary):
+    cases = [
+        ("empty-audio", _custom_voice(wav_bytes=b""), "empty"),
+        ("over-20mib-uri-by-1", _custom_voice(wav_bytes=b"\x00" * 15_728_623), "20 MiB"),
+        ("exact-15mib-exceeds-20mib-uri", _custom_voice(wav_bytes=b"\x00" * (15 * 1024 * 1024)), "20 MiB"),
+        ("over-15mib-decoded", _custom_voice(wav_bytes=b"\x00" * (15 * 1024 * 1024 + 1)), "15 MiB"),
+        ("over-10000-char-transcript", _custom_voice(transcript="a" * 10_001), "10000"),
+    ]
+    for label, cv, expected_fragment in cases:
+        violation = validate_openrouter_custom_voice(cv)
+        assert violation is not None, f"expected violation for {label}"
+        assert expected_fragment.lower() in violation.message.lower(), f"{label}: {violation.message}"
+
+        with pytest.raises(ProviderError) as build_exc:
+            build_openrouter_request(
+                "sk-or-test", FISH_S3_PRO, ProviderRequest("Hi.", None, None, "custom:alice", None), custom_voice=cv
+            )
+        assert build_exc.value.kind == "invalid_input", label
+
+        with pytest.raises(ProviderError) as make_exc:
+            make_openrouter_provider({"OPENROUTER_API_KEY": "sk-or-test"}, FISH_S3_PRO, custom_voice=cv)
+        assert make_exc.value.kind == "invalid_input", label
+
+
+def test_p0_openrouter_cloning_timestamp_retry_preserves_input_references_and_redacts_key():
+    # P0: 400/404/422 retry with want_timestamps=True preserves input_references and omits voice on retry;
+    # 500 never retries (double-charge guard) and redacts OPENROUTER_API_KEY.
+    seen_payloads: list[dict[str, Any]] = []
+
+    def retry_post(url: str, headers: dict[str, str], body: bytes, timeout: float) -> tuple[str, bytes]:
+        payload = json.loads(body.decode("utf-8"))
+        seen_payloads.append(payload)
+        if "timestamp_granularities" in payload:
+            raise ProviderError("HTTP 422 unsupported timestamp_granularities", status=422)
+        return ("audio/pcm;rate=24000;channels=1", SYNTHETIC_PCM)
+
+    cv = _custom_voice()
+    provider = make_openrouter_provider(
+        {"OPENROUTER_API_KEY": "sk-or-test"}, FISH_S3_PRO, post=retry_post, custom_voice=cv
+    )
+    a1 = provider(ProviderRequest("Scene one.", None, None, "custom:alice", None, want_timestamps=True))
+    a2 = provider(ProviderRequest("Scene two.", None, None, "custom:alice", None, want_timestamps=True))
+    assert a1.alignment is None and a2.alignment is None
+    assert len(seen_payloads) == 3
+    assert seen_payloads[0]["timestamp_granularities"] == ["word"]
+    assert "timestamp_granularities" not in seen_payloads[1]
+    assert "timestamp_granularities" not in seen_payloads[2]
+    for p in seen_payloads:
+        assert "voice" not in p
+        assert p["input_references"] == seen_payloads[0]["input_references"]
+
+    # Double-charge guard + key redaction on 500.
+    secret = "sk-or-clone-secret-123"
+    calls = 0
+
+    def fail_500_post(url: str, headers: dict[str, str], body: bytes, timeout: float) -> tuple[str, bytes]:
+        nonlocal calls
+        calls += 1
+        raise ProviderError(f"HTTP 500 upstream leaked {secret}", status=500)
+
+    provider2 = make_openrouter_provider(
+        {"OPENROUTER_API_KEY": secret}, FISH_S3_PRO, post=fail_500_post, custom_voice=cv
+    )
+    with pytest.raises(ProviderError) as exc_info:
+        provider2(ProviderRequest("Scene one.", None, None, "custom:alice", None, want_timestamps=True))
+    assert calls == 1
+    assert secret not in str(exc_info.value)
+
+
+def _add_test_voice(
+    tmp_path: Path,
+    slug: str,
+    *,
+    transcript: str | None = "  Hello reference.  ",
+) -> tuple[Path, bytes]:
+    import wave
+
+    from scenevoice.voices import add_voice, voice_wav_path
+
+    voices_root = tmp_path / "voices"
+    src_wav = tmp_path / f"{slug}_src.wav"
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(24000)
+        wf.writeframes(b"\x00\x10" * 48000)
+    src_wav.write_bytes(buf.getvalue())
+    env = {"SCENEVOICE_VOICES_DIR": str(voices_root)}
+    add_voice(slug, src_wav, transcript=transcript, env=env)
+    return voices_root, voice_wav_path(slug, env=env).read_bytes()
+
+
+def test_p0_run_synth_openrouter_cloning_provenance_and_regen_drift(tmp_path):
+    # P0: run_synth with fish-audio/s3-pro (cloning-only) and custom OpenRouter author/slug (dual-mode)
+    # records voice_ref_sha256, stripped voice_ref_text (or None), and optional WordAlignment in synth_record.json,
+    # rejects non-custom voice on fish-audio/s3-pro offline, and fails closed on --scene N regen drift in either field.
+    import hashlib
+
+    from scenevoice.voices import voice_wav_path
+
+    plan = tmp_path / "plan.json"
+    plan.write_text(
+        json.dumps(
+            {
+                "scenes": [
+                    {"ordinal": 1, "title": "One", "body": "Hello from SceneVoice live probe."},
+                    {"ordinal": 2, "title": "Two", "body": "Second scene."},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    voices_root, ref_wav = _add_test_voice(tmp_path, "alice", transcript="  Hello reference.  ")
+    ref_sha = hashlib.sha256(ref_wav).hexdigest()
+    env = {"OPENROUTER_API_KEY": "sk-or-offline", "SCENEVOICE_VOICES_DIR": str(voices_root)}
+
+    # 1. fish-audio/s3-pro rejects non-custom voice offline before factory or disk writes.
+    called = False
+
+    def forbid_factory(factory_env, m, **kwargs):
+        nonlocal called
+        called = True
+        return make_openrouter_provider(factory_env, m, **kwargs)
+
+    bad_out = tmp_path / "out_bad"
+    err_bad = io.StringIO()
+    code_bad = run_synth(
+        plan, None, env, tmp_path / "missing.env", bad_out, "Leda", FISH_S3_PRO, None, forbid_factory, err_bad
+    )
+    assert code_bad == 1
+    assert not called
+    assert not bad_out.exists()
+    assert "custom:<slug>" in err_bad.getvalue()
+
+    # 2. fish-audio/s3-pro with custom:alice succeeds, sends input_references without voice,
+    # and records voice_ref_sha256, stripped voice_ref_text, and WordAlignment.
+    seen_payloads: list[dict[str, Any]] = []
+    long_pcm = b"\x00\x00" * (44100 * 5 // 2)
+    words_doc = dict(OBSERVED_WORDS_FIXTURE["response"])
+    words_doc["audio"] = base64.b64encode(long_pcm).decode("ascii")
+    words_bytes = json.dumps(words_doc).encode("utf-8")
+
+    def fake_post(url: str, headers: dict[str, str], body: bytes, timeout: float) -> tuple[str, bytes]:
+        seen_payloads.append(json.loads(body.decode("utf-8")))
+        return ("application/json", words_bytes)
+
+    def factory(factory_env, m, **kwargs):
+        return make_openrouter_provider(factory_env, m, post=fake_post, **kwargs)
+
+    out_dir = tmp_path / "out_fish"
+    err = io.StringIO()
+    code = run_synth(
+        plan, None, env, tmp_path / "missing.env", out_dir, "custom:alice", FISH_S3_PRO, None, factory, err
+    )
+    assert code == 0, err.getvalue()
+    assert len(seen_payloads) == 2
+    assert "voice" not in seen_payloads[0]
+    assert seen_payloads[0]["input_references"][1] == {"type": "text", "text": "Hello reference."}
+
+    record = json.loads((out_dir / "synth_record.json").read_text(encoding="utf-8"))
+    assert len(record["scenes"]) == 2
+    entry = record["scenes"][0]
+    assert entry["voice"] == "custom:alice"
+    assert entry["model"] == FISH_S3_PRO
+    assert entry["voice_ref_sha256"] == ref_sha
+    assert entry["voice_ref_text"] == "Hello reference."
+    assert entry["alignment"] is not None and len(entry["alignment"]["words"]) == 5
+
+    # 3. --scene 2 regen succeeds while voice reference and transcript are unchanged.
+    err_regen_ok = io.StringIO()
+    code_regen_ok = run_synth(
+        plan,
+        None,
+        env,
+        tmp_path / "missing.env",
+        out_dir,
+        "custom:alice",
+        FISH_S3_PRO,
+        None,
+        factory,
+        err_regen_ok,
+        scene=2,
+    )
+    assert code_regen_ok == 0, err_regen_ok.getvalue()
+
+    # 4. --scene 2 regen fails closed on voice_ref_text drift.
+    meta_path = voices_root / "alice" / "voice.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    original_meta = json.dumps(meta)
+    meta["transcript"] = "Changed transcript."
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    err_text_drift = io.StringIO()
+    code_text_drift = run_synth(
+        plan,
+        None,
+        env,
+        tmp_path / "missing.env",
+        out_dir,
+        "custom:alice",
+        FISH_S3_PRO,
+        None,
+        forbid_factory,
+        err_text_drift,
+        scene=2,
+    )
+    assert code_text_drift == 1
+    assert not called
+    assert "voice_ref_text" in err_text_drift.getvalue() or "transcript" in err_text_drift.getvalue().lower()
+    meta_path.write_text(original_meta, encoding="utf-8")
+
+    # 5. --scene 2 regen fails closed on voice_ref_sha256 drift.
+    wav_path = voice_wav_path("alice", env=env)
+    wav_path.write_bytes(ref_wav + b"\x00\x00")
+    err_sha_drift = io.StringIO()
+    code_sha_drift = run_synth(
+        plan,
+        None,
+        env,
+        tmp_path / "missing.env",
+        out_dir,
+        "custom:alice",
+        FISH_S3_PRO,
+        None,
+        forbid_factory,
+        err_sha_drift,
+        scene=2,
+    )
+    assert code_sha_drift == 1
+    assert not called
+    assert "voice" in err_sha_drift.getvalue().lower() or "sha" in err_sha_drift.getvalue().lower()
+
+    # 6. Custom OpenRouter author/slug with custom:bob (whitespace-only transcript) records voice_ref_text=None.
+    _, bob_wav = _add_test_voice(tmp_path, "bob", transcript="   \t  ")
+    bob_sha = hashlib.sha256(bob_wav).hexdigest()
+    out_custom = tmp_path / "out_custom"
+    err_custom = io.StringIO()
+    code_custom = run_synth(
+        plan, None, env, tmp_path / "missing.env", out_custom, "custom:bob", CUSTOM_MODEL, None, factory, err_custom
+    )
+    assert code_custom == 0, err_custom.getvalue()
+    custom_record = json.loads((out_custom / "synth_record.json").read_text(encoding="utf-8"))
+    assert custom_record["scenes"][0]["model"] == CUSTOM_MODEL
+    assert custom_record["scenes"][0]["voice_ref_sha256"] == bob_sha
+    assert custom_record["scenes"][0]["voice_ref_text"] is None
+
+
+@pytest.mark.parametrize(
+    ("case", "expected_fragment"),
+    [
+        pytest.param("oversized-wav", "20 MiB", id="oversized-reference-wav"),
+        pytest.param("long-transcript", "10000", id="over-10000-char-transcript"),
+    ],
+)
+def test_p0_run_synth_openrouter_validate_custom_voice_fails_fast_before_side_effects(
+    tmp_path, case, expected_fragment
+):
+    # P0: run_synth runs spec.validate_custom_voice right after resolve_custom_voice — BEFORE creating
+    # out_dir/audio, writing synth_record.json, or resolving OPENROUTER_API_KEY / key file.
+    from scenevoice.voices import voice_wav_path
+
+    voices_root, _ = _add_test_voice(
+        tmp_path,
+        "alice",
+        transcript=("a" * 10_001) if case == "long-transcript" else "Short ok.",
+    )
+    env = {"SCENEVOICE_VOICES_DIR": str(voices_root)}  # no OPENROUTER_API_KEY
+    if case == "oversized-wav":
+        voice_wav_path("alice", env=env).write_bytes(b"\x00" * 15_728_623)
+
+    broken_keys = tmp_path / "keys.env"
+    broken_keys.write_bytes(b"\x00\xffbroken")
+    out_dir = tmp_path / "out"
+    called = False
+
+    def forbid_factory(*args, **kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("provider_factory must not be called")
+
+    err = io.StringIO()
+    code = run_synth(
+        tmp_path / "missing-plan.json",
+        None,
+        env,
+        tmp_path / "missing.env",
+        out_dir,
+        "custom:alice",
+        FISH_S3_PRO,
+        None,
+        forbid_factory,
+        err,
+        key_file_path=broken_keys,
+        progress_mode="json",
+    )
+    assert code == 1
+    assert not called
+    assert not out_dir.exists()
+    event = json.loads(err.getvalue().strip())
+    assert event["event"] == "fail"
+    assert event["kind"] == "invalid_input"
+    assert expected_fragment.lower() in event["message"].lower()

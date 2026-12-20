@@ -276,19 +276,17 @@ def _make_voice_library(
 
 
 def test_p0_check_custom_voice_syntax_local_http_dual_mode_and_explicit_override() -> None:
-    # P0: local-http is in OPTIONAL_CLONING_MODELS; check_custom_voice_syntax accepts both preset and valid
-    # custom:<slug> when supports_cloning is None, rejects invalid custom:<slug>, and honors explicit overrides.
-    from scenevoice.synth.resolved_custom_voice import (
-        OPTIONAL_CLONING_MODELS,
-        check_custom_voice_syntax,
-    )
+    # P0: LOCAL_HTTP.cloning_support_for("local-http") is None (dual-mode); check_custom_voice_syntax accepts both
+    # preset and valid custom:<slug>, rejects invalid custom:<slug>, and honors explicit supports_cloning overrides.
+    from scenevoice.synth import LOCAL_HTTP
+    from scenevoice.synth.resolved_custom_voice import check_custom_voice_syntax
 
-    assert MODEL in OPTIONAL_CLONING_MODELS
+    assert LOCAL_HTTP.cloning_support_for(MODEL) is None
     assert check_custom_voice_syntax(MODEL, "alloy") is None
     assert check_custom_voice_syntax(MODEL, "custom:alice") is None
     assert check_custom_voice_syntax(MODEL, "custom:BAD_SLUG") is not None
 
-    # Explicit supports_cloning=False / True still overrides OPTIONAL_CLONING_MODELS.
+    # Explicit supports_cloning=False / True still overrides ProviderSpec metadata.
     assert check_custom_voice_syntax(MODEL, "custom:alice", supports_cloning=False) is not None
     assert check_custom_voice_syntax(MODEL, "alloy", supports_cloning=False) is None
     assert check_custom_voice_syntax(MODEL, "alloy", supports_cloning=True) is not None

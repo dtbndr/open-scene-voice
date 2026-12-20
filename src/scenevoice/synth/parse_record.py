@@ -33,13 +33,22 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 def _entry(item: object, previous: int) -> RecordEntry | None:
     if not isinstance(item, dict):
         return None
+    raw_model = item.get("model")
+    if not isinstance(raw_model, str) or is_text_blank(raw_model):
+        return None
+    spec = provider_for_model(raw_model)
+    if spec is None:
+        return None
     raw_voice = item.get("voice")
     is_custom_voice = isinstance(raw_voice, str) and raw_voice.startswith("custom:")
+    is_elevenlabs_custom = spec is ELEVENLABS and is_custom_voice
     expected_keys = _KEYS
-    if item.get("model") == "local-custom":
+    if raw_model == "local-custom":
         expected_keys = expected_keys | {"custom_model"}
     if is_custom_voice:
         expected_keys = expected_keys | {"voice_ref_sha256", "voice_ref_text"}
+    if is_elevenlabs_custom:
+        expected_keys = expected_keys | {"elevenlabs_voice_id"}
     if set(item) != expected_keys:
         return None
     ordinal, sha256, voice, model = (item[k] for k in ("ordinal", "sha256", "voice", "model"))
@@ -49,11 +58,6 @@ def _entry(item: object, previous: int) -> RecordEntry | None:
     if not isinstance(sha256, str) or _SHA256.fullmatch(sha256) is None:
         return None
     if not isinstance(voice, str) or is_text_blank(voice):
-        return None
-    if not isinstance(model, str) or is_text_blank(model):
-        return None
-    spec = provider_for_model(model)
-    if spec is None:
         return None
     if instruction is not None and not isinstance(instruction, str):
         return None
@@ -74,6 +78,12 @@ def _entry(item: object, previous: int) -> RecordEntry | None:
             return None
         voice_ref_sha256 = raw_ref_sha
         voice_ref_text = raw_ref_text
+    elevenlabs_voice_id: str | None = None
+    if is_elevenlabs_custom:
+        raw_el_id = item["elevenlabs_voice_id"]
+        if not isinstance(raw_el_id, str) or is_text_blank(raw_el_id) or not raw_el_id.isprintable():
+            return None
+        elevenlabs_voice_id = raw_el_id
     if instruction is not None and not spec.accepts_instruction:
         return None
     alignment: SceneAlignment | None = None
@@ -108,6 +118,7 @@ def _entry(item: object, previous: int) -> RecordEntry | None:
         custom_model,
         voice_ref_sha256,
         voice_ref_text,
+        elevenlabs_voice_id,
     )
 
 

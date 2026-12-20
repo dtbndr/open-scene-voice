@@ -33,13 +33,18 @@ def _optional(value: object) -> bool:
 def _item(entry: object, previous: int) -> RecordItem | None:
     if not isinstance(entry, dict):
         return None
+    raw_model = entry.get("model")
+    spec = provider_for_model(raw_model) if isinstance(raw_model, str) and _name(raw_model) else None
     raw_voice = entry.get("voice")
     is_custom_voice = isinstance(raw_voice, str) and raw_voice.startswith("custom:")
+    is_elevenlabs_custom = spec is ELEVENLABS and is_custom_voice
     expected_keys = _KEYS
-    if entry.get("model") == "local-custom":
+    if raw_model == "local-custom":
         expected_keys = expected_keys | {"custom_model"}
     if is_custom_voice:
         expected_keys = expected_keys | {"voice_ref_sha256", "voice_ref_text"}
+    if is_elevenlabs_custom:
+        expected_keys = expected_keys | {"elevenlabs_voice_id"}
     if set(entry) != expected_keys:
         return None
     ordinal, sha256, alignment = entry["ordinal"], entry["sha256"], entry["alignment"]
@@ -50,7 +55,6 @@ def _item(entry: object, previous: int) -> RecordItem | None:
     model = entry["model"]
     if not (_name(entry["voice"]) and _name(model) and _optional(entry["instruction"])):
         return None
-    spec = provider_for_model(model)
     voice = entry["voice"]
     custom_model: str | None = None
     if model == "local-custom":
@@ -68,6 +72,12 @@ def _item(entry: object, previous: int) -> RecordItem | None:
             return None
         voice_ref_sha256 = raw_ref_sha
         voice_ref_text = raw_ref_text
+    elevenlabs_voice_id: str | None = None
+    if is_elevenlabs_custom:
+        raw_el_id = entry["elevenlabs_voice_id"]
+        if not _name(raw_el_id) or not raw_el_id.isprintable():
+            return None
+        elevenlabs_voice_id = raw_el_id
     characters: str | None = None
     if alignment is not None:
         if not isinstance(alignment, dict):
@@ -98,6 +108,7 @@ def _item(entry: object, previous: int) -> RecordItem | None:
         custom_model,
         voice_ref_sha256,
         voice_ref_text,
+        elevenlabs_voice_id,
     )
 
 

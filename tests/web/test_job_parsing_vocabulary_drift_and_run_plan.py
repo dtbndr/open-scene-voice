@@ -33,6 +33,22 @@ def test_the_server_vocabularies_equal_the_childs() -> None:
     assert EVENT_NAMES == CLI_EVENTS
 
 
+def test_p0_voices_command_is_in_both_progress_vocabularies() -> None:
+    # P0: "voices" is accepted by both CLI event_line and web parse_event_line vocabularies.
+    assert "voices" in CLI_COMMANDS
+    assert "voices" in COMMANDS
+    line = event_line("voices", "fail", "paid plan required", kind="invalid_input", status=403)
+    assert parse_event_line(line) == {
+        "type": "fail",
+        "command": "voices",
+        "message": "paid plan required",
+        "kind": "invalid_input",
+        "scene": None,
+        "line": None,
+        "status": 403,
+    }
+
+
 @pytest.mark.parametrize("state", SCENE_STATES)
 def test_every_scene_state_the_server_knows_is_one_the_child_writes(state: str) -> None:
     assert event_line("synth", "scene", "m", state=state, scene=1, total=1)

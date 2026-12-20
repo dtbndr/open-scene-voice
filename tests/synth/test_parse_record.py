@@ -561,3 +561,56 @@ def test_p0_parse_record_rejects_invalid_custom_voice_provenance(item):
     # P0: exact key-set and type validation rejects missing/bad provenance on custom: and forbids provenance on non-custom voices.
     assert is_malformed(parse(item))
 
+
+def test_p0_parse_record_elevenlabs_custom_voice_conditional_voice_id():
+    # P0: elevenlabs_voice_id is required (non-blank printable string) ONLY when spec is ELEVENLABS and voice starts with custom:;
+    # omitted by serialize_record and forbidden by parse_record on all other entries.
+    good = entry(
+        voice="custom:alice",
+        voice_ref_sha256=REF_SHA,
+        voice_ref_text=None,
+        elevenlabs_voice_id="el_voice_42",
+    )
+    parsed = parse(good)
+    assert isinstance(parsed, tuple)
+    assert parsed[0].elevenlabs_voice_id == "el_voice_42"
+    assert parsed[0].voice_ref_sha256 == REF_SHA
+    assert parsed[0].voice_ref_text is None
+    serialized = serialize_record(parsed)
+    assert json.loads(serialized)["scenes"][0]["elevenlabs_voice_id"] == "el_voice_42"
+    assert parse_record(serialized) == parsed
+
+    # Preset ElevenLabs entry omits elevenlabs_voice_id when serialized and forbids it when parsed.
+    preset_serialized = json.loads(serialize_record((parse(entry())[0],)))["scenes"][0]
+    assert "elevenlabs_voice_id" not in preset_serialized
+    assert is_malformed(parse(entry(elevenlabs_voice_id="el_voice_42")))
+
+    # Non-ElevenLabs custom voice forbids elevenlabs_voice_id.
+    non_el_custom = {
+        "ordinal": 1,
+        "sha256": SHA,
+        "voice": "custom:alice",
+        "model": "local-pocket",
+        "instruction": None,
+        "alignment": None,
+        "voice_ref_sha256": REF_SHA,
+        "voice_ref_text": None,
+        "elevenlabs_voice_id": "el_voice_42",
+    }
+    assert is_malformed(parse(non_el_custom))
+
+    # Missing, blank, non-printable, or non-string elevenlabs_voice_id on ElevenLabs custom voice is rejected.
+    missing = entry(voice="custom:alice", voice_ref_sha256=REF_SHA, voice_ref_text=None)
+    assert is_malformed(parse(missing))
+    for bad_id in ("", "   ", "bad\nid", 123, None):
+        assert is_malformed(
+            parse(
+                entry(
+                    voice="custom:alice",
+                    voice_ref_sha256=REF_SHA,
+                    voice_ref_text=None,
+                    elevenlabs_voice_id=bad_id,
+                )
+            )
+        )
+

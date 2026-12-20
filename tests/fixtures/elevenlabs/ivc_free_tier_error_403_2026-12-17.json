@@ -1,0 +1,6 @@
+{
+  "detail": {
+    "status": "can_not_use_instant_voice_cloning",
+    "message": "Your subscription does not include Instant Voice Cloning. Upgrade to Starter or higher."
+  }
+}

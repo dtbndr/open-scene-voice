@@ -60,7 +60,7 @@ SETTING_TOOLS: dict[str, tuple[str, ...]] = {
 
 _CHECK_TIMED_OUT = "`{name}` check timed out"
 _CHECK_FAILED = "SceneVoice could not check this tool."
-_FALLBACK_VERSION = "0.7.0"
+_FALLBACK_VERSION = "0.8.0"
 
 
 def detect_platform(

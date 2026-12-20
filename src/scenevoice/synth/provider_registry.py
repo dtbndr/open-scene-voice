@@ -3,6 +3,7 @@
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from scenevoice.synth.check_body_bytes import check_body_bytes
 from scenevoice.synth.check_body_chars import check_body_chars
@@ -18,7 +19,10 @@ from scenevoice.synth.make_deepgram_provider import (
     check_deepgram_voice,
     make_deepgram_provider,
 )
-from scenevoice.synth.make_elevenlabs_provider import make_elevenlabs_provider
+from scenevoice.synth.make_elevenlabs_provider import (
+    make_elevenlabs_provider,
+    validate_elevenlabs_custom_voice,
+)
 from scenevoice.synth.make_local_http_provider import make_local_http_provider
 from scenevoice.synth.make_local_starter_provider import (
     LOCAL_STARTER_MODELS,
@@ -26,9 +30,13 @@ from scenevoice.synth.make_local_starter_provider import (
     local_starter_not_ready,
     make_local_starter_provider,
 )
-from scenevoice.synth.make_openrouter_provider import make_openrouter_provider
+from scenevoice.synth.make_openrouter_provider import (
+    make_openrouter_provider,
+    validate_openrouter_custom_voice,
+)
 from scenevoice.synth.plan_scene import PlanScene
 from scenevoice.synth.provider import ProviderFactory
+from scenevoice.synth.resolved_custom_voice import ResolvedCustomVoice
 from scenevoice.synth.voices import VOICES
 from scenevoice.validation import Violation
 
@@ -36,9 +44,13 @@ from scenevoice.validation import Violation
 BodyCheck = Callable[[Sequence[PlanScene]], Violation | None]
 
 _OPENROUTER_MODEL_RE = re.compile(r"[A-Za-z0-9._-]+/[A-Za-z0-9._:-]+")
-OPENROUTER_MODELS = (
+OPENROUTER_GEMINI_MODELS = (
     "google/gemini-3.8-flash-tts",
     "google/gemini-3.8-flash-lite-tts",
+)
+OPENROUTER_MODELS = (
+    *OPENROUTER_GEMINI_MODELS,
+    "fish-audio/s3-pro",
 )
 
 
@@ -53,7 +65,7 @@ def is_openrouter_model_id(model: str) -> bool:
 def _check_openrouter_body_limit(
     scenes: Sequence[PlanScene], model: str
 ) -> Violation | None:
-    if model in OPENROUTER_MODELS:
+    if model in OPENROUTER_GEMINI_MODELS:
         return check_body_bytes(scenes, model)
     return check_body_chars(scenes, model, default_limit=OPENROUTER_DEFAULT_CHAR_LIMIT)
 
@@ -86,6 +98,28 @@ class ProviderSpec:
     matches_model: Callable[[str], bool] | None = None
     # Optional per-model voice validator run after `check_voice` (returns Violation or None).
     validate_voice: Callable[[str, str], Violation | None] | None = None
+    # Declarative cloning metadata.
+    cloning_by_model: Mapping[str, Literal["only", "both"]] | None = None
+    custom_model_cloning: Literal["only", "both"] | None = None
+    dynamic_cloning_models: frozenset[str] = frozenset()
+    sends_voice_ref_text: bool = False
+    validate_custom_voice: Callable[[ResolvedCustomVoice], Violation | None] | None = None
+
+    def cloning_support_for(self, model: str) -> bool | None:
+        """True if `model` requires custom:<slug>, None if dual-mode, False if non-cloning."""
+        if self.cloning_by_model is not None and model in self.cloning_by_model:
+            return True if self.cloning_by_model[model] == "only" else None
+        if model in self.dynamic_cloning_models:
+            return None
+        if model in self.models:
+            return False
+        if self.matches_model is not None and self.matches_model(model):
+            if self.custom_model_cloning == "only":
+                return True
+            if self.custom_model_cloning == "both":
+                return None
+            return False
+        return False
 
     def static_voices_for(self, model: str | None) -> tuple[str, ...] | None:
         """Static closed voice list for `model`, or `None` when the model takes a free-form voice."""
@@ -113,8 +147,8 @@ OPENROUTER = ProviderSpec(
     models=OPENROUTER_MODELS,
     display_name="OpenRouter",
     voices=None,
-    voices_by_model={m: VOICES for m in OPENROUTER_MODELS},
-    default_voices_by_model={m: "Leda" for m in OPENROUTER_MODELS},
+    voices_by_model={m: VOICES for m in OPENROUTER_GEMINI_MODELS},
+    default_voices_by_model={m: "Leda" for m in OPENROUTER_GEMINI_MODELS},
     voice_error="voice must be one of the 30 prebuilt Gemini voices (see docs/cli.md)",
     env_names=OPENROUTER_ENV_NAMES,
     secret_env_name="OPENROUTER_API_KEY",
@@ -123,6 +157,10 @@ OPENROUTER = ProviderSpec(
     accepts_instruction=True,
     unsupported_label="an OpenRouter model",
     matches_model=is_openrouter_model_id,
+    cloning_by_model={"fish-audio/s3-pro": "only"},
+    custom_model_cloning="both",
+    sends_voice_ref_text=True,
+    validate_custom_voice=validate_openrouter_custom_voice,
 )
 
 DEEPGRAM = ProviderSpec(
@@ -151,6 +189,8 @@ ELEVENLABS = ProviderSpec(
     factory=make_elevenlabs_provider,
     accepts_instruction=False,
     unsupported_label="an ElevenLabs model",
+    cloning_by_model={"eleven_flash_v2_5": "both", "eleven_v4": "both"},
+    validate_custom_voice=validate_elevenlabs_custom_voice,
 )
 
 LOCAL_STARTER = ProviderSpec(
@@ -168,6 +208,8 @@ LOCAL_STARTER = ProviderSpec(
     unsupported_label="a Local starter model",
     check_ready=local_starter_not_ready,
     list_voices=list_local_starter_voices,
+    cloning_by_model={"local-pocket": "only"},
+    dynamic_cloning_models=frozenset({"local-custom"}),
 )
 
 LOCAL_HTTP = ProviderSpec(
@@ -183,6 +225,8 @@ LOCAL_HTTP = ProviderSpec(
     local_alignment=True,
     unsupported_label="a Local HTTP model",
     check_ready=local_http_not_ready,
+    cloning_by_model={"local-http": "both"},
+    sends_voice_ref_text=True,
 )
 
 PROVIDERS = (OPENROUTER, DEEPGRAM, ELEVENLABS, LOCAL_STARTER, LOCAL_HTTP)

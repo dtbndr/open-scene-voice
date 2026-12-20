@@ -51,14 +51,17 @@ def test_p1_catalog_exposes_openrouter_schema_and_accepts_custom_model_flag(tmp_
     providers = json.loads(response.body)["providers"]
     assert list(providers) == ["openrouter", "deepgram", "elevenlabs", "local", "local_http"]
 
-    models = ["google/gemini-3.8-flash-tts", "google/gemini-3.8-flash-lite-tts"]
+    gemini_models = ["google/gemini-3.8-flash-tts", "google/gemini-3.8-flash-lite-tts"]
+    models = [*gemini_models, "fish-audio/s3-pro"]
     assert providers["openrouter"] == {
         "id": "openrouter",
         "models": models,
         "env_names": ["OPENROUTER_API_KEY"],
         "voices": None,
-        "voices_by_model": {m: list(VOICES) for m in models},
-        "default_voices_by_model": {m: "Leda" for m in models},
+        "cloning_by_model": {"fish-audio/s3-pro": "only"},
+        "custom_model_cloning": "both",
+        "voices_by_model": {m: list(VOICES) for m in gemini_models},
+        "default_voices_by_model": {m: "Leda" for m in gemini_models},
         "accepts_custom_model": True,
         "accepts_instruction": True,
         "installed": None,
@@ -427,3 +430,87 @@ def test_p1_read_record_rejects_provider_mismatched_or_malformed_alignment(tmp_p
     # or any non-null alignment on providers without alignment.
     write_record(tmp_path, entry)
     assert read_record(tmp_path, None) == RecordRead("unreadable")
+
+
+def test_paid_call_without_confirm_openrouter_fish_s3_pro_custom_voice_refused(stub_cli, tmp_path):
+    # Paid call without confirm (P0 named security criterion): POST /api/projects/{id}/jobs refuses
+    # unconfirmed paid run for fish-audio/s3-pro + custom:<slug> and starts no child.
+    bed = JobBed(stub_cli(stdout=PLAN_JSON), tmp_path)
+    bed.save_script()
+    body = synth_all(model="fish-audio/s3-pro", voice="custom:alice")
+    body.pop("confirm", None)
+    status, err_kind, _ = bed.error(body)
+    assert (status, err_kind) == (400, "bad_request")
+    assert bed.children() == []
+
+
+def test_p1_read_record_and_common_settings_openrouter_custom_voice_with_alignment(tmp_path):
+    # P1: read_record and common_settings round-trip an OpenRouter custom-voice synth_record.json
+    # carrying voice_ref_sha256, voice_ref_text, and WordAlignment, and detect drift across scenes.
+    model = "fish-audio/s3-pro"
+    ref_sha = "a" * 64
+    wav1, wav2 = b"wav-1", b"wav-2"
+    write_record(
+        tmp_path,
+        {
+            "ordinal": 1,
+            "sha256": sha_of(wav1),
+            "voice": "custom:alice",
+            "model": model,
+            "instruction": None,
+            "alignment": {
+                "text": "Hello world.",
+                "words": [
+                    {"text": "Hello", "start": 0.0, "end": 0.3},
+                    {"text": "world.", "start": 0.35, "end": 0.7},
+                ],
+            },
+            "voice_ref_sha256": ref_sha,
+            "voice_ref_text": "Ref transcript.",
+        },
+        {
+            "ordinal": 2,
+            "sha256": sha_of(wav2),
+            "voice": "custom:alice",
+            "model": model,
+            "instruction": None,
+            "alignment": None,
+            "voice_ref_sha256": ref_sha,
+            "voice_ref_text": "Ref transcript.",
+        },
+    )
+    got = read_record(tmp_path, None)
+    assert got.state == "ok"
+    assert len(got.items) == 2
+    assert got.items[0].voice_ref_sha256 == ref_sha
+    assert got.items[0].voice_ref_text == "Ref transcript."
+    assert got.items[0].characters == "Hello world."
+    assert common_settings(got.items) == {"voice": "custom:alice", "model": model, "instruction": None}
+
+    # Drift in voice_ref_text across scenes makes common_settings return None.
+    write_record(
+        tmp_path,
+        {
+            "ordinal": 1,
+            "sha256": sha_of(wav1),
+            "voice": "custom:alice",
+            "model": model,
+            "instruction": None,
+            "alignment": None,
+            "voice_ref_sha256": ref_sha,
+            "voice_ref_text": "Ref transcript.",
+        },
+        {
+            "ordinal": 2,
+            "sha256": sha_of(wav2),
+            "voice": "custom:alice",
+            "model": model,
+            "instruction": None,
+            "alignment": None,
+            "voice_ref_sha256": ref_sha,
+            "voice_ref_text": "Changed transcript.",
+        },
+    )
+    got_drift = read_record(tmp_path, None)
+    assert got_drift.state == "ok"
+    assert common_settings(got_drift.items) is None

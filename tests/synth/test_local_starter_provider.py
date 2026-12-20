@@ -602,26 +602,25 @@ def test_p0_check_synth_args_custom_voice_rules_offline(tmp_path: Path, monkeypa
             return errors[0] if errors else "exit"
         return None
 
-    # Statically cloning (local-pocket): requires custom:<slug>, rejects presets.
-    assert _run_check("local-pocket", "custom:alice") is None
-    assert _run_check("local-pocket", "af_heart") is not None
-    assert _run_check("local-pocket", "custom:BAD SLUG") is not None
+    # Statically cloning (local-pocket, fish-audio/s3-pro): requires custom:<slug>, rejects presets.
+    for cloning_only_model in ("local-pocket", "fish-audio/s3-pro"):
+        assert _run_check(cloning_only_model, "custom:alice") is None
+        assert _run_check(cloning_only_model, "af_heart") is not None
+        assert _run_check(cloning_only_model, "custom:BAD SLUG") is not None
 
     # Statically non-cloning (including voices=None providers): rejects custom:<slug>.
     for non_cloning_model in (
         "local-kokoro",
         "local-kitten",
         "local-piper",
-        "eleven_flash_v2_5",
         "deepgram-aura-2",
-        "openai/tts-1",
         "google/gemini-3.8-flash-tts",
     ):
         err = _run_check(non_cloning_model, "custom:alice")
         assert err is not None, f"expected {non_cloning_model} to reject custom:alice"
 
-    # Dynamic (local-custom) and optional (local-http): accept both custom:<slug> and preset strings offline.
-    for dual_model in ("local-custom", "local-http"):
+    # Dynamic (local-custom) and dual-mode (local-http, custom OpenRouter author/slug, ElevenLabs): accept both custom:<slug> and preset strings offline.
+    for dual_model in ("local-custom", "local-http", "openai/tts-1", "eleven_flash_v2_5", "eleven_v4"):
         assert _run_check(dual_model, "custom:alice") is None
         assert _run_check(dual_model, "default") is None
         assert _run_check(dual_model, "custom:BAD SLUG") is not None
@@ -824,7 +823,7 @@ def test_p0_run_speak_local_pocket_cloning_writes_single_wav_without_record(tmp_
     err_bad = io.StringIO()
     code_bad = run_speak(
         "Hello.", None, env, tmp_path / ".env", out_dir / "bad.wav",
-        "custom:alice", "eleven_flash_v2_5", None, _factory, err_bad,
+        "custom:alice", "deepgram-aura-2", None, _factory, err_bad,
     )
     assert code_bad == 1
     assert not (out_dir / "bad.wav").exists()

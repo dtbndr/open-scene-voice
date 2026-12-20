@@ -48,10 +48,16 @@ from scenevoice.synth.make_deepgram_provider import (
     make_deepgram_provider,
     parse_deepgram_response,
 )
-from scenevoice.synth.make_elevenlabs_provider import make_elevenlabs_provider
+from scenevoice.synth.make_elevenlabs_provider import (
+    make_elevenlabs_provider,
+    validate_elevenlabs_custom_voice,
+)
 from scenevoice.synth.make_local_http_provider import make_local_http_provider
 from scenevoice.synth.make_local_starter_provider import make_local_starter_provider
-from scenevoice.synth.make_openrouter_provider import make_openrouter_provider
+from scenevoice.synth.make_openrouter_provider import (
+    make_openrouter_provider,
+    validate_openrouter_custom_voice,
+)
 from scenevoice.synth.make_provider import make_provider
 from scenevoice.synth.make_record_hook import make_record_hook
 from scenevoice.synth.models import MODELS
@@ -76,6 +82,8 @@ from scenevoice.synth.provider_registry import (
     LOCAL_HTTP,
     LOCAL_STARTER,
     OPENROUTER,
+    OPENROUTER_GEMINI_MODELS,
+    OPENROUTER_MODELS,
     PROVIDERS,
     BodyCheck,
     ProviderSpec,
@@ -134,6 +142,8 @@ __all__ = [
     "LOCAL_HTTP",
     "LOCAL_STARTER",
     "OPENROUTER",
+    "OPENROUTER_GEMINI_MODELS",
+    "OPENROUTER_MODELS",
     "DEEPGRAM_ENV_NAMES",
     "ELEVENLABS_ENV_NAMES",
     "OPENROUTER_ENV_NAMES",
@@ -206,6 +216,8 @@ __all__ = [
     "synth_scenes",
     "urllib_post",
     "validate_audio",
+    "validate_elevenlabs_custom_voice",
+    "validate_openrouter_custom_voice",
     "wav_name",
     "write_record_file",
     "write_wav",

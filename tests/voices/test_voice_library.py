@@ -19,26 +19,32 @@ from scipy.io import wavfile
 from scenevoice.synth.resolved_custom_voice import resolve_custom_voice
 from scenevoice.tools.audio import CEILING
 from scenevoice.voices import (
+    ElevenLabsVoiceLink,
     InvalidVoiceSlugError,
     VoiceAlreadyExistsError,
     VoiceAudioError,
     VoiceCorruptError,
     VoiceLibraryError,
     VoiceNotFoundError,
+    VoiceRecord,
     add_normalized_voice_bytes,
     add_voice,
     add_voice_bytes,
     check_add_voice_target,
+    check_remove_voice,
+    clear_voice_elevenlabs,
     get_voice,
     list_voices,
     normalize_wav_bytes,
     normalize_wav_file,
     remove_voice,
+    set_voice_elevenlabs,
     validate_slug,
     verify_normalized_wav_bytes,
     voice_wav_path,
     voices_dir,
 )
+from scenevoice.voices.schema import record_from_dict, record_to_dict
 
 
 def _make_wav_bytes(
@@ -316,6 +322,7 @@ def test_p0_add_get_wav_path_and_schema_roundtrip_with_0700_dirs(tmp_path: Path)
     assert parsed_dt.tzinfo is not None
     assert rec.transcript == "Hello world"
     assert rec.design_prompt is None
+    assert rec.elevenlabs is None
 
     wav_file = voice_wav_path("host-1", env=env)
     assert wav_file == vdir / "host-1" / "reference.wav"
@@ -332,7 +339,9 @@ def test_p0_add_get_wav_path_and_schema_roundtrip_with_0700_dirs(tmp_path: Path)
         "sha256",
         "transcript",
         "design_prompt",
+        "elevenlabs",
     }
+    assert raw_json["elevenlabs"] is None
 
     if os.name != "nt":
         assert (vdir.stat().st_mode & 0o777) == 0o700
@@ -460,6 +469,7 @@ def test_security_symlink_file_inside_voice_dir_rejected_on_get_wav_path_and_rem
                 "sha256": "0" * 64,
                 "transcript": None,
                 "design_prompt": None,
+                "elevenlabs": None,
             }
         ),
         encoding="utf-8",
@@ -798,3 +808,264 @@ def test_security_remove_voice_fails_closed_on_missing_voice_json_or_extra_entry
     subdir.rmdir()
     remove_voice("extra-file", env=env)
     assert not extra_dir.exists()
+
+
+# ---------------------------------------------------------------------------
+# ElevenLabsVoiceLink schema, link-preserving overwrites, and atomic link CRUD (WS81 Slice A)
+# ---------------------------------------------------------------------------
+
+
+def _base_voice_dict(*, slug: str = "host") -> dict[str, object]:
+    return {
+        "slug": slug,
+        "name": "Host",
+        "source": "upload",
+        "created_at": "2026-12-17T00:00:00Z",
+        "duration_s": 2.0,
+        "sha256": "a" * 64,
+        "transcript": None,
+        "design_prompt": None,
+        "elevenlabs": None,
+    }
+
+
+def test_p0_voice_json_schema_elevenlabs_roundtrip_and_required_key():
+    # P0: voice.json requires "elevenlabs" (null or strict 2-key {voice_id, ref_sha256}) and round-trips losslessly.
+    rec_none = VoiceRecord(
+        slug="host",
+        name="Host",
+        source="upload",
+        created_at="2026-12-17T00:00:00Z",
+        duration_s=2.0,
+        sha256="a" * 64,
+        elevenlabs=None,
+    )
+    dict_none = record_to_dict(rec_none)
+    assert "elevenlabs" in dict_none
+    assert dict_none["elevenlabs"] is None
+    assert record_from_dict(dict_none, expected_slug="host") == rec_none
+
+    link = ElevenLabsVoiceLink(voice_id="el_voice_123", ref_sha256="b" * 64)
+    rec_linked = VoiceRecord(
+        slug="host",
+        name="Host",
+        source="design",
+        created_at="2026-12-17T00:00:00Z",
+        duration_s=2.5,
+        sha256="b" * 64,
+        elevenlabs=link,
+    )
+    dict_linked = record_to_dict(rec_linked)
+    assert dict_linked["elevenlabs"] == {"voice_id": "el_voice_123", "ref_sha256": "b" * 64}
+    assert record_from_dict(dict_linked, expected_slug="host") == rec_linked
+
+    missing_key = _base_voice_dict()
+    del missing_key["elevenlabs"]
+    with pytest.raises(VoiceCorruptError):
+        record_from_dict(missing_key, expected_slug="host")
+
+
+@pytest.mark.parametrize(
+    "bad_elevenlabs",
+    [
+        pytest.param("not-a-dict", id="non-dict"),
+        pytest.param({"voice_id": "el_1"}, id="missing-key"),
+        pytest.param({"voice_id": "el_1", "ref_sha256": "a" * 64, "extra": 1}, id="extra-key"),
+        pytest.param({"voice_id": "   ", "ref_sha256": "a" * 64}, id="blank-voice-id"),
+        pytest.param({"voice_id": "el_1\n", "ref_sha256": "a" * 64}, id="non-printable-voice-id"),
+        pytest.param({"voice_id": "el_1", "ref_sha256": "not-64-hex"}, id="non-64-hex-sha256"),
+        pytest.param({"voice_id": "el_1", "ref_sha256": "A" * 64}, id="uppercase-sha256"),
+    ],
+)
+def test_p0_voice_json_schema_rejects_invalid_elevenlabs_shapes(bad_elevenlabs: object):
+    # P0: Invalid "elevenlabs" field shapes in voice.json fail closed with VoiceCorruptError.
+    payload = _base_voice_dict()
+    payload["elevenlabs"] = bad_elevenlabs
+    with pytest.raises(VoiceCorruptError):
+        record_from_dict(payload, expected_slug="host")
+
+
+def test_p0_force_overwrite_preserves_elevenlabs_link_unless_explicitly_supplied(tmp_path: Path):
+    # P0: Local force=True overwrites across add_voice/add_voice_bytes/add_normalized_voice_bytes
+    # preserve prior elevenlabs link when elevenlabs is omitted, and replace it when explicitly supplied.
+    env = {"SCENEVOICE_VOICES_DIR": str(tmp_path / "voices")}
+    wav1 = _write_wav(tmp_path / "v1.wav", duration_s=2.0, amplitude=0.4)
+    wav2 = _write_wav(tmp_path / "v2.wav", duration_s=2.5, amplitude=0.5)
+    wav3_bytes = _make_wav_bytes(rate=24000, duration_s=2.2, amplitude=0.45, channels=1, fmt="int16")
+    wav4_bytes = _make_wav_bytes(rate=24000, duration_s=2.8, amplitude=0.35, channels=1, fmt="int16")
+
+    link1 = ElevenLabsVoiceLink(voice_id="el_orig", ref_sha256="1" * 64)
+    link2 = ElevenLabsVoiceLink(voice_id="el_from_file", ref_sha256="2" * 64)
+    link3 = ElevenLabsVoiceLink(voice_id="el_from_bytes", ref_sha256="3" * 64)
+    link4 = ElevenLabsVoiceLink(voice_id="el_from_norm", ref_sha256="4" * 64)
+
+    rec0 = add_voice("host", wav1, name="Host", elevenlabs=link1, env=env)
+    assert rec0.elevenlabs == link1
+    assert get_voice("host", env=env).elevenlabs == link1
+
+    # Omitting elevenlabs on force=True preserves link1 across all three add entrypoints (drift surfaces cleanly).
+    rec1 = add_voice("host", wav2, name="Host v2", force=True, env=env)
+    assert rec1.elevenlabs == link1
+    assert rec1.sha256 != link1.ref_sha256
+    assert get_voice("host", env=env).elevenlabs == link1
+
+    rec2 = add_voice_bytes("host", wav3_bytes, name="Host v3", force=True, env=env)
+    assert rec2.elevenlabs == link1
+    assert get_voice("host", env=env).elevenlabs == link1
+
+    rec3 = add_normalized_voice_bytes("host", wav4_bytes, name="Host v4", force=True, env=env)
+    assert rec3.elevenlabs == link1
+    assert get_voice("host", env=env).elevenlabs == link1
+
+    # Explicitly supplying elevenlabs replaces the link across all three entrypoints.
+    assert add_voice("host", wav1, force=True, elevenlabs=link2, env=env).elevenlabs == link2
+    assert get_voice("host", env=env).elevenlabs == link2
+    assert add_voice_bytes("host", wav3_bytes, force=True, elevenlabs=link3, env=env).elevenlabs == link3
+    assert get_voice("host", env=env).elevenlabs == link3
+    assert add_normalized_voice_bytes("host", wav4_bytes, force=True, elevenlabs=link4, env=env).elevenlabs == link4
+    assert get_voice("host", env=env).elevenlabs == link4
+
+
+def test_p0_force_overwrite_and_check_target_fail_closed_on_missing_or_corrupt_voice_json(tmp_path: Path):
+    # P0: force=True fails closed with VoiceCorruptError when existing voice.json is corrupt or missing
+    # so an existing elevenlabs link can never be silently dropped.
+    vdir = tmp_path / "voices"
+    env = {"SCENEVOICE_VOICES_DIR": str(vdir)}
+    wav1 = _write_wav(tmp_path / "v1.wav", duration_s=2.0)
+    wav2 = _write_wav(tmp_path / "v2.wav", duration_s=3.0)
+    add_voice("host", wav1, env=env)
+    orig_wav_bytes = (vdir / "host" / "reference.wav").read_bytes()
+
+    # Corrupt voice.json
+    (vdir / "host" / "voice.json").write_text("{corrupt", encoding="utf-8")
+    with pytest.raises(VoiceCorruptError):
+        check_add_voice_target("host", force=True, env=env)
+    with pytest.raises(VoiceCorruptError):
+        add_voice("host", wav2, force=True, env=env)
+    assert (vdir / "host" / "reference.wav").read_bytes() == orig_wav_bytes
+
+    # Missing voice.json
+    (vdir / "host" / "voice.json").unlink()
+    with pytest.raises(VoiceCorruptError):
+        check_add_voice_target("host", force=True, env=env)
+    with pytest.raises(VoiceCorruptError):
+        add_voice("host", wav2, force=True, env=env)
+    assert (vdir / "host" / "reference.wav").read_bytes() == orig_wav_bytes
+
+
+def test_p0_set_and_clear_voice_elevenlabs_updates_metadata_atomically_without_touching_wav(tmp_path: Path):
+    # P0: set_voice_elevenlabs and clear_voice_elevenlabs atomically update voice.json, return updated VoiceRecord,
+    # leave reference.wav untouched (mtime/bytes/sha256), and raise VoiceNotFoundError/VoiceCorruptError cleanly.
+    vdir = tmp_path / "voices"
+    env = {"SCENEVOICE_VOICES_DIR": str(vdir)}
+    rec = add_voice("host", _write_wav(tmp_path / "ref.wav", duration_s=2.0), name="Host", env=env)
+    wav_path = vdir / "host" / "reference.wav"
+    orig_wav_bytes = wav_path.read_bytes()
+    orig_mtime_ns = wav_path.stat().st_mtime_ns
+
+    link = ElevenLabsVoiceLink(voice_id="el_abc123", ref_sha256=rec.sha256)
+    linked = set_voice_elevenlabs("host", link, env=env)
+    assert linked.slug == "host"
+    assert linked.elevenlabs == link
+    assert linked.sha256 == rec.sha256
+    assert get_voice("host", env=env) == linked
+    assert wav_path.read_bytes() == orig_wav_bytes
+    assert wav_path.stat().st_mtime_ns == orig_mtime_ns
+    assert sorted(p.name for p in (vdir / "host").iterdir()) == ["reference.wav", "voice.json"]
+
+    cleared = clear_voice_elevenlabs("host", env=env)
+    assert cleared.slug == "host"
+    assert cleared.elevenlabs is None
+    assert get_voice("host", env=env) == cleared
+    assert wav_path.read_bytes() == orig_wav_bytes
+    assert wav_path.stat().st_mtime_ns == orig_mtime_ns
+    assert sorted(p.name for p in (vdir / "host").iterdir()) == ["reference.wav", "voice.json"]
+
+    # Missing slug -> VoiceNotFoundError
+    with pytest.raises(VoiceNotFoundError):
+        set_voice_elevenlabs("missing", link, env=env)
+    with pytest.raises(VoiceNotFoundError):
+        clear_voice_elevenlabs("missing", env=env)
+
+    # Corrupt voice.json -> VoiceCorruptError
+    (vdir / "host" / "voice.json").write_text("{corrupt", encoding="utf-8")
+    with pytest.raises(VoiceCorruptError):
+        set_voice_elevenlabs("host", link, env=env)
+    with pytest.raises(VoiceCorruptError):
+        clear_voice_elevenlabs("host", env=env)
+
+
+def test_security_set_and_clear_voice_elevenlabs_reject_symlinks_without_modifying_outside_target(tmp_path: Path):
+    # Security (write outside workspace / symlink escape): set_voice_elevenlabs and clear_voice_elevenlabs
+    # reject symlinked voice dir, voice.json, or reference.wav without touching outside targets.
+    vdir = tmp_path / "voices"
+    env = {"SCENEVOICE_VOICES_DIR": str(vdir)}
+    rec = add_voice("clean", _write_wav(tmp_path / "ref.wav"), env=env)
+    link = ElevenLabsVoiceLink(voice_id="el_safe", ref_sha256=rec.sha256)
+
+    # Positive control: clean regular voice succeeds.
+    assert set_voice_elevenlabs("clean", link, env=env).elevenlabs == link
+    assert clear_voice_elevenlabs("clean", env=env).elevenlabs is None
+
+    outside_dir = tmp_path / "outside"
+    outside_dir.mkdir()
+    outside_file = outside_dir / "secret.json"
+    outside_file.write_text('{"keep": true}', encoding="utf-8")
+
+    # Symlinked voice directory
+    (vdir / "sym-dir").symlink_to(outside_dir)
+    with pytest.raises(VoiceCorruptError):
+        set_voice_elevenlabs("sym-dir", link, env=env)
+    with pytest.raises(VoiceCorruptError):
+        clear_voice_elevenlabs("sym-dir", env=env)
+    assert outside_file.read_text(encoding="utf-8") == '{"keep": true}'
+
+    # Symlinked voice.json inside a real voice directory
+    (vdir / "clean" / "voice.json").unlink()
+    (vdir / "clean" / "voice.json").symlink_to(outside_file)
+    with pytest.raises(VoiceCorruptError):
+        set_voice_elevenlabs("clean", link, env=env)
+    with pytest.raises(VoiceCorruptError):
+        clear_voice_elevenlabs("clean", env=env)
+    assert outside_file.read_text(encoding="utf-8") == '{"keep": true}'
+
+
+def test_security_check_remove_voice_preflights_without_mutating_and_fails_closed(tmp_path: Path):
+    # Security (delete outside workspace / fail-closed): check_remove_voice validates record,
+    # allowed children, and containment without mutating disk, failing closed on unexpected siblings,
+    # symlinks, or corrupt records.
+    vdir = tmp_path / "voices"
+    env = {"SCENEVOICE_VOICES_DIR": str(vdir)}
+    link = ElevenLabsVoiceLink(voice_id="el_keep", ref_sha256="c" * 64)
+    rec = add_voice("host", _write_wav(tmp_path / "ref.wav"), elevenlabs=link, env=env)
+
+    # Positive control: returns validated VoiceRecord (with elevenlabs) without mutating disk.
+    checked = check_remove_voice("host", env=env)
+    assert checked == rec
+    assert (vdir / "host" / "reference.wav").exists()
+    assert (vdir / "host" / "voice.json").exists()
+
+    # Missing slug -> VoiceNotFoundError
+    with pytest.raises(VoiceNotFoundError):
+        check_remove_voice("nonexistent", env=env)
+
+    # Unexpected sibling file -> VoiceCorruptError, nothing deleted
+    extra = vdir / "host" / "notes.txt"
+    extra.write_text("keep", encoding="utf-8")
+    with pytest.raises(VoiceCorruptError):
+        check_remove_voice("host", env=env)
+    assert extra.exists()
+    extra.unlink()
+
+    # Symlinked voice directory -> VoiceCorruptError
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (vdir / "sym-host").symlink_to(outside)
+    with pytest.raises(VoiceCorruptError):
+        check_remove_voice("sym-host", env=env)
+
+    # Corrupt voice.json -> VoiceCorruptError
+    (vdir / "host" / "voice.json").write_text("{corrupt", encoding="utf-8")
+    with pytest.raises(VoiceCorruptError):
+        check_remove_voice("host", env=env)
+    assert (vdir / "host" / "reference.wav").exists()

@@ -28,8 +28,6 @@ from scenevoice.synth.provider_registry import provider_for_model
 from scenevoice.synth.resolve_env import resolve_env
 from scenevoice.synth.resolved_custom_voice import (
     CUSTOM_VOICE_PREFIX,
-    OPTIONAL_CLONING_MODELS,
-    STATIC_CLONING_MODELS,
     ResolvedCustomVoice,
     check_custom_voice_syntax,
     resolve_custom_voice,
@@ -176,9 +174,7 @@ def run_speak(
         not_ready = spec.check_ready(process_env, model)
         if not_ready is not None:
             return fail(not_ready, "invalid_input")
-    supports_cloning: bool | None = (
-        None if model in OPTIONAL_CLONING_MODELS else (model in STATIC_CLONING_MODELS)
-    )
+    supports_cloning: bool | None = spec.cloning_support_for(model)
     if model == "local-custom":
         probe = probe_local_starter(process_env)
         if probe.custom_model is None:
@@ -204,6 +200,10 @@ def run_speak(
             custom_voice = resolve_custom_voice(voice, process_env)
         except VoiceLibraryError as exc:
             return fail(str(exc), "invalid_input")
+        if spec.validate_custom_voice is not None:
+            custom_voice_violation = spec.validate_custom_voice(custom_voice)
+            if custom_voice_violation is not None:
+                return fail(custom_voice_violation.message, "invalid_input")
 
     target = _check_speak_target(out_path, key_file_path)
     if isinstance(target, Violation):

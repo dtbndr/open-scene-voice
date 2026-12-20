@@ -78,3 +78,47 @@ def test_p1_cli_synth_help_mentions_openrouter_models(capsys):
     assert GEMINI_FLASH in out
     assert "google/gemini-3.8-flash-lite-tts" in out
     assert "OpenRouter" in out
+
+
+def test_p1_cli_synth_help_mentions_fish_s3_pro_and_openrouter_custom_voice(capsys):
+    # P1: `scenevoice synth --help` documents fish-audio/s3-pro and OpenRouter custom:<slug> cloning.
+    with pytest.raises(SystemExit) as exc:
+        main(["synth", "--help"])
+    assert exc.value.code == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert "fish-audio/s3-pro" in out
+    assert "custom:<slug>" in out
+
+
+@pytest.mark.parametrize(
+    ("model", "voice"),
+    [
+        pytest.param("fish-audio/s3-pro", "Leda", id="cloning-only-rejects-preset-voice"),
+        pytest.param(GEMINI_FLASH, "custom:alice", id="gemini-preset-rejects-custom-voice"),
+    ],
+)
+def test_p0_cli_openrouter_cloning_offline_rejects_incompatible_voice_with_exit_2(probes, capsys, model, voice):
+    # P0: CLI offline validation rejects non-custom voice on fish-audio/s3-pro and custom:<slug> on Gemini presets (exit 2).
+    captured = run_usage(
+        probes,
+        ["plan.json", "--out", str(probes.out), "--model", model, "--voice", voice],
+        capsys,
+    )
+    assert "--voice" in captured.err
+
+
+@pytest.mark.parametrize(
+    ("model", "voice"),
+    [
+        pytest.param("fish-audio/s3-pro", "custom:alice", id="fish-s3-pro-custom-voice"),
+        pytest.param("fish-audio/s3-pro:free", "custom:alice", id="custom-slug-custom-voice"),
+        pytest.param("fish-audio/s3-pro:free", "alloy", id="custom-slug-preset-voice"),
+    ],
+)
+def test_p0_cli_openrouter_cloning_offline_accepts_valid_combinations(probes, capsys, model, voice):
+    # P0: CLI offline validation reaches core for fish-audio/s3-pro + custom:<slug> and dual-mode author/slug + either voice.
+    reaches_core(
+        probes,
+        ["plan.json", "--out", str(probes.out), "--model", model, "--voice", voice],
+        capsys,
+    )

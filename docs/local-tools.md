@@ -18,7 +18,7 @@ Natural English voices (11 speakers) plus Whisper base.en line timing. Best star
 1. Open Terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.8.0/scenevoice_local-0.8.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
    ```
 
 2. Verify in SceneVoice:
@@ -32,7 +32,7 @@ Natural English voices (11 speakers) plus Whisper base.en line timing. Best star
 1. Open Terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.8.0/scenevoice_local-0.8.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
    ```
 
 2. Verify in SceneVoice:
@@ -46,7 +46,7 @@ Natural English voices (11 speakers) plus Whisper base.en line timing. Best star
 1. Open your terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.8.0/scenevoice_local-0.8.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
    ```
 
 2. Verify in SceneVoice:
@@ -60,7 +60,7 @@ Natural English voices (11 speakers) plus Whisper base.en line timing. Best star
 1. Open PowerShell, paste this command, and press Enter:
 
    ```powershell
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack kokoro }
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.8.0/scenevoice_local-0.8.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack kokoro }
    ```
 
 2. Verify in SceneVoice:
@@ -78,7 +78,7 @@ Smaller, faster English voice pack (8 speakers) plus Whisper base.en line timing
 1. Open Terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack kitten
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.8.0/scenevoice_local-0.8.0-py3-none-any.whl && scenevoice-local setup --voice-pack kitten
    ```
 
 2. Verify in SceneVoice:
@@ -92,7 +92,7 @@ Smaller, faster English voice pack (8 speakers) plus Whisper base.en line timing
 1. Open Terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack kitten
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.8.0/scenevoice_local-0.8.0-py3-none-any.whl && scenevoice-local setup --voice-pack kitten
    ```
 
 2. Verify in SceneVoice:
@@ -106,7 +106,7 @@ Smaller, faster English voice pack (8 speakers) plus Whisper base.en line timing
 1. Open your terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack kitten
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.8.0/scenevoice_local-0.8.0-py3-none-any.whl && scenevoice-local setup --voice-pack kitten
    ```
 
 2. Verify in SceneVoice:
@@ -120,7 +120,7 @@ Smaller, faster English voice pack (8 speakers) plus Whisper base.en line timing
 1. Open PowerShell, paste this command, and press Enter:
 
    ```powershell
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack kitten }
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.8.0/scenevoice_local-0.8.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack kitten }
    ```
 
 2. Verify in SceneVoice:
@@ -138,7 +138,7 @@ Compact English starter voice (1 speaker) plus Whisper base.en line timing. Pair
 1. Open Terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack piper
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.8.0/scenevoice_local-0.8.0-py3-none-any.whl && scenevoice-local setup --voice-pack piper
    ```
 
 2. Verify in SceneVoice:
@@ -152,7 +152,7 @@ Compact English starter voice (1 speaker) plus Whisper base.en line timing. Pair
 1. Open Terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack piper
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.8.0/scenevoice_local-0.8.0-py3-none-any.whl && scenevoice-local setup --voice-pack piper
    ```
 
 2. Verify in SceneVoice:
@@ -166,7 +166,7 @@ Compact English starter voice (1 speaker) plus Whisper base.en line timing. Pair
 1. Open your terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack piper
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.8.0/scenevoice_local-0.8.0-py3-none-any.whl && scenevoice-local setup --voice-pack piper
    ```
 
 2. Verify in SceneVoice:
@@ -180,7 +180,7 @@ Compact English starter voice (1 speaker) plus Whisper base.en line timing. Pair
 1. Open PowerShell, paste this command, and press Enter:
 
    ```powershell
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack piper }
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.8.0/scenevoice_local-0.8.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack piper }
    ```
 
 2. Verify in SceneVoice:
@@ -198,7 +198,7 @@ Offline zero-shot English voice cloning from a short reference clip in your Voic
 1. Open Terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack pocket
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.8.0/scenevoice_local-0.8.0-py3-none-any.whl && scenevoice-local setup --voice-pack pocket
    ```
 
 2. Verify in SceneVoice:
@@ -212,7 +212,7 @@ Offline zero-shot English voice cloning from a short reference clip in your Voic
 1. Open Terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack pocket
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.8.0/scenevoice_local-0.8.0-py3-none-any.whl && scenevoice-local setup --voice-pack pocket
    ```
 
 2. Verify in SceneVoice:
@@ -226,7 +226,7 @@ Offline zero-shot English voice cloning from a short reference clip in your Voic
 1. Open your terminal, paste this command, and press Enter:
 
    ```bash
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl && scenevoice-local setup --voice-pack pocket
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.8.0/scenevoice_local-0.8.0-py3-none-any.whl && scenevoice-local setup --voice-pack pocket
    ```
 
 2. Verify in SceneVoice:
@@ -240,7 +240,7 @@ Offline zero-shot English voice cloning from a short reference clip in your Voic
 1. Open PowerShell, paste this command, and press Enter:
 
    ```powershell
-   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.7.0/scenevoice_local-0.7.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack pocket }
+   uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.8.0/scenevoice_local-0.8.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack pocket }
    ```
 
 2. Verify in SceneVoice:

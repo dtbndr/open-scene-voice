@@ -19,7 +19,11 @@ from scenevoice.synth.check_limits import check_limits
 from scenevoice.synth.check_model import check_model
 from scenevoice.synth.env_names import ELEVENLABS_ENV_NAMES
 from scenevoice.synth.limits import CHAR_LIMITS
-from scenevoice.synth.make_elevenlabs_provider import make_elevenlabs_provider
+from scenevoice.synth.make_elevenlabs_provider import (
+    make_elevenlabs_provider,
+    validate_elevenlabs_custom_voice,
+)
+from scenevoice.synth.make_openrouter_provider import validate_openrouter_custom_voice
 from scenevoice.synth.make_provider import make_provider
 from scenevoice.synth.plan_scene import PlanScene
 from scenevoice.synth.provider_registry import (
@@ -28,6 +32,8 @@ from scenevoice.synth.provider_registry import (
     LOCAL_HTTP,
     LOCAL_STARTER,
     OPENROUTER,
+    OPENROUTER_GEMINI_MODELS,
+    OPENROUTER_MODELS,
     PROVIDERS,
     provider_for_model,
 )
@@ -36,6 +42,7 @@ from scenevoice.validation import Violation
 ALL_MODELS = (
     "google/gemini-3.8-flash-tts",
     "google/gemini-3.8-flash-lite-tts",
+    "fish-audio/s3-pro",
     "deepgram-aura-2",
     "deepgram-flux",
     "eleven_flash_v2_5",
@@ -224,3 +231,111 @@ def test_keyless_spec_never_reads_key_file_or_dotenv_key_leak_criterion(tmp_path
             broken_key_file.chmod(0o600)
     assert isinstance(result, PreflightResult), result
     assert result.env == {}
+
+
+def test_p0_openrouter_gemini_vs_fish_s3_pro_limits_and_voices():
+    # P0: fish-audio/s3-pro is in OPENROUTER_MODELS (not OPENROUTER_GEMINI_MODELS), has no static voice list,
+    # and enforces 10,000-char limit instead of Gemini's 8,000-byte UTF-8 limit.
+    assert OPENROUTER_GEMINI_MODELS == (
+        "google/gemini-3.8-flash-tts",
+        "google/gemini-3.8-flash-lite-tts",
+    )
+    assert OPENROUTER_MODELS == (*OPENROUTER_GEMINI_MODELS, "fish-audio/s3-pro")
+    assert OPENROUTER.models == OPENROUTER_MODELS
+    assert OPENROUTER.static_voices_for("fish-audio/s3-pro") is None
+    assert OPENROUTER.default_voices_by_model is not None
+    assert "fish-audio/s3-pro" not in OPENROUTER.default_voices_by_model
+    assert set(OPENROUTER.default_voices_by_model) == set(OPENROUTER_GEMINI_MODELS)
+
+    # 3000 3-byte UTF-8 chars = 9000 bytes (> 8000 Gemini byte limit) but 3000 chars (<= 10000 fish-audio limit).
+    utf8_scene = [PlanScene(1, "t", "\u20ac" * 3000)]
+    assert OPENROUTER.check_body_limit(utf8_scene, "fish-audio/s3-pro") is None
+    gemini_violation = OPENROUTER.check_body_limit(utf8_scene, "google/gemini-3.8-flash-tts")
+    assert gemini_violation is not None and "8000 UTF-8 bytes" in gemini_violation.message
+
+    over_chars = [PlanScene(1, "t", "a" * 10_001)]
+    fish_violation = OPENROUTER.check_body_limit(over_chars, "fish-audio/s3-pro")
+    assert fish_violation is not None and "10000 characters" in fish_violation.message
+
+
+def test_p0_provider_spec_cloning_metadata_and_cloning_support_for():
+    # P0: ProviderSpec declarative cloning metadata and cloning_support_for cover all providers and custom slugs.
+    assert OPENROUTER.cloning_support_for("fish-audio/s3-pro") is True
+    assert OPENROUTER.cloning_support_for("google/gemini-3.8-flash-tts") is False
+    assert OPENROUTER.cloning_support_for("google/gemini-3.8-flash-lite-tts") is False
+    assert OPENROUTER.cloning_support_for("openai/gpt-audio-mini") is None
+    assert OPENROUTER.cloning_support_for("not-a-valid-slug") is False
+
+    assert LOCAL_STARTER.cloning_support_for("local-pocket") is True
+    assert LOCAL_STARTER.cloning_support_for("local-custom") is None
+    assert LOCAL_STARTER.cloning_support_for("local-kokoro") is False
+
+    assert LOCAL_HTTP.cloning_support_for("local-http") is None
+
+    assert DEEPGRAM.cloning_support_for("deepgram-aura-2") is False
+    assert ELEVENLABS.cloning_support_for("eleven_flash_v2_5") is None
+    assert ELEVENLABS.cloning_support_for("eleven_v4") is None
+
+    assert OPENROUTER.sends_voice_ref_text is True
+    assert LOCAL_HTTP.sends_voice_ref_text is True
+    assert LOCAL_STARTER.sends_voice_ref_text is False
+    assert DEEPGRAM.sends_voice_ref_text is False
+    assert ELEVENLABS.sends_voice_ref_text is False
+    assert OPENROUTER.validate_custom_voice is validate_openrouter_custom_voice
+    assert ELEVENLABS.validate_custom_voice is validate_elevenlabs_custom_voice
+    assert LOCAL_STARTER.validate_custom_voice is None
+
+
+def test_p0_resolve_custom_voice_populates_elevenlabs_link(tmp_path):
+    # P0: resolve_custom_voice populates ResolvedCustomVoice.elevenlabs from get_voice(slug) (None when unlinked, ElevenLabsVoiceLink when linked).
+    import wave
+
+    from scenevoice.synth.resolved_custom_voice import resolve_custom_voice
+    from scenevoice.voices import ElevenLabsVoiceLink, add_voice, set_voice_elevenlabs
+
+    wav_path = tmp_path / "ref.wav"
+    with wave.open(str(wav_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(24000)
+        wf.writeframes(b"\x00\x10" * 48000)
+    env = {"SCENEVOICE_VOICES_DIR": str(tmp_path / "voices")}
+    rec = add_voice("alice", wav_path, env=env)
+
+    unlinked = resolve_custom_voice("custom:alice", env)
+    assert unlinked.elevenlabs is None
+
+    link = ElevenLabsVoiceLink(voice_id="el_voice_123", ref_sha256=rec.sha256)
+    set_voice_elevenlabs("alice", link, env=env)
+    linked = resolve_custom_voice("custom:alice", env)
+    assert linked.elevenlabs == link
+
+
+def test_p0_validate_elevenlabs_custom_voice_rules():
+    # P0: validate_elevenlabs_custom_voice fails closed offline on missing link or ref_sha256 drift, and passes when linked & synced.
+    from scenevoice.synth.resolved_custom_voice import ResolvedCustomVoice
+    from scenevoice.voices import ElevenLabsVoiceLink
+
+    sha = "a" * 64
+    other_sha = "b" * 64
+    unlinked = ResolvedCustomVoice("alice", b"wav", sha, None, elevenlabs=None)
+    v_unlinked = validate_elevenlabs_custom_voice(unlinked)
+    assert isinstance(v_unlinked, Violation)
+    assert "not linked" in v_unlinked.message.lower()
+    assert "scenevoice voices upload alice --provider elevenlabs" in v_unlinked.message
+    assert "voices clone" not in v_unlinked.message
+
+    drifted = ResolvedCustomVoice(
+        "alice", b"wav", sha, None, elevenlabs=ElevenLabsVoiceLink("el_123", other_sha)
+    )
+    v_drifted = validate_elevenlabs_custom_voice(drifted)
+    assert isinstance(v_drifted, Violation)
+    assert "sha256" in v_drifted.message.lower() or "changed" in v_drifted.message.lower()
+    assert "scenevoice voices unlink alice --provider elevenlabs" in v_drifted.message
+    assert "scenevoice voices upload alice --provider elevenlabs" in v_drifted.message
+    assert "voices clone" not in v_drifted.message
+
+    synced = ResolvedCustomVoice(
+        "alice", b"wav", sha, None, elevenlabs=ElevenLabsVoiceLink("el_123", sha)
+    )
+    assert validate_elevenlabs_custom_voice(synced) is None

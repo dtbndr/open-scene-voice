@@ -172,11 +172,21 @@ export type CloningMode = 'only' | 'both';
 
 export type VoiceSource = 'upload' | 'record' | 'design';
 
+export interface VoiceElevenLabsLink {
+  voice_id: string;
+  ref_sha256: string;
+}
+
+export interface CatalogCustomVoiceElevenLabsLink extends VoiceElevenLabsLink {
+  stale: boolean;
+}
+
 export interface CatalogCustomVoice {
   slug: string;
   name: string;
   source: VoiceSource;
   duration_s: number;
+  elevenlabs?: CatalogCustomVoiceElevenLabsLink | null;
 }
 
 export interface CatalogProvider {
@@ -192,6 +202,7 @@ export interface CatalogProvider {
   model_labels?: Record<string, string>;
   accepts_custom_model?: boolean;
   cloning_by_model?: Record<string, CloningMode>;
+  custom_model_cloning?: CloningMode;
 }
 export interface Catalog {
   providers: Record<string, CatalogProvider>;
@@ -306,6 +317,7 @@ export interface VoiceRecord {
   sha256: string;
   transcript: string | null;
   design_prompt: string | null;
+  elevenlabs: VoiceElevenLabsLink | null;
 }
 
 /** Loopback `local-http` VoiceDesign readiness reported by `GET /api/voices`. */
@@ -341,22 +353,109 @@ export type VoiceCreateRequest =
       force?: boolean;
     };
 
+export type VoiceDesignProvider = 'local-http' | 'elevenlabs';
+
+/** Confirmation echo required for hosted ElevenLabs `POST /api/voices/design`. */
+export interface VoiceDesignConfirm {
+  provider: 'elevenlabs';
+  prompt: string;
+  text: string | null;
+  model: string | null;
+}
+
 /** POST /api/voices/design request body. */
 export interface VoiceDesignRequest {
+  provider?: VoiceDesignProvider;
   prompt: string;
   text?: string | null;
   model?: string | null;
+  confirm?: VoiceDesignConfirm;
+}
+
+/** One server-held preview item in a `POST /api/voices/design` response. */
+export interface VoiceDesignPreviewItem {
+  id: string;
+  index: number;
+  audio_url: string;
+  duration_s: number;
+  sha256: string;
+}
+
+/** Structured provider/CLI failure returned in hosted ElevenLabs voice routes. */
+export interface HostedVoiceFailure {
+  kind: FailureKind;
+  message: string;
+  status: number | null;
 }
 
 /** POST /api/voices/design 200 response union. */
 export type VoiceDesignResponse =
   | {
       ok: true;
+      provider: 'local-http';
       id: string;
       audio_url: string;
       duration_s: number;
       sha256: string;
       transcript: string;
       design_prompt: string;
+      previews: VoiceDesignPreviewItem[];
     }
-  | { ok: false; failure: { message: string } };
+  | {
+      ok: true;
+      provider: 'elevenlabs';
+      transcript: string;
+      design_prompt: string;
+      previews: VoiceDesignPreviewItem[];
+    }
+  | {
+      ok: false;
+      failure: { message: string; kind?: FailureKind; status?: number | null };
+    };
+
+/** POST /api/voices/design/save-remote request body (never includes `transcript`). */
+export interface VoiceSaveRemoteRequest {
+  preview_id: string;
+  slug: string;
+  name?: string;
+  force?: boolean;
+  confirm: { preview_id: string; slug: string; save_remote: true };
+}
+
+/** POST /api/voices/design/save-remote 200 response union. */
+export type VoiceSaveRemoteResponse =
+  | { ok: true; voice: VoiceRecord }
+  | { ok: false; failure: HostedVoiceFailure };
+
+/** POST /api/voices/{slug}/elevenlabs/upload request body. */
+export interface VoiceElevenLabsUploadRequest {
+  name?: string;
+  remove_background_noise?: boolean;
+  confirm: { slug: string; sha256: string };
+}
+
+/** POST /api/voices/{slug}/elevenlabs/upload 200 response union. */
+export type VoiceElevenLabsUploadResponse =
+  | { ok: true; voice: VoiceRecord; requires_verification: boolean }
+  | { ok: false; failure: HostedVoiceFailure };
+
+/** POST /api/voices/{slug}/elevenlabs/unlink request body. */
+export type VoiceElevenLabsUnlinkRequest =
+  | { delete_remote?: false }
+  | { delete_remote: true; confirm: { slug: string; voice_id: string } };
+
+/** POST /api/voices/{slug}/elevenlabs/unlink 200 response union. */
+export type VoiceElevenLabsUnlinkResponse =
+  | { ok: true; voice: VoiceRecord }
+  | { ok: false; failure: HostedVoiceFailure };
+
+/** POST /api/voices/{slug}/delete request body (remote ElevenLabs delete). */
+export interface VoiceDeleteRemoteRequest {
+  delete_remote: true;
+  confirm: { slug: string; voice_id: string };
+}
+
+/** POST /api/voices/{slug}/delete 200 response union. */
+export type VoiceDeleteRemoteResponse =
+  | { ok: true; deleted: string }
+  | { ok: false; failure: HostedVoiceFailure };

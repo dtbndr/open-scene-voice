@@ -88,6 +88,7 @@ export type VoiceEntry = 'fresh' | 'partly' | 'full';
 export const MODEL_LABELS: Record<string, string> = {
   'google/gemini-3.8-flash-tts': 'Gemini 3.8 Flash (OpenRouter key)',
   'google/gemini-3.8-flash-lite-tts': 'Gemini 3.8 Flash-Lite (OpenRouter key)',
+  'fish-audio/s3-pro': 'Fish Audio S3 Pro — Clone (OpenRouter key)',
   'deepgram-aura-2': 'Deepgram Aura-2 (Deepgram key)',
   'deepgram-flux': 'Deepgram Flux (Deepgram key)',
   eleven_flash_v2_5: 'ElevenLabs, quick (ElevenLabs key)',
@@ -135,10 +136,13 @@ export const VOICE_WORDS = {
   openLocalTools: 'Open Local tools',
   voiceSource: 'Voice source',
   serverVoice: 'Server voice',
+  presetVoice: 'Preset voice',
   clonedVoice: 'Cloned voice',
   manageVoices: 'Manage voices',
   noCustomVoices: 'No cloned voices saved yet. Add one in Voices to use this model.',
   openVoices: 'Open Voices',
+  elevenLabsVoiceNotLinked: 'This voice is not linked to ElevenLabs yet. Upload it in Voices to use it here.',
+  elevenLabsVoiceOutOfSync: 'This voice is out of sync with ElevenLabs. Unlink and re-upload it in Voices to use it here.',
   reservedCustomPrefix: 'Names starting with custom: are reserved for cloned voices. Switch to Cloned voice instead.'
 } as const;
 
@@ -146,6 +150,7 @@ export const VOICE_WORDS = {
 export const SHORT_LABELS: Record<string, string> = {
   'google/gemini-3.8-flash-tts': 'Gemini 3.8 Flash',
   'google/gemini-3.8-flash-lite-tts': 'Gemini 3.8 Flash-Lite',
+  'fish-audio/s3-pro': 'Fish Audio S3 Pro',
   'deepgram-aura-2': 'Deepgram Aura-2',
   'deepgram-flux': 'Deepgram Flux',
   eleven_flash_v2_5: 'ElevenLabs quick',
@@ -318,9 +323,37 @@ export function defaultVoiceForModel(spec: Catalog['providers'][string] | null, 
   return defaultVoice(voices);
 }
 
-/** Voice cloning capability for a provider + model from the catalog (`'only'`, `'both'`, or `null`). */
-export function cloningModeFor(spec: Catalog['providers'][string] | null, modelId: string): CloningMode | null {
-  return spec?.cloning_by_model?.[modelId] ?? null;
+/** Voice cloning capability for a provider + model from the catalog (`'only'`, `'both'`, or `'none'`), mirroring provider_registry.py. */
+export function cloningModeFor(spec: Catalog['providers'][string] | null, modelId: string): CloningMode | 'none' {
+  if (spec === null) return 'none';
+  const byModel = spec.cloning_by_model?.[modelId];
+  if (byModel !== undefined) return byModel;
+  if (spec.models.includes(modelId)) return 'none';
+  if (spec.accepts_custom_model === true && (modelId === OPENROUTER_CUSTOM_SENTINEL || isOpenRouterModelId(modelId))) {
+    return spec.custom_model_cloning ?? 'none';
+  }
+  return 'none';
+}
+
+/** True when a saved custom voice has a fresh (non-stale) ElevenLabs link. */
+export function isElevenLabsVoiceReady(voice: CatalogCustomVoice): boolean {
+  return voice.elevenlabs != null && !voice.elevenlabs.stale;
+}
+
+/** Contextual first-tab label for dual-mode providers (`Server voice`, `Voice ID`, or `Preset voice`). */
+export function presetTabLabel(specId: string): string {
+  if (specId === 'local_http') return VOICE_WORDS.serverVoice;
+  if (specId === 'elevenlabs') return VOICE_WORDS.voiceId;
+  return VOICE_WORDS.presetVoice;
+}
+
+/** Dropdown option label for a saved custom voice, annotating ElevenLabs link status when relevant. */
+export function customVoiceOptionLabel(voice: CatalogCustomVoice, specId: string | null): string {
+  const base = `${voice.name} (custom:${voice.slug})`;
+  if (specId !== 'elevenlabs') return base;
+  if (voice.elevenlabs == null) return `${base} (not linked to ElevenLabs)`;
+  if (voice.elevenlabs.stale) return `${base} (out of sync with ElevenLabs)`;
+  return base;
 }
 
 /** Saved Voice Library entries reported by `/api/catalog`. */

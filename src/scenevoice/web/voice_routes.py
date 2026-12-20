@@ -19,12 +19,12 @@ from scenevoice.voices.normalize import MAX_WAV_BYTES
 from scenevoice.voices.schema import record_to_dict
 
 from . import voice_design_routes as design_routes
+from . import voice_elevenlabs_routes as elevenlabs_routes
 from .busy_message import busy_message
 from .dispatch import with_body_cap
 from .error_envelope import error_envelope
 from .job_runner import JobRunner
 from .json_response import json_response
-from .key_file_overlap import key_file_overlap
 from .request import Request
 from .response import Response
 from .route_table import Handler
@@ -35,6 +35,9 @@ _CREATE_ALLOWED_KEYS = frozenset({"slug", "name", "source", "transcript", "wav_b
 _UPLOAD_SOURCES = frozenset({"upload", "record"})
 _PREVIEW_WAV_RE = re.compile(r"/api/voices/design/previews/(?P<id>[^/]+)\.wav")
 _VOICE_AUDIO_RE = re.compile(r"/api/voices/(?P<slug>[^/]+)/audio\.wav")
+_VOICE_EL_UPLOAD_RE = re.compile(r"/api/voices/(?P<slug>[^/]+)/elevenlabs/upload")
+_VOICE_EL_UNLINK_RE = re.compile(r"/api/voices/(?P<slug>[^/]+)/elevenlabs/unlink")
+_VOICE_DELETE_RE = re.compile(r"/api/voices/(?P<slug>[^/]+)/delete")
 _VOICE_ITEM_RE = re.compile(r"/api/voices/(?P<slug>[^/]+)")
 
 _BAD_REQUEST = "Send a valid voice request."
@@ -56,16 +59,7 @@ class _CreateRequest:
 
 
 def _voices_dir_overlaps_key_file(env: Mapping[str, str], key_file: Path | None) -> bool:
-    if key_file is None:
-        return False
-    root = voices.voices_dir(env)
-    roots, keys = {root}, {key_file}
-    for path, bucket in ((root, roots), (key_file, keys)):
-        try:
-            bucket.add(path.resolve())
-        except OSError:
-            pass
-    return any(key_file_overlap(r, k) for r in roots for k in keys)
+    return design_routes.voices_dir_overlaps_key_file(env, key_file)
 
 
 def _design_readiness(env: Mapping[str, str]) -> dict[str, object]:
@@ -137,6 +131,10 @@ def _post_voices(
     *, env: Mapping[str, str], runner: JobRunner, key_file: Path | None, voices_lock: threading.Lock, preview_store: design_routes.DesignPreviewStore
 ) -> Handler:
     def _create_locked(req: _CreateRequest) -> Response:
+        if preview_store.in_flight_slug == req.slug or (
+            req.preview_id is not None and preview_store.in_flight_save_remote
+        ):
+            return error_envelope("busy", busy_message("voice_library"))
         if _voices_dir_overlaps_key_file(env, key_file):
             return error_envelope("not_allowed", _KEY_FILE_OVERLAP_MESSAGE)
         try:
@@ -147,27 +145,28 @@ def _post_voices(
                 return json_response(201, {"voice": record_to_dict(record)})
 
             assert req.preview_id is not None
-            entry = preview_store.get_locked(req.preview_id)
-            if entry is None:
+            found = preview_store.get_locked(req.preview_id)
+            if found is None:
                 return error_envelope("not_found", design_routes.PREVIEW_NOT_FOUND)
+            batch, item = found
             try:
-                raw = voices.read_wav_file_bytes(entry.path, label="preview WAV")
+                raw = voices.read_wav_file_bytes(item.path, label="preview WAV")
             except voices.VoiceAudioError as exc:
                 if isinstance(exc.__cause__, FileNotFoundError):
                     return error_envelope("not_found", design_routes.PREVIEW_NOT_FOUND)
                 return error_envelope("changed", _PREVIEW_CHANGED)
-            if hashlib.sha256(raw).hexdigest() != entry.sha256:
+            if hashlib.sha256(raw).hexdigest() != item.sha256:
                 return error_envelope("changed", _PREVIEW_CHANGED)
 
-            resolved_transcript = req.transcript if req.transcript is not None else entry.text
+            resolved_transcript = req.transcript if req.transcript is not None else batch.text
             try:
                 record = add_normalized_voice_bytes(
-                    req.slug, raw, name=req.name, source="design", transcript=resolved_transcript, design_prompt=entry.prompt, force=req.force, env=env
+                    req.slug, raw, name=req.name, source="design", transcript=resolved_transcript, design_prompt=batch.prompt, force=req.force, env=env
                 )
             except voices.VoiceAudioError:
                 return error_envelope("changed", _PREVIEW_CHANGED)
-            design_routes.unlink_quiet(entry.path)
-            preview_store.clear_locked(req.preview_id)
+            design_routes.rmtree_quiet(batch.batch_dir)
+            preview_store.clear_batch_locked(batch.batch_id)
             return json_response(201, {"voice": record_to_dict(record)})
         except voices.InvalidVoiceSlugError as exc:
             return error_envelope("bad_request", str(exc))
@@ -246,9 +245,11 @@ class VoiceRoutes(Mapping[str, Mapping[str, Handler]]):
     def __init__(
         self, *, env: Mapping[str, str], runner: JobRunner, launch_dir: Path, workspace: Path,
         key_file: Path | None, voices_lock: threading.Lock, timeout: float = 120.0,
+        elevenlabs_timeout: float = design_routes.ELEVENLABS_VOICES_TIMEOUT_SECONDS,
     ) -> None:
         self._env, self._runner, self._launch_dir = env, runner, launch_dir
         self._workspace, self._key_file, self._voices_lock, self._timeout = workspace, key_file, voices_lock, timeout
+        self._elevenlabs_timeout = elevenlabs_timeout
         self._preview_store = design_routes.DesignPreviewStore(voices_lock)
 
     def __getitem__(self, path: str) -> Mapping[str, Handler]:
@@ -259,13 +260,23 @@ class VoiceRoutes(Mapping[str, Mapping[str, Handler]]):
             }
         if path == "/api/voices/design":
             return {
-                "POST": design_routes.post_voice_design(runner=self._runner, launch_dir=self._launch_dir, workspace=self._workspace, key_file=self._key_file, preview_store=self._preview_store, timeout=self._timeout),
+                "POST": design_routes.post_voice_design(env=self._env, runner=self._runner, launch_dir=self._launch_dir, workspace=self._workspace, key_file=self._key_file, preview_store=self._preview_store, timeout=self._timeout, elevenlabs_timeout=self._elevenlabs_timeout),
                 "DELETE": _delete_voice(slug="design", env=self._env, runner=self._runner, key_file=self._key_file, voices_lock=self._voices_lock),
+            }
+        if path == "/api/voices/design/save-remote":
+            return {
+                "POST": elevenlabs_routes.post_save_remote(env=self._env, runner=self._runner, launch_dir=self._launch_dir, workspace=self._workspace, key_file=self._key_file, voices_lock=self._voices_lock, preview_store=self._preview_store, timeout=self._elevenlabs_timeout),
             }
         if found := _PREVIEW_WAV_RE.fullmatch(path):
             return {"GET": design_routes.get_design_preview_wav(launch_dir=self._launch_dir, preview_id=found.group("id"), key_file=self._key_file, preview_store=self._preview_store)}
         if found := _VOICE_AUDIO_RE.fullmatch(path):
             return {"GET": _get_voice_audio(slug=found.group("slug"), env=self._env, key_file=self._key_file, voices_lock=self._voices_lock)}
+        if found := _VOICE_EL_UPLOAD_RE.fullmatch(path):
+            return {"POST": elevenlabs_routes.post_elevenlabs_upload(slug=found.group("slug"), env=self._env, runner=self._runner, launch_dir=self._launch_dir, workspace=self._workspace, key_file=self._key_file, voices_lock=self._voices_lock, preview_store=self._preview_store, timeout=self._elevenlabs_timeout)}
+        if found := _VOICE_EL_UNLINK_RE.fullmatch(path):
+            return {"POST": elevenlabs_routes.post_elevenlabs_unlink(slug=found.group("slug"), env=self._env, runner=self._runner, launch_dir=self._launch_dir, workspace=self._workspace, key_file=self._key_file, voices_lock=self._voices_lock, preview_store=self._preview_store, timeout=self._elevenlabs_timeout)}
+        if found := _VOICE_DELETE_RE.fullmatch(path):
+            return {"POST": elevenlabs_routes.post_voice_delete_remote(slug=found.group("slug"), env=self._env, runner=self._runner, launch_dir=self._launch_dir, workspace=self._workspace, key_file=self._key_file, voices_lock=self._voices_lock, preview_store=self._preview_store, timeout=self._elevenlabs_timeout)}
         if found := _VOICE_ITEM_RE.fullmatch(path):
             return {"DELETE": _delete_voice(slug=found.group("slug"), env=self._env, runner=self._runner, key_file=self._key_file, voices_lock=self._voices_lock)}
         raise KeyError(path)
@@ -280,8 +291,10 @@ class VoiceRoutes(Mapping[str, Mapping[str, Handler]]):
 def register_voice_routes(
     *, env: Mapping[str, str], runner: JobRunner, launch_dir: Path, workspace: Path,
     key_file: Path | None = None, voices_lock: threading.Lock | None = None, timeout: float = 120.0,
+    elevenlabs_timeout: float = design_routes.ELEVENLABS_VOICES_TIMEOUT_SECONDS,
 ) -> VoiceRoutes:
     return VoiceRoutes(
         env=env, runner=runner, launch_dir=launch_dir, workspace=workspace,
-        key_file=key_file, voices_lock=voices_lock if voices_lock is not None else threading.Lock(), timeout=timeout,
+        key_file=key_file, voices_lock=voices_lock if voices_lock is not None else threading.Lock(),
+        timeout=timeout, elevenlabs_timeout=elevenlabs_timeout,
     )

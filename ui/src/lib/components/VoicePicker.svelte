@@ -6,10 +6,13 @@
     OPENROUTER_CUSTOM_SENTINEL,
     VOICE_WORDS,
     cloningModeFor,
+    customVoiceOptionLabel,
     customVoicesOf,
     freeFormKey,
     freeFormVoiceField,
     isLocal,
+    isOpenRouterModelId,
+    presetTabLabel,
     providerOf,
     radioModels,
     voicesForModel
@@ -39,12 +42,19 @@
   const spec = $derived(providerOf(catalog, model.modelId));
   const modelVoices = $derived(voicesForModel(spec, model.modelId));
   const isCustomOpenRouter = $derived(model.modelId === OPENROUTER_CUSTOM_SENTINEL);
-  const cloningMode = $derived(cloningModeFor(spec, model.modelId));
+  const effectiveModelId = $derived(
+    model.modelId === OPENROUTER_CUSTOM_SENTINEL && isOpenRouterModelId(model.resolvedModelId)
+      ? model.resolvedModelId
+      : model.modelId
+  );
+  const cloningMode = $derived(cloningModeFor(spec, effectiveModelId));
+  const activeProviderMode = $derived(spec ? model.modeForProvider(spec.id) : 'preset');
   const customVoices = $derived(customVoicesOf(catalog));
   const usingCustomVoice = $derived(
-    cloningMode === 'only' || (cloningMode === 'both' && model.localHttpMode === 'clone')
+    cloningMode === 'only' || (cloningMode === 'both' && activeProviderMode === 'clone')
   );
   const presetError = $derived(model.presetVoiceError(catalog));
+  const customVoiceBlock = $derived(model.customVoiceBlockReason(catalog));
 </script>
 
 <fieldset class={PANEL}>
@@ -81,20 +91,20 @@
       />
       <p class="col-start-2 m-0 text-sm opacity-70">{VOICE_WORDS.openRouterModelIdHint}</p>
     {/if}
-    {#if cloningMode === 'both'}
+    {#if cloningMode === 'both' && spec !== null}
       <span class="text-sm">{VOICE_WORDS.voiceSource}</span>
       <SegmentedControl
-        value={model.localHttpMode}
+        value={activeProviderMode}
         onValueChange={(details) => {
           if (details.value === 'preset' || details.value === 'clone') {
-            model.localHttpMode = details.value;
+            model.setModeForProvider(spec.id, details.value, catalog);
           }
         }}
       >
         <SegmentedControl.Control>
           <SegmentedControl.Indicator />
           <SegmentedControl.Item value="preset" class="btn-sm">
-            <SegmentedControl.ItemText>{VOICE_WORDS.serverVoice}</SegmentedControl.ItemText>
+            <SegmentedControl.ItemText>{presetTabLabel(spec.id)}</SegmentedControl.ItemText>
             <SegmentedControl.ItemHiddenInput />
           </SegmentedControl.Item>
           <SegmentedControl.Item value="clone" class="btn-sm">
@@ -110,11 +120,17 @@
         <div class="flex items-center gap-2">
           <select id="voice-custom" class="select flex-1" bind:value={model.customVoiceSlug}>
             {#each customVoices as voice (voice.slug)}
-              <option value={voice.slug}>{voice.name} (custom:{voice.slug})</option>
+              <option value={voice.slug}>{customVoiceOptionLabel(voice, spec?.id ?? null)}</option>
             {/each}
           </select>
           <a href="/voices" class="anchor shrink-0 text-sm">{VOICE_WORDS.manageVoices}</a>
         </div>
+        {#if customVoiceBlock === 'not_linked' || customVoiceBlock === 'out_of_sync'}
+          <p class="col-start-2 m-0 text-sm text-error-600-400" role="alert">
+            {customVoiceBlock === 'not_linked' ? VOICE_WORDS.elevenLabsVoiceNotLinked : VOICE_WORDS.elevenLabsVoiceOutOfSync}
+            <a href="/voices" class="anchor ml-1">{VOICE_WORDS.openVoices}</a>
+          </p>
+        {/if}
       {:else}
         <span class="text-sm">{VOICE_WORDS.voice}</span>
         <p class="m-0 text-sm opacity-80">
