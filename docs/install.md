@@ -99,7 +99,7 @@ For all voice packs (`kokoro`, `kitten`, `piper`, `pocket`, custom ONNX) and OS 
 
 ## Next
 
-Add your voice-provider keys inside SceneVoice, then follow the screens. The script rules are in the [script guide](script-format.md). What changed in each release is in the [release notes](release-notes.md).
+Add your voice-provider keys inside SceneVoice (or skip keys if you installed `scenevoice-local`), then follow the screens. The script rules are in the [script guide](script-format.md). What changed in each release is in the [release notes](release-notes.md).
 
 ## Uninstall
 

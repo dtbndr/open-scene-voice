@@ -36,6 +36,6 @@ Neither path reads saved provider keys or falls back to hosted providers.
 | `src/scenevoice/` | Core Python package (CLI commands, provider registry, alignment, OTIO packing, Voice Library, local web server) |
 | `ui/` | Local Web Studio SvelteKit frontend (built into the `scenevoice` wheel) |
 | `packages/scenevoice-local/` | Optional offline companion package (ONNX TTS packs, cloning, Whisper ASR) |
-| `site/` | Public static marketing site (`voiceyourscenes.com`) |
+| `site/` | Public website (`voiceyourscenes.com`) |
 | `docs/` | User-facing guides (`install.md`, `script-format.md`, `local-tools.md`, `cli.md`, `release-notes.md`) and this overview |
 | `tests/` | Authoritative behavioral and security test suite (all tests run offline using fixtures) |

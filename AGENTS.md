@@ -1,4 +1,4 @@
-# SceneVoice CLI
+# SceneVoice
 
 Concise guardrails for working in this repo; see `SPEC.md` for the product boundary.
 
@@ -24,11 +24,6 @@ Lint and typecheck (both must stay clean; mypy covers `src/` and `packages/scene
 - Secrets live in `.env`. Never commit `.env`; keep `.env.example` current.
 - **Hosted TTS calls cost quota.** Never call a provider API in tests or while debugging unrelated code; use fixtures.
 - Keep the product small: support the CLI and the local web client; avoid features and formats that no editor has asked for.
-
-## Terminology and priorities
-
-- `P0`-`P3` are reserved exclusively for priority/severity grades.
-- Never use `P` as a phase prefix. Write `Phase 1, Milestone 3, Workstream 1` in prose and `Phase1-M3-WS1` as a compact identifier.
 
 ## Contract lifecycle
 

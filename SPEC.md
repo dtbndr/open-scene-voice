@@ -12,7 +12,7 @@ A scene-marked script becomes a pack folder (`DIR`) holding:
 - `audio/` — ordered per-scene WAV files that the timeline links to;
 - `scene_manifest.csv` — the clips and the same scene and line markers, as a fallback for editors without timeline import.
 
-The Resolve timeline is the primary product; the WAVs and manifest are both its inputs and the fallback for other editors. Line markers rely on `DIR/line_timings.json` written beforehand by `scenevoice align`; `pack` never calls `align` and writes scene markers only when timings are missing or stale.
+Every pack includes ordered per-scene WAVs and `scene_manifest.csv` for any editor, plus `resolve_timeline.otio` for one-step DaVinci Resolve import when `--editor resolve` is passed. Line markers rely on `DIR/line_timings.json` written beforehand by `scenevoice align`; `pack` never calls `align` and writes scene markers only when timings are missing or stale.
 
 ### `scene_manifest.csv`
 
