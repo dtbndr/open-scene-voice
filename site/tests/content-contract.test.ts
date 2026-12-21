@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -13,14 +13,12 @@ import {
   CONTACT_MAILTO_URL,
   GITHUB_INSTALL_GUIDE_URL,
   GITHUB_REPO_URL,
-  PHONE_DISPLAY,
-  PHONE_TEL_URL,
-  SCENEVOICE_WHEEL_URL,
-  WHATSAPP_URL
+  SCENEVOICE_WHEEL_URL
 } from '../src/lib/links';
 
 const testsDir = dirname(fileURLToPath(import.meta.url));
 const siteSrcDir = resolve(testsDir, '../src');
+const siteStaticDir = resolve(testsDir, '../static');
 const installDocPath = resolve(testsDir, '../../docs/install.md');
 
 function extractSectionCodeBlocks(markdown: string, headingPrefix: string): string[] {
@@ -85,7 +83,7 @@ describe('P0/P1 landing page content contracts', () => {
     expect(INSTALL_STEPS[3]?.commands.windows).toBe(step4Blocks[0]);
   });
 
-  it('P0: exposes required MIT + brand/copy/media notice, GitHub, WhatsApp, email, and AI-voice disclosure from links.ts', () => {
+  it('P0: exposes required MIT + brand/copy/media notice, GitHub, email, AI-voice disclosure, and favicon', () => {
     expect(SITE_NOTICES.licenseNotice).toMatch(/\bMIT\b/);
     expect(SITE_NOTICES.licenseNotice).toMatch(/SceneVoice/);
     expect(SITE_NOTICES.licenseNotice).toMatch(/Voice Your Scenes/);
@@ -93,24 +91,31 @@ describe('P0/P1 landing page content contracts', () => {
     expect(SITE_NOTICES.aiVoiceDisclosure).toBe('Voices are AI-generated.');
 
     expect(SITE_NOTICES.githubUrl).toBe(GITHUB_REPO_URL);
-    expect(SITE_NOTICES.whatsappUrl).toBe(WHATSAPP_URL);
-    expect(SITE_NOTICES.phoneDisplay).toBe(PHONE_DISPLAY);
-    expect(SITE_NOTICES.phoneTelUrl).toBe(PHONE_TEL_URL);
     expect(SITE_NOTICES.contactEmail).toBe(CONTACT_EMAIL);
     expect(SITE_NOTICES.contactMailtoUrl).toBe(CONTACT_MAILTO_URL);
     expect(LOCAL_COMPANION_CALLOUT.docsUrl).toBe(GITHUB_INSTALL_GUIDE_URL);
 
     expect(FAQ_ENTRIES.length).toBeGreaterThanOrEqual(6);
     expect(FAQ_ENTRIES.length).toBeLessThanOrEqual(7);
+    const serviceFaq = FAQ_ENTRIES.find((entry) => entry.id === 'service');
+    expect(serviceFaq?.answer).toContain(CONTACT_EMAIL);
+
+    expect(existsSync(join(siteStaticDir, 'favicon.svg'))).toBe(true);
+    const appHtml = readFileSync(join(siteSrcDir, 'app.html'), 'utf8');
+    expect(appHtml).toContain('href="/favicon.svg"');
+    expect(appHtml).not.toContain('href="data:,"');
   });
 
-  it('P1: contains zero banned legacy claims across site/src/', () => {
+  it('P1: contains zero banned legacy claims, WhatsApp/phone links, or #paths references across site/src/', () => {
     const banned: Array<[string, RegExp]> = [
       ['Premiere Pro', /Premiere Pro/i],
       ['Final Cut Pro', /Final Cut Pro/i],
       ['/sample/', /\/sample\//i],
       ['/ops', /\/ops(?:\/|['"`\s?#]|$)/i],
-      ['/api/intake', /\/api\/intake/i]
+      ['/api/intake', /\/api\/intake/i],
+      ['WhatsApp', /whatsapp|wa\.me/i],
+      ['Phone number', /72045|tel:/i],
+      ['#paths anchor', /#paths\b/i]
     ];
 
     const hits: string[] = [];

@@ -2,9 +2,9 @@
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import Check from '@lucide/svelte/icons/check';
   import Download from '@lucide/svelte/icons/download';
+  import ExternalLink from '@lucide/svelte/icons/external-link';
   import FaqSection from '$lib/components/FaqSection.svelte';
   import InstallSection from '$lib/components/InstallSection.svelte';
-  import PathsComparison from '$lib/components/PathsComparison.svelte';
   import ResolveDemo from '$lib/components/ResolveDemo.svelte';
   import SiteFooter from '$lib/components/SiteFooter.svelte';
   import SiteNav from '$lib/components/SiteNav.svelte';
@@ -14,7 +14,7 @@
 
   const pageTitle = 'SceneVoice — Script to DaVinci Resolve voiceover timeline';
   const pageDescription =
-    'Open-source MIT local Web Studio & CLI (plus done-for-you service) that turns a scene-marked creator script into a DaVinci Resolve voiceover timeline with linked WAVs and scene/line markers.';
+    'Open-source MIT local Web Studio & CLI that turns a scene-marked creator script into a DaVinci Resolve voiceover timeline with linked WAVs and scene/line markers.';
   const ogImageUrl = `${CANONICAL_URL}/img/scene-1.webp`;
 </script>
 
@@ -63,9 +63,14 @@
 
           <a
             href={HERO.secondaryCta.href}
+            target={HERO.secondaryCta.external ? '_blank' : undefined}
+            rel={HERO.secondaryCta.external ? 'noopener noreferrer' : undefined}
             class="btn btn-lg preset-outlined-surface-500 gap-2"
           >
             <span>{HERO.secondaryCta.label}</span>
+            {#if HERO.secondaryCta.external}
+              <ExternalLink size={16} aria-hidden="true" />
+            {/if}
           </a>
         </div>
       </div>
@@ -141,15 +146,21 @@
       <ol class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" role="list">
         {#each WORKFLOW_STAGES as stage, index (stage.id)}
           <li
-            class="flex flex-col justify-between gap-3 rounded-container border border-surface-700 bg-surface-900/80 p-5"
+            class="flex min-w-0 flex-col justify-between gap-3 rounded-container border border-surface-700 bg-surface-900/80 p-5"
           >
-            <div class="space-y-2">
-              <div class="flex items-center justify-between gap-2">
-                <code class="rounded-base bg-surface-950 px-2 py-1 text-xs text-primary-300">
+            <div class="min-w-0 space-y-2">
+              <div class="flex min-w-0 items-start justify-between gap-2">
+                <code
+                  class="inline-block max-w-full whitespace-normal break-words rounded-base bg-surface-950 px-2 py-1 text-xs leading-snug text-primary-300"
+                >
                   {stage.command}
                 </code>
                 {#if index < WORKFLOW_STAGES.length - 1}
-                  <ArrowRight size={14} class="hidden text-surface-500 lg:block" aria-hidden="true" />
+                  <ArrowRight
+                    size={14}
+                    class="mt-1 hidden shrink-0 text-surface-500 lg:block"
+                    aria-hidden="true"
+                  />
                 {/if}
               </div>
               <h3 class="h5 text-surface-50">{stage.title}</h3>
@@ -161,16 +172,13 @@
 
       <div class="grid gap-4 md:grid-cols-2">
         {#each CAPABILITIES as cap (cap.title)}
-          <article class="rounded-container border border-surface-800 bg-surface-950/80 p-5">
+          <article class="min-w-0 rounded-container border border-surface-800 bg-surface-950/80 p-5">
             <h3 class="h5 text-surface-50">{cap.title}</h3>
             <p class="mt-2 text-sm leading-relaxed text-surface-300">{cap.description}</p>
           </article>
         {/each}
       </div>
     </section>
-
-    <!-- Side-by-side self-use vs done-for-you -->
-    <PathsComparison />
 
     <!-- Verbatim 4-step v0.8.0 install -->
     <InstallSection />

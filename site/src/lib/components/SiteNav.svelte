@@ -1,6 +1,7 @@
 <script lang="ts">
   import { AppBar } from '@skeletonlabs/skeleton-svelte';
   import { NAV_LINKS } from '$lib/content';
+  import { GITHUB_REPO_URL } from '$lib/links';
 
   let { showSectionLinks = true }: { showSectionLinks?: boolean } = $props();
 </script>
@@ -47,10 +48,12 @@
 
     <AppBar.Trail class="flex items-center gap-2.5">
       <a
-        href={showSectionLinks ? '#paths' : '/#paths'}
+        href={GITHUB_REPO_URL}
+        target="_blank"
+        rel="noopener noreferrer"
         class="btn btn-sm preset-outlined-surface-500 hidden sm:inline-flex"
       >
-        Done for you
+        GitHub
       </a>
       <a
         href={showSectionLinks ? '#install' : '/#install'}

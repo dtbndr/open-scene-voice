@@ -34,14 +34,6 @@
           Install guide
         </a>
         <a
-          href={SITE_NOTICES.whatsappUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          class="text-surface-300 underline-offset-4 transition hover:text-surface-50 hover:underline"
-        >
-          WhatsApp {SITE_NOTICES.phoneDisplay}
-        </a>
-        <a
           href={SITE_NOTICES.contactMailtoUrl}
           class="text-surface-300 underline-offset-4 transition hover:text-surface-50 hover:underline"
         >

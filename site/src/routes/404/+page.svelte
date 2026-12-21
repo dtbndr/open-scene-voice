@@ -18,8 +18,8 @@
     </p>
     <h1 class="h1 mt-2 text-surface-50">Page not found</h1>
     <p class="mt-4 text-base leading-relaxed text-surface-300">
-      That page does not exist on Voice Your Scenes. Head back to the home page to install
-      SceneVoice or request a free sample scene.
+      That page does not exist on Voice Your Scenes. Head back to the home page to explore the
+      Resolve demo, audition voices, or install SceneVoice.
     </p>
     <a class="btn preset-filled-primary-500 mt-8 gap-2" href="/">
       <ArrowLeft size={16} aria-hidden="true" />
