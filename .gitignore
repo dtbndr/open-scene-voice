@@ -11,3 +11,9 @@ build/
 .coverage
 /src/scenevoice/web/static/
 /ui/static/
+/site/node_modules/
+/site/.svelte-kit/
+/site/build/
+/site/.wrangler/
+/site/.dev.vars
+/site/.env
