@@ -39,8 +39,6 @@ This writes `out/resolve_timeline.otio` (ready to import into DaVinci Resolve wi
 
 Source and issues live at <https://github.com/dtbndr/open-scene-voice>. Contributions are welcome — open an issue, start a discussion, or send a pull request.
 
-## License and names
+## License
 
-The code is licensed under the [MIT License](LICENSE). "SceneVoice" and "Voice Your Scenes", along with associated brand assets and marketing copy, are the marks and property of Abhishek Mukherjee; the license covers the code only and grants no rights to those names, brand assets, or marketing copy.
-
-The optional `scenevoice-local` companion package (`packages/scenevoice-local/`) is also MIT-licensed, and depends at runtime on third-party packages under GPL-3.0 (`phonemizer-fork` and `espeakng-loader`).
+[MIT License](LICENSE). The optional `scenevoice-local` package (`packages/scenevoice-local/`) is also MIT-licensed and depends at runtime on third-party GPL-3.0 packages (`phonemizer-fork` and `espeakng-loader`).
