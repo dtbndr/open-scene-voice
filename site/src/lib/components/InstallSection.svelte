@@ -87,15 +87,15 @@
 
   <p class="sr-only" aria-live="polite">{copyAnnouncement}</p>
 
-  <ol class="grid gap-4 md:grid-cols-2" role="list">
+  <ol class="grid grid-cols-1 gap-4 md:grid-cols-2" role="list">
     {#each INSTALL_STEPS as step (step.number)}
       {@const command = step.commands[platform]}
       {@const key = `step-${step.number}`}
       {@const isCopied = copiedKey === key}
-      <li class="flex flex-col justify-between gap-4 rounded-container border border-surface-700 bg-surface-900/80 p-5">
-        <div class="space-y-3">
+      <li class="flex min-w-0 flex-col justify-between gap-4 rounded-container border border-surface-700 bg-surface-900/80 p-5">
+        <div class="min-w-0 space-y-3">
           <div class="flex items-center justify-between gap-3">
-            <div class="flex items-center gap-2.5">
+            <div class="flex min-w-0 items-center gap-2.5">
               <span
                 class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary-500/15 font-mono text-xs font-semibold text-primary-400 ring-1 ring-primary-500/40"
               >
@@ -103,10 +103,10 @@
               </span>
               <h3 class="h5 text-surface-50">{step.title}</h3>
             </div>
-            <span class="font-mono text-xs text-surface-400">{step.subtitle}</span>
+            <span class="shrink-0 font-mono text-xs text-surface-400">{step.subtitle}</span>
           </div>
 
-          <div class="flex items-start gap-2 rounded-base border border-surface-800 bg-surface-950 p-3">
+          <div class="flex min-w-0 items-start gap-2 rounded-base border border-surface-800 bg-surface-950 p-3">
             <pre class="min-w-0 flex-1 overflow-x-auto text-xs leading-relaxed text-surface-100 sm:text-sm"><code>{command}</code></pre>
             <button
               type="button"
@@ -134,7 +134,7 @@
 
   <!-- Optional offline local companion callout -->
   <aside
-    class="space-y-4 rounded-container border border-surface-700 bg-surface-950/80 p-5 sm:p-6"
+    class="min-w-0 space-y-4 rounded-container border border-surface-700 bg-surface-950/80 p-5 sm:p-6"
     aria-label="Optional offline local companion"
   >
     <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -167,7 +167,7 @@
       </div>
     </div>
 
-    <div class="flex items-start gap-2 rounded-base border border-surface-800 bg-surface-900/90 p-3">
+    <div class="flex min-w-0 items-start gap-2 rounded-base border border-surface-800 bg-surface-900/90 p-3">
       <pre class="min-w-0 flex-1 overflow-x-auto text-xs leading-relaxed text-surface-100 sm:text-sm"><code>{LOCAL_COMPANION_CALLOUT.commands[platform]}</code></pre>
       <button
         type="button"
