@@ -37,12 +37,11 @@ This writes `out/resolve_timeline.otio` (ready to import into DaVinci Resolve wi
 - [`SPEC.md`](SPEC.md) — product boundary and manifest specification
 - [`docs/architecture.md`](docs/architecture.md) — how the CLI stages, web server, and UI fit together
 - [`AGENTS.md`](AGENTS.md) — setup, lint/typecheck, and contributor guidelines
-- [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) — community standards
 - [`SECURITY.md`](SECURITY.md) — security scope and vulnerability reporting
 
 ## Contributing
 
-Source and issues live at <https://github.com/dtbndr/open-scene-voice>. Contributions are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) before opening an issue, starting a discussion, or sending a pull request.
+Source and issues live at <https://github.com/dtbndr/open-scene-voice>. Contributions are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening an issue, starting a discussion, or sending a pull request.
 
 ## License
 

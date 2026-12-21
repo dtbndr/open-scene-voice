@@ -63,7 +63,6 @@ npm run check && npm run check:security && npm test && npm run build
 - Never commit `.env`, API keys, or other secrets (keep `.env.example` updated if you add a new environment variable).
 - By submitting a pull request, you agree that your contributions are licensed under the project's [MIT License](LICENSE).
 
-## Community and security
+## Security
 
-- All participation is governed by our [Code of Conduct](CODE_OF_CONDUCT.md).
-- To report a security vulnerability, follow [`SECURITY.md`](SECURITY.md) rather than opening a public issue.
+To report a security vulnerability, follow [`SECURITY.md`](SECURITY.md) rather than opening a public issue.
