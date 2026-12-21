@@ -1,5 +1,7 @@
 # SceneVoice
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 A local open-source AI voiceover studio (Web Studio and CLI) for scripted video. Write scene-marked scripts, audition, clone, or design voices offline or with your own API keys, revise individual scenes without redoing the video, and export ordered per-scene WAVs, synced scene and line markers (`scene_manifest.csv`), and one-step DaVinci Resolve timelines (`resolve_timeline.otio`).
 
 MIT-licensed — see [voiceyourscenes.com](https://voiceyourscenes.com) for demos and voice samples, and [`SPEC.md`](SPEC.md) for the product boundary.
@@ -31,13 +33,16 @@ This writes `out/resolve_timeline.otio` (ready to import into DaVinci Resolve wi
 - [Release notes](docs/release-notes.md) — user-facing changes by version
 
 **For contributors**
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — development setup, checks, and pull request workflow
 - [`SPEC.md`](SPEC.md) — product boundary and manifest specification
 - [`docs/architecture.md`](docs/architecture.md) — how the CLI stages, web server, and UI fit together
 - [`AGENTS.md`](AGENTS.md) — setup, lint/typecheck, and contributor guidelines
+- [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) — community standards
+- [`SECURITY.md`](SECURITY.md) — security scope and vulnerability reporting
 
 ## Contributing
 
-Source and issues live at <https://github.com/dtbndr/open-scene-voice>. Contributions are welcome — open an issue, start a discussion, or send a pull request.
+Source and issues live at <https://github.com/dtbndr/open-scene-voice>. Contributions are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) before opening an issue, starting a discussion, or sending a pull request.
 
 ## License
 
