@@ -8,5 +8,6 @@ build/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.coverage
 /src/scenevoice/web/static/
 /ui/static/

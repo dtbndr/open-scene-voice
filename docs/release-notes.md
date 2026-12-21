@@ -2,6 +2,13 @@
 
 Changes that users of the `scenevoice` command will notice. Backward compatibility is not kept between releases; anything that changes how you run a command is listed here.
 
+## Unreleased
+
+### Changed
+
+- Relicensed `scenevoice` and `scenevoice-local` from GNU AGPL-3.0-only to the MIT License (code only; "SceneVoice", "Voice Your Scenes", brand assets, and marketing copy remain reserved). The optional `scenevoice-local` companion package depends at runtime on third-party GPL-3.0 packages (`phonemizer-fork`, `espeakng-loader`).
+- Retired the Contributor License Agreement requirement for pull requests.
+
 ## 0.8.0 (2026-12-20)
 
 ### New

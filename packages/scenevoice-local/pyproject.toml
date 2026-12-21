@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "scenevoice-local"
 version = "0.8.0"
 requires-python = ">=3.12"
-license = "AGPL-3.0-only"
+license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
     "sherpa-onnx>=2.0,<3",
