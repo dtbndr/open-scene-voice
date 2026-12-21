@@ -11,6 +11,7 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:security": "node scripts/check-security.mjs",
     "test": "vitest run",
+    "deploy": "wrangler deploy",
     "dev": "vite dev",
     "preview": "vite preview"
   },
@@ -29,6 +30,7 @@
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "vite": "8.3.8",
-    "vitest": "5.1.1"
+    "vitest": "5.1.1",
+    "wrangler": "4.152.0"
   }
 }

@@ -15,6 +15,12 @@ const config = {
     paths: { relative: false },
     prerender: {
       entries: ['*', '/404']
+    },
+    typescript: {
+      config: (config) => {
+        config.include = [...(config.include ?? []), '../worker/**/*.ts'];
+        return config;
+      }
     }
   }
 };
