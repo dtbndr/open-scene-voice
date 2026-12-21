@@ -23,7 +23,19 @@
 
   const player = createVoicePlayer(untrack(() => coordinator));
   let audioEl = $state<HTMLAudioElement | undefined>(undefined);
-  let activeSrc = $state('');
+  let activeSrc = '';
+  let syncedRevision = -1;
+  let playRequestId = 0;
+
+  function isAbortError(err: unknown): boolean {
+    return (
+      (err instanceof Error && err.name === 'AbortError') ||
+      (typeof err === 'object' &&
+        err !== null &&
+        'name' in err &&
+        (err as { name?: unknown }).name === 'AbortError')
+    );
+  }
 
   $effect(() => {
     const el = audioEl;
@@ -36,24 +48,33 @@
     const loaded = player.loaded;
     const playing = player.playing;
     const nextPath = player.audioPath;
+    const revision = player.clipRevision;
 
     if (!el || !loaded) return;
 
-    if (activeSrc !== nextPath) {
-      activeSrc = nextPath;
-      el.src = nextPath;
+    if (activeSrc !== nextPath || syncedRevision !== revision) {
+      syncedRevision = revision;
+      if (activeSrc !== nextPath) {
+        activeSrc = nextPath;
+        el.src = nextPath;
+      }
       el.currentTime = 0;
     }
 
     if (playing) {
+      const requestId = ++playRequestId;
       const promise = el.play();
       if (promise && typeof promise.catch === 'function') {
-        promise.catch(() => {
+        promise.catch((err) => {
+          if (requestId !== playRequestId || isAbortError(err)) return;
           player.pause();
         });
       }
-    } else if (!el.paused) {
-      el.pause();
+    } else {
+      ++playRequestId;
+      if (!el.paused) {
+        el.pause();
+      }
     }
   });
 
@@ -245,6 +266,7 @@
               min={0}
               max={Math.max(player.durationSec, 1)}
               step={0.1}
+              disabled={!player.loaded}
               aria-label={['Seek within scene']}
               onValueChange={(details) => handleSeek(details.value[0] ?? 0)}
             >

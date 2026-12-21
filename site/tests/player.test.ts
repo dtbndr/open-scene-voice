@@ -211,4 +211,37 @@ describe('P0/P1 playback state machine', () => {
     unsubMute();
     player.destroy();
   });
+
+  it('P1: increments clipRevision and resets currentTimeSec on startCompare and paused active voice re-select', () => {
+    const coordinator = createMediaCoordinator();
+    const player = createVoicePlayer(coordinator);
+
+    expect(player.clipRevision).toBe(0);
+
+    // Start playing Voice 0 / Scene 1 and advance mid-clip
+    player.play();
+    const revAfterPlay = player.clipRevision;
+    expect(revAfterPlay).toBeGreaterThan(0);
+    player.updateTime(10);
+    expect(player.currentTimeSec).toBe(10);
+
+    // startCompare() while already on Voice 0 / Scene 1 must bump clipRevision and reset to 0
+    player.startCompare();
+    const revAfterCompare = player.clipRevision;
+    expect(revAfterCompare).toBeGreaterThan(revAfterPlay);
+    expect(player.currentTimeSec).toBe(0);
+    expect(player.compareMode).toBe(true);
+    expect(player.playing).toBe(true);
+
+    // Advance, pause, then re-select the paused active voice: must bump clipRevision and reset to 0
+    player.updateTime(8);
+    player.pause();
+    expect(player.playing).toBe(false);
+    player.selectVoice(0);
+    expect(player.clipRevision).toBeGreaterThan(revAfterCompare);
+    expect(player.currentTimeSec).toBe(0);
+    expect(player.playing).toBe(true);
+
+    player.destroy();
+  });
 });

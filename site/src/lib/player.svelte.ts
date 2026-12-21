@@ -23,6 +23,7 @@ export interface VoicePlayer {
   readonly loaded: boolean;
   readonly playing: boolean;
   readonly compareMode: boolean;
+  readonly clipRevision: number;
   readonly currentTimeSec: number;
   readonly durationSec: number;
   readonly volume: number;
@@ -98,6 +99,7 @@ export function createVoicePlayer(coordinator: MediaCoordinator = mediaCoordinat
   let loaded = $state(false);
   let playing = $state(false);
   let compareMode = $state(false);
+  let clipRevision = $state(0);
   let currentTimeSec = $state(0);
   let durationSec = $state(VOICES[0].durationsSec[0]);
   let volume = $state(0.8);
@@ -114,6 +116,7 @@ export function createVoicePlayer(coordinator: MediaCoordinator = mediaCoordinat
     voiceIndex = nextVoiceIndex;
     sceneIndex = nextSceneIndex;
     loaded = true;
+    clipRevision += 1;
     currentTimeSec = 0;
     durationSec = VOICES[nextVoiceIndex].durationsSec[nextSceneIndex];
     playing = autoplay;
@@ -143,6 +146,9 @@ export function createVoicePlayer(coordinator: MediaCoordinator = mediaCoordinat
     },
     get compareMode() {
       return compareMode;
+    },
+    get clipRevision() {
+      return clipRevision;
     },
     get currentTimeSec() {
       return currentTimeSec;
@@ -217,6 +223,7 @@ export function createVoicePlayer(coordinator: MediaCoordinator = mediaCoordinat
     previousScene() {
       compareMode = false;
       if (loaded && currentTimeSec > 3) {
+        clipRevision += 1;
         currentTimeSec = 0;
         return;
       }

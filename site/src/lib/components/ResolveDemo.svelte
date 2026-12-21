@@ -147,7 +147,7 @@
       aria-label="Screen demo: importing a scene pack into DaVinci Resolve with File, Import, Timeline. Five scene clips land on the Narration track with blue scene markers and green line markers, then the first scene plays with each line shown as a caption."
     ></video>
 
-    {#if mounted && !reducedMotion}
+    {#if mounted && !reducedMotion && !showNativeControls}
       <button
         type="button"
         class="btn btn-sm absolute right-3 bottom-3 gap-2 rounded-full border backdrop-blur-md {soundOn
