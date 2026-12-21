@@ -28,7 +28,7 @@ Changes that users of the `scenevoice` command will notice. Backward compatibili
 
 ### Changed
 
-- **Breaking (`voice.json`):** Voice Library metadata (`<voices_dir>/<slug>/voice.json`) now requires the `"elevenlabs"` field (`null` when unlinked, or `{"voice_id": "...", "ref_sha256": "..."}` when linked). Existing pre-M20 `voice.json` files without `"elevenlabs"` are rejected as corrupt; re-add those clips with `scenevoice voices add --force` (or add `"elevenlabs": null`).
+- **Breaking (`voice.json`):** Voice Library metadata (`<voices_dir>/<slug>/voice.json`) now requires the `"elevenlabs"` field (`null` when unlinked, or `{"voice_id": "...", "ref_sha256": "..."}` when linked). Existing pre-0.8.0 `voice.json` files without `"elevenlabs"` are rejected as corrupt; re-add those clips with `scenevoice voices add --force` (or add `"elevenlabs": null`).
 
 ## 0.7.0 (2026-12-16)
 

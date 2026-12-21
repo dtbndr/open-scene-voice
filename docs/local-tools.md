@@ -1,4 +1,4 @@
-<!-- Generated from ui/src/lib/tool-recipes.json by .venv/bin/python scripts/make_local_tools_doc.py. Do not edit by hand. -->
+<!-- Generated from ui/src/lib/tool-recipes.json by a maintainer script. Do not edit by hand. -->
 # Local voice and line-timing setup (optional)
 
 SceneVoice does not install tools itself. Run a setup command in your terminal, then verify with `scenevoice tools check` or click **Check again** on the **Local tools** page in `scenevoice web`.

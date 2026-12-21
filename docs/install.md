@@ -1,4 +1,3 @@
-<!-- Wording approved by the owner 2026-11-25; the WS50 slice B additions approved by the owner 2026-11-25 (after review); WS60 BYOLI wording approved by the owner 2026-12-04. -->
 # Install SceneVoice on Mac, Linux or Windows (experimental)
 
 This page is for people who do not write code. You will paste a few lines into a terminal. You do this once.
@@ -15,7 +14,6 @@ uv is a small helper program that installs SceneVoice and the right version of P
 
 On Mac or Linux:
 
-<!-- Owner approved this exact uv installer line on 2026-11-25. Agents never run it. -->
 ```
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
