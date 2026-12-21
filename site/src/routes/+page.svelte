@@ -1,25 +1,183 @@
 <script lang="ts">
-  import { CANONICAL_URL, GITHUB_INSTALL_GUIDE_URL, GITHUB_REPO_URL } from '$lib/links';
+  import ArrowRight from '@lucide/svelte/icons/arrow-right';
+  import Check from '@lucide/svelte/icons/check';
+  import Download from '@lucide/svelte/icons/download';
+  import FaqSection from '$lib/components/FaqSection.svelte';
+  import InstallSection from '$lib/components/InstallSection.svelte';
+  import PathsComparison from '$lib/components/PathsComparison.svelte';
+  import ResolveDemo from '$lib/components/ResolveDemo.svelte';
+  import SiteFooter from '$lib/components/SiteFooter.svelte';
+  import SiteNav from '$lib/components/SiteNav.svelte';
+  import VoiceSamplePlayer from '$lib/components/VoiceSamplePlayer.svelte';
+  import { CAPABILITIES, HERO, SITE_NOTICES, WORKFLOW_STAGES } from '$lib/content';
+  import { CANONICAL_URL } from '$lib/links';
+
+  const pageTitle = 'SceneVoice — Script to DaVinci Resolve voiceover timeline';
+  const pageDescription =
+    'Open-source MIT local Web Studio & CLI (plus done-for-you service) that turns a scene-marked creator script into a DaVinci Resolve voiceover timeline with linked WAVs and scene/line markers.';
+  const ogImageUrl = `${CANONICAL_URL}/img/scene-1.webp`;
 </script>
 
 <svelte:head>
-  <title>SceneVoice — Voice Your Scenes</title>
-  <meta
-    name="description"
-    content="Turn a scene-marked creator script into a DaVinci Resolve timeline with linked voiceover and scene markers."
-  />
+  <title>{pageTitle}</title>
+  <meta name="description" content={pageDescription} />
   <link rel="canonical" href={CANONICAL_URL} />
-  <meta property="og:title" content="SceneVoice — Voice Your Scenes" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content={pageTitle} />
+  <meta property="og:description" content={pageDescription} />
   <meta property="og:url" content={CANONICAL_URL} />
+  <meta property="og:image" content={ogImageUrl} />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content={pageTitle} />
+  <meta name="twitter:description" content={pageDescription} />
+  <meta name="twitter:image" content={ogImageUrl} />
 </svelte:head>
 
-<main class="mx-auto max-w-4xl px-6 py-16">
-  <h1 class="h1">SceneVoice</h1>
-  <p class="mt-4 text-surface-200">
-    Open-source local tool and done-for-you voiceover pipeline for DaVinci Resolve.
-  </p>
-  <div class="mt-6 flex flex-wrap gap-4">
-    <a class="btn preset-filled-primary-500" href={GITHUB_INSTALL_GUIDE_URL}>Install guide</a>
-    <a class="btn preset-outlined-surface-500" href={GITHUB_REPO_URL}>GitHub</a>
-  </div>
-</main>
+<div class="flex min-h-screen flex-col bg-surface-950 text-surface-50">
+  <SiteNav />
+
+  <main class="mx-auto w-full max-w-6xl flex-1 space-y-24 px-4 py-14 sm:px-6 sm:py-20">
+    <!-- Hero -->
+    <section class="space-y-8" aria-labelledby="hero-heading">
+      <div class="max-w-3xl space-y-5">
+        <p class="inline-flex items-center gap-2 rounded-full border border-primary-500/40 bg-primary-500/10 px-3.5 py-1 font-mono text-xs font-medium text-primary-300">
+          {HERO.eyebrow}
+        </p>
+
+        <h1
+          id="hero-heading"
+          class="text-4xl font-semibold tracking-tight text-surface-50 sm:text-5xl lg:text-6xl"
+        >
+          {HERO.headline}
+        </h1>
+
+        <p class="text-lg leading-relaxed text-surface-300 sm:text-xl">
+          {HERO.subheadline}
+        </p>
+
+        <div class="flex flex-wrap items-center gap-4 pt-2">
+          <a href={HERO.primaryCta.href} class="btn btn-lg preset-filled-primary-500 gap-2">
+            <Download size={18} aria-hidden="true" />
+            <span>{HERO.primaryCta.label}</span>
+          </a>
+
+          <a
+            href={HERO.secondaryCta.href}
+            class="btn btn-lg preset-outlined-surface-500 gap-2"
+          >
+            <span>{HERO.secondaryCta.label}</span>
+          </a>
+        </div>
+      </div>
+
+      <ul
+        class="grid gap-3 border-t border-surface-800 pt-6 text-sm text-surface-300 sm:grid-cols-2 lg:grid-cols-4"
+        role="list"
+      >
+        {#each HERO.highlights as item (item)}
+          <li class="flex items-center gap-2">
+            <Check size={16} class="shrink-0 text-primary-400" aria-hidden="true" />
+            <span>{item}</span>
+          </li>
+        {/each}
+      </ul>
+    </section>
+
+    <!-- DaVinci Resolve import demo -->
+    <section id="demo" class="scroll-mt-24 space-y-6" aria-labelledby="demo-heading">
+      <div class="max-w-2xl space-y-2">
+        <p class="font-mono text-xs uppercase tracking-wider text-primary-400">
+          DaVinci Resolve import
+        </p>
+        <h2 id="demo-heading" class="h2 text-surface-50">
+          One import. Clips, pauses, and markers already placed.
+        </h2>
+        <p class="text-base text-surface-300">
+          Import <code class="text-surface-100">resolve_timeline.otio</code> and start cutting
+          immediately — blue scene markers, green line markers, and linked per-scene WAVs land in
+          script order.
+        </p>
+      </div>
+
+      <ResolveDemo />
+    </section>
+
+    <!-- 5-voice, 5-scene audio sample player -->
+    <section id="samples" class="scroll-mt-24 space-y-6" aria-labelledby="samples-heading">
+      <div class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div class="max-w-2xl space-y-2">
+          <p class="font-mono text-xs uppercase tracking-wider text-primary-400">
+            Voice samples
+          </p>
+          <h2 id="samples-heading" class="h2 text-surface-50">
+            Audition 5 voices across 5 scenes
+          </h2>
+          <p class="text-base text-surface-300">
+            Switch voices mid-script, click any scene to jump, or compare Scene 1 across all five
+            voices in sequence.
+          </p>
+        </div>
+        <p class="font-mono text-xs text-surface-400">{SITE_NOTICES.aiVoiceDisclosure}</p>
+      </div>
+
+      <VoiceSamplePlayer />
+    </section>
+
+    <!-- Workflow & v0.8.0 capabilities -->
+    <section id="workflow" class="scroll-mt-24 space-y-10" aria-labelledby="workflow-heading">
+      <div class="max-w-2xl space-y-2">
+        <p class="font-mono text-xs uppercase tracking-wider text-primary-400">
+          Pipeline & capabilities
+        </p>
+        <h2 id="workflow-heading" class="h2 text-surface-50">
+          Four deterministic stages: plan → synth → align → pack
+        </h2>
+        <p class="text-base text-surface-300">
+          Every project runs the same local pipeline whether you click through Web Studio or script
+          it in your terminal.
+        </p>
+      </div>
+
+      <ol class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" role="list">
+        {#each WORKFLOW_STAGES as stage, index (stage.id)}
+          <li
+            class="flex flex-col justify-between gap-3 rounded-container border border-surface-700 bg-surface-900/80 p-5"
+          >
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <code class="rounded-base bg-surface-950 px-2 py-1 text-xs text-primary-300">
+                  {stage.command}
+                </code>
+                {#if index < WORKFLOW_STAGES.length - 1}
+                  <ArrowRight size={14} class="hidden text-surface-500 lg:block" aria-hidden="true" />
+                {/if}
+              </div>
+              <h3 class="h5 text-surface-50">{stage.title}</h3>
+              <p class="text-sm leading-relaxed text-surface-300">{stage.description}</p>
+            </div>
+          </li>
+        {/each}
+      </ol>
+
+      <div class="grid gap-4 md:grid-cols-2">
+        {#each CAPABILITIES as cap (cap.title)}
+          <article class="rounded-container border border-surface-800 bg-surface-950/80 p-5">
+            <h3 class="h5 text-surface-50">{cap.title}</h3>
+            <p class="mt-2 text-sm leading-relaxed text-surface-300">{cap.description}</p>
+          </article>
+        {/each}
+      </div>
+    </section>
+
+    <!-- Side-by-side self-use vs done-for-you -->
+    <PathsComparison />
+
+    <!-- Verbatim 4-step v0.8.0 install -->
+    <InstallSection />
+
+    <!-- Skeleton Accordion FAQ -->
+    <FaqSection />
+  </main>
+
+  <SiteFooter />
+</div>
