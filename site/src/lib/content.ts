@@ -71,16 +71,16 @@ export const NAV_LINKS: readonly { label: string; href: string }[] = [
 
 export const HERO: HeroContent = {
   eyebrow: `Open Source · MIT License · v${WHEEL_VERSION}`,
-  headline: 'Script to DaVinci Resolve voiceover timeline',
+  headline: 'Your local AI voiceover studio for scripted video',
   subheadline:
-    'Turn a scene-marked creator script into a ready-to-import DaVinci Resolve timeline with linked per-scene WAVs, scene markers, and line markers. Run the local Web Studio or CLI free on your own machine — offline or with your own API keys.',
+    'Write scene-marked scripts, audition, clone, or design voices, and export per-scene WAVs with synced markers and ready-to-import timelines. Run the Web Studio or CLI free on your own machine — offline with local models or with your own API keys.',
   primaryCta: { label: 'Install free', href: '#install' },
   secondaryCta: { label: 'View on GitHub', href: GITHUB_REPO_URL, external: true },
   highlights: [
     'Local Web Studio + CLI',
-    'Offline voices & cloning or BYOK',
-    'One-step DaVinci Resolve .otio import',
-    'Re-voice 1 scene without redoing the video'
+    'Offline voices, cloning & Voice Design',
+    'BYOK cloud models (OpenRouter, ElevenLabs, Deepgram)',
+    '1-scene revisions + timeline & marker export'
   ]
 };
 
@@ -233,13 +233,12 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     id: 'license',
     question: 'Is SceneVoice really free and open source?',
     answer:
-      'Yes. The SceneVoice CLI, local Web Studio, and scenevoice-local companion are MIT-licensed on GitHub, and everything runs locally on your computer. The "SceneVoice" and "Voice Your Scenes" names, brand assets, demo media, and marketing copy remain reserved.'
+      'Yes. The SceneVoice CLI, local Web Studio, and scenevoice-local companion are MIT-licensed on GitHub, and everything runs locally on your computer. The "SceneVoice" and "Voice Your Scenes" names, brand assets, demo media, and site copy remain reserved.'
   }
 ];
 
 export const SITE_NOTICES: SiteNotices = {
-  licenseNotice:
-    'SceneVoice code is open source under the MIT License. "SceneVoice" and "Voice Your Scenes", along with associated brand assets, demo media, and marketing copy, are reserved and not covered by the MIT License.',
+  licenseNotice: 'MIT-licensed code · Brand names and site media reserved',
   aiVoiceDisclosure: 'Voices are AI-generated.',
   githubUrl: GITHUB_REPO_URL,
   contactEmail: CONTACT_EMAIL,

@@ -85,10 +85,14 @@ describe('P0/P1 landing page content contracts', () => {
 
   it('P0: exposes required MIT + brand/copy/media notice, GitHub, email, AI-voice disclosure, and favicon', () => {
     expect(SITE_NOTICES.licenseNotice).toMatch(/\bMIT\b/);
-    expect(SITE_NOTICES.licenseNotice).toMatch(/SceneVoice/);
-    expect(SITE_NOTICES.licenseNotice).toMatch(/Voice Your Scenes/);
-    expect(SITE_NOTICES.licenseNotice).toMatch(/brand|copy|media/i);
+    expect(SITE_NOTICES.licenseNotice).toMatch(/brand|media/i);
     expect(SITE_NOTICES.aiVoiceDisclosure).toBe('Voices are AI-generated.');
+
+    const licenseFaq = FAQ_ENTRIES.find((entry) => entry.id === 'license');
+    expect(licenseFaq?.answer).toMatch(/\bMIT\b/);
+    expect(licenseFaq?.answer).toMatch(/SceneVoice/);
+    expect(licenseFaq?.answer).toMatch(/Voice Your Scenes/);
+    expect(licenseFaq?.answer).toMatch(/brand|copy|media/i);
 
     expect(SITE_NOTICES.githubUrl).toBe(GITHUB_REPO_URL);
     expect(SITE_NOTICES.contactEmail).toBe(CONTACT_EMAIL);

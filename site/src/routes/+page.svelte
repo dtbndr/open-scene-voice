@@ -12,9 +12,9 @@
   import { CAPABILITIES, HERO, SITE_NOTICES, WORKFLOW_STAGES } from '$lib/content';
   import { CANONICAL_URL } from '$lib/links';
 
-  const pageTitle = 'SceneVoice — Script to DaVinci Resolve voiceover timeline';
+  const pageTitle = 'SceneVoice — Local open-source AI voiceover studio';
   const pageDescription =
-    'Open-source MIT local Web Studio & CLI that turns a scene-marked creator script into a DaVinci Resolve voiceover timeline with linked WAVs and scene/line markers.';
+    'Open-source MIT local AI voiceover studio (Web Studio & CLI) for scripted video — offline voices, cloning & Voice Design, BYOK cloud models, 1-scene revisions, and editor-ready WAVs, markers, and DaVinci Resolve timelines.';
   const ogImageUrl = `${CANONICAL_URL}/img/scene-1.webp`;
 </script>
 
@@ -88,19 +88,19 @@
       </ul>
     </section>
 
-    <!-- DaVinci Resolve import demo -->
+    <!-- Editor-ready export demo -->
     <section id="demo" class="scroll-mt-24 space-y-6" aria-labelledby="demo-heading">
       <div class="max-w-2xl space-y-2">
         <p class="font-mono text-xs uppercase tracking-wider text-primary-400">
-          DaVinci Resolve import
+          Editor-ready export
         </p>
         <h2 id="demo-heading" class="h2 text-surface-50">
-          One import. Clips, pauses, and markers already placed.
+          Per-scene WAVs, timed markers, and one-step timeline import.
         </h2>
         <p class="text-base text-surface-300">
-          Import <code class="text-surface-100">resolve_timeline.otio</code> and start cutting
-          immediately — blue scene markers, green line markers, and linked per-scene WAVs land in
-          script order.
+          Export ordered per-scene WAVs and <code class="text-surface-100">scene_manifest.csv</code>
+          for any editor — or import <code class="text-surface-100">resolve_timeline.otio</code> into
+          DaVinci Resolve in one step with clips, pauses, and scene/line markers already placed.
         </p>
       </div>
 

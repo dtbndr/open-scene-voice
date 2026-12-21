@@ -4,15 +4,11 @@
 </script>
 
 <footer class="border-t border-surface-800 bg-surface-950/90">
-  <div class="mx-auto max-w-6xl space-y-6 px-4 py-12 sm:px-6">
-    <div class="flex flex-col gap-6 md:flex-row md:items-start md:justify-between">
-      <div class="max-w-xl space-y-2">
-        <p class="text-base font-semibold text-surface-50">VoiceYourScenes · SceneVoice</p>
-        <p class="text-sm leading-relaxed text-surface-300">
-          {SITE_NOTICES.licenseNotice}
-        </p>
-        <p class="font-mono text-xs text-surface-400">
-          {SITE_NOTICES.aiVoiceDisclosure}
+  <div class="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+    <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+      <div class="max-w-2xl">
+        <p class="text-xs leading-relaxed text-surface-400">
+          <span class="font-medium text-surface-200">SceneVoice</span> · {SITE_NOTICES.licenseNotice} · {SITE_NOTICES.aiVoiceDisclosure}
         </p>
       </div>
 

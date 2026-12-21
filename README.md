@@ -1,8 +1,8 @@
 # SceneVoice
 
-A local Web Studio and CLI that turns a scene-marked script into a DaVinci Resolve timeline with linked per-scene audio, scene and line markers, and a `scene_manifest.csv` fallback for other editors.
+A local open-source AI voiceover studio (Web Studio and CLI) for scripted video. Write scene-marked scripts, audition, clone, or design voices offline or with your own API keys, revise individual scenes without redoing the video, and export ordered per-scene WAVs, synced scene and line markers (`scene_manifest.csv`), and one-step DaVinci Resolve timelines (`resolve_timeline.otio`).
 
-Open source under the MIT License for video creators and editors — see [voiceyourscenes.com](https://voiceyourscenes.com) for demos and voice samples, and [`SPEC.md`](SPEC.md) for the product boundary.
+MIT-licensed — see [voiceyourscenes.com](https://voiceyourscenes.com) for demos and voice samples, and [`SPEC.md`](SPEC.md) for the product boundary.
 
 ## CLI pipeline
 
