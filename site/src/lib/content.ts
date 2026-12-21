@@ -163,7 +163,7 @@ export const WORKFLOW_STAGES: readonly WorkflowStage[] = [
   },
   {
     id: 'pack',
-    command: 'scenevoice pack --editor resolve',
+    command: 'scenevoice pack',
     title: '4. Pack timeline',
     description:
       'Writes resolve_timeline.otio with linked per-scene WAVs, scene and line markers, plus scene_manifest.csv.'
