@@ -1,10 +1,12 @@
 # SceneVoice
 
-A local CLI that turns a scene-marked creator script into a DaVinci Resolve timeline with the voiceover linked, scene and line markers set, and a `scene_manifest.csv` for editors we do not support. Open source under the MIT License for self-use by video creators and editors; it also supports the done-for-you [Voice Your Scenes](https://voiceyourscenes.com) service. The product boundary is in [`SPEC.md`](SPEC.md).
+A local Web Studio and CLI that turns a scene-marked script into a DaVinci Resolve timeline with linked per-scene audio, scene and line markers, and a `scene_manifest.csv` fallback for other editors.
 
-## Usage
+Open source under the MIT License for video creators and editors — see [voiceyourscenes.com](https://voiceyourscenes.com) for demos and voice samples, and [`SPEC.md`](SPEC.md) for the product boundary.
 
-The pipeline is `plan`, `synth`, `align`, `pack`, run in that order. Keep the plan file: `synth`, `align` and `pack` all read it. The other commands (`beats`, `keys`, `speak`, `tools`, `voices`, `web`) are in the [command reference](docs/cli.md).
+## CLI pipeline
+
+Run `plan`, `synth`, `align`, and `pack` in order. Keep `plan.json` — `synth`, `align`, and `pack` all read it.
 
 ```bash
 scenevoice plan sample/scripts/short.md > plan.json
@@ -13,24 +15,29 @@ scenevoice align plan.json out
 scenevoice pack plan.json out --editor resolve
 ```
 
-The result in `out/` is a DaVinci Resolve timeline (`resolve_timeline.otio`) with the scene audio linked, scene markers and line markers, ready to import in one step, plus `scene_manifest.csv` for editors we do not support.
+This writes `out/resolve_timeline.otio` (ready to import into DaVinci Resolve with linked audio, scene markers, and line markers) alongside `out/scene_manifest.csv`.
 
-`synth` makes hosted text-to-speech calls (except with local starter models or `local-http`, where SceneVoice sends no saved keys and makes no direct hosted call), `align` may make hosted transcription calls, and `beats` makes a hosted language-model call that sends your script text to OpenRouter to plan each scene's visual beats; each needs credentials (OpenRouter uses `OPENROUTER_API_KEY`), and uses provider quota, where it calls. Run `scenevoice <command> --help` for all options. What `pack` writes and where, and what `--editor` adds, is in the [CLI reference](docs/cli.md) and the manifest columns are in [SPEC.md](SPEC.md); `align` is in the [CLI reference](docs/cli.md). To redo one scene, see `synth --scene` in the [CLI reference](docs/cli.md).
+- **Web Studio and other commands:** `web`, `speak`, `beats`, `voices`, `tools`, and `keys` are documented in the [CLI reference](docs/cli.md) (or run `scenevoice <command> --help`).
+- **Single-scene revisions:** Use `synth --scene` (see the [CLI reference](docs/cli.md)).
+- **Credentials and quota:** Hosted `synth`, `align`, and `beats` calls require provider credentials (such as `OPENROUTER_API_KEY`) and use provider quota; local models and `local-http` send no saved keys and make no direct hosted calls.
 
-## More
+## Documentation
 
-- Setup, lint and typecheck, and contributor and agent rules: [`AGENTS.md`](AGENTS.md)
-- How the stages fit together: [`docs/architecture.md`](docs/architecture.md)
-- Every command and option, with examples: [`docs/cli.md`](docs/cli.md)
-- Install on Mac, Linux or Windows (experimental) without writing code: [`docs/install.md`](docs/install.md)
-- Uninstall SceneVoice, local models, and settings: [`docs/install.md#uninstall`](docs/install.md#uninstall)
-- Optional local voice and line-timing tool setup (BYOLI): [`docs/local-tools.md`](docs/local-tools.md)
+**For users**
+- [Install and uninstall](docs/install.md) — Mac, Linux, and Windows (experimental), no coding required
+- [Script format guide](docs/script-format.md) — how to mark scenes in a script
+- [Local voices and line timing](docs/local-tools.md) — optional offline setup (BYOLI)
+- [CLI reference](docs/cli.md) — every command, flag, and output
+- [Release notes](docs/release-notes.md) — user-facing changes by version
+
+**For contributors**
+- [`SPEC.md`](SPEC.md) — product boundary and manifest specification
+- [`docs/architecture.md`](docs/architecture.md) — how the CLI stages, web server, and UI fit together
+- [`AGENTS.md`](AGENTS.md) — setup, lint/typecheck, and contributor guidelines
 
 ## Contributing
 
-Source and issues: <https://github.com/dtbndr/open-scene-voice>.
-
-Contributions are welcome. Open an issue, start a discussion, or send a pull request.
+Source and issues live at <https://github.com/dtbndr/open-scene-voice>. Contributions are welcome — open an issue, start a discussion, or send a pull request.
 
 ## License and names
 
