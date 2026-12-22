@@ -181,6 +181,9 @@
         placeholder={VOICE_WORDS.stylePlaceholder}
         bind:value={model.style}
       />
+      {#if spec?.id === 'local_http' && usingCustomVoice}
+        <p class="col-start-2 m-0 text-sm opacity-70">{VOICE_WORDS.localHttpCloneStyleHint}</p>
+      {/if}
     {/if}
   </div>
 </div>

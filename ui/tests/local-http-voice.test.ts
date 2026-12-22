@@ -8,11 +8,12 @@ import VoicePicker from '../src/lib/components/VoicePicker.svelte';
 import { AuditionController } from '../src/lib/audition/controller.svelte';
 import { VoiceController } from '../src/lib/voice/controller.svelte';
 import { TOOLS_WORDS, TOOL_SETTINGS_FOR, ToolsModel, pathLabelFor } from '../src/lib/tools.svelte';
-import { providerName, voiceFailureView } from '../src/lib/voice/failure';
+import { FAILURE_WORDS, providerName, voiceFailureView } from '../src/lib/voice/failure';
 import {
   CONFIRM_WORDS,
   MODEL_LABELS,
   SHORT_LABELS,
+  VOICE_WORDS,
   confirmNote,
   costLine,
   freeFormVoiceField,
@@ -362,6 +363,7 @@ describe('Local HTTP dual-mode Server voice | Cloned voice and reserved custom: 
     expect(presetBody).toContain('Cloned voice');
     expect(presetBody).toContain('id="voice-id"');
     expect(presetBody).not.toContain('Warm Narrator (custom:narrator)');
+    expect(presetBody).not.toContain(VOICE_WORDS.localHttpCloneStyleHint);
 
     model.localHttpMode = 'clone';
     const cloneBody = render(VoicePicker, { props: { catalog: cat, model } }).body;
@@ -369,5 +371,31 @@ describe('Local HTTP dual-mode Server voice | Cloned voice and reserved custom: 
     expect(cloneBody).toContain('Cloned voice');
     expect(cloneBody).toContain('Warm Narrator (custom:narrator)');
     expect(cloneBody).toContain('href="/voices"');
+    expect(cloneBody).toContain(VOICE_WORDS.localHttpCloneStyleHint);
+    expect(VOICE_WORDS.localHttpCloneStyleHint).not.toMatch(/Qwen/i);
+  });
+
+  it('P1 audition voiceFailureView surfaces invalid_input reason under sample heading and drops project-scene copy on fallback/provider_down', () => {
+    const invalid = voiceFailureView(
+      { kind: 'invalid_input', status: 400, message: "HTTP 400: Cloning does not support 'instruct'." },
+      'local_http',
+      'audition'
+    );
+    expect(invalid.heading).toBe(FAILURE_WORDS.invalidAuditionHeading);
+    expect(invalid.heading).not.toMatch(/script|scenes/i);
+    expect(invalid.text).toBe("HTTP 400: Cloning does not support 'instruct'.");
+
+    const localOther = voiceFailureView(
+      { kind: 'other', status: 404, message: 'SceneVoice could not finish. Try again.' },
+      'local_http',
+      'audition'
+    );
+    expect(localOther.text).toBe(FAILURE_WORDS.auditionLocalHttpGeneric);
+    expect(localOther.text).toMatch(/local server logs/i);
+    expect(localOther.text).not.toMatch(/scenes/i);
+
+    const down = voiceFailureView({ kind: 'provider_down', status: 503, message: '' }, 'local_http', 'audition');
+    expect(down.text).toBe('Local HTTP server did not answer. Try again in a minute.');
+    expect(down.text).not.toMatch(/scenes/i);
   });
 });

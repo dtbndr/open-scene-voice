@@ -629,13 +629,14 @@ def test_p0_monotonic_deadline_interrupts_slow_drip_peer(mode: str) -> None:
     [
         (500, "provider_down"),
         (503, "provider_down"),
-        (400, "other"),
+        (400, "invalid_input"),
+        (422, "invalid_input"),
         (401, "other"),
         (429, "other"),
     ],
 )
 def test_p0_http_error_classification_and_excerpt_truncation(status: int, expected_kind: str) -> None:
-    # P0: 5xx -> provider_down, 4xx -> other; error excerpt is a single printable line <= 300 chars.
+    # P0: 5xx -> provider_down, 400/422 -> invalid_input, other 4xx -> other; error excerpt is a single printable line <= 300 chars.
     long_body = ("line one\r\nline two\t" + "x" * 500).encode("utf-8")
 
     def handler(method, path, headers, body):
@@ -649,6 +650,46 @@ def test_p0_http_error_classification_and_excerpt_truncation(status: int, expect
         prefix = f"HTTP {status}: "
         assert res.message.startswith(prefix)
         assert len(res.message) - len(prefix) <= 300
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected_excerpt"),
+    [
+        (
+            400,
+            b'{"detail":"Qwen3-TTS reference voice cloning does not support \'instruct\'."}',
+            "Qwen3-TTS reference voice cloning does not support 'instruct'.",
+        ),
+        (
+            422,
+            b'{"detail":[{"loc":["body","input"],"msg":"Field required"},{"loc":["body","model"],"msg":"Invalid model"}]}',
+            "Field required; Invalid model",
+        ),
+        (
+            400,
+            b'{"error":{"message":"Unsupported instruction"}}',
+            "Unsupported instruction",
+        ),
+        (
+            400,
+            b"{not-json\nline2",
+            "{not-json line2",
+        ),
+    ],
+)
+def test_p1_http_error_extracts_json_detail_and_error_message(
+    status: int, body: bytes, expected_excerpt: str
+) -> None:
+    # P1 (issue #3): local-http 400/422 extracts FastAPI detail/list or OpenAI error.message cleanly as invalid_input.
+    def handler(method, path, headers, req_body):
+        return status, {"Content-Type": "application/json"}, body
+
+    with _http_stub(handler) as port:
+        res = synthesize_local_http(f"http://127.0.0.1:{port}", "tts-1", "alloy", "Hello.")
+        assert isinstance(res, LocalHttpError)
+        assert res.status == status and res.kind == "invalid_input"
+        assert res.message == f"HTTP {status}: {expected_excerpt}"
+        assert len(res.message) - len(f"HTTP {status}: ") <= 300
 
 
 # --- 14. find_local_http_asr (P0: zero network I/O, precedence, defaults) ---
@@ -824,14 +865,15 @@ def test_security_transcribe_local_http_response_cap_enforced(monkeypatch: pytes
     ("status", "headers", "expected_kind"),
     [
         (503, {}, "provider_down"),
-        (400, {}, "other"),
+        (400, {}, "invalid_input"),
+        (401, {}, "other"),
         (302, {"Location": "http://example.com/evil"}, "other"),
     ],
 )
 def test_p0_transcribe_local_http_error_classification(
     status: int, headers: dict[str, str], expected_kind: str
 ) -> None:
-    # P0 / security (loopback perimeter): 5xx -> provider_down, 4xx and 3xx redirect -> other.
+    # P0 / security (loopback perimeter): 5xx -> provider_down, 400 -> invalid_input, other 4xx and 3xx redirect -> other.
     def handler(method, path, req_headers, body):
         return status, headers, b"err"
 
@@ -1175,7 +1217,7 @@ def test_p0_clone_local_http_prefer_temp_path_and_no_temp_file_on_validation_err
 @pytest.mark.parametrize(
     ("status", "body", "expected_kind"),
     [
-        (400, b'{"detail":"Model not found"}', "other"),
+        (400, b'{"detail":"Model not found"}', "invalid_input"),
         (401, b'{"detail":"Unauthorized"}', "other"),
         (429, b'{"detail":"Rate limited"}', "other"),
         (500, b'{"detail":"Reference audio file not found: data:audio/wav;base64,abc"}', "provider_down"),

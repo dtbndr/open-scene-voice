@@ -118,6 +118,7 @@ export const VOICE_WORDS = {
   deepgramFluxVoiceHint: 'Deepgram Flux voice slug starting with flux- (for example, flux-haley-en).',
   style: 'Delivery style',
   stylePlaceholder: 'e.g. "warm, unhurried" (optional)',
+  localHttpCloneStyleHint: 'Optional. Not all local cloning models support delivery style.',
   next: 'Next: Generate',
   busy: 'SceneVoice is busy with another job. This button works again when it finishes.',
   busyForeign: 'SceneVoice is busy with another job. Voicing is available again when it finishes.', // approved: the foreign-job view

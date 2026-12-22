@@ -374,6 +374,37 @@ def _resolve_loopback_targets(
     return targets
 
 
+def _extract_error_detail(decoded: str) -> str:
+    try:
+        parsed = json.loads(decoded)
+    except ValueError:
+        return decoded
+    if not isinstance(parsed, dict):
+        return decoded
+    detail = parsed.get("detail")
+    if isinstance(detail, str) and detail.strip():
+        return detail
+    if isinstance(detail, list):
+        msgs = [
+            item["msg"].strip()
+            for item in detail
+            if isinstance(item, dict) and isinstance(item.get("msg"), str) and item["msg"].strip()
+        ]
+        if msgs:
+            return "; ".join(msgs)
+    err_obj = parsed.get("error")
+    if isinstance(err_obj, str) and err_obj.strip():
+        return err_obj
+    if isinstance(err_obj, dict):
+        err_msg = err_obj.get("message")
+        if isinstance(err_msg, str) and err_msg.strip():
+            return err_msg
+    msg = parsed.get("message")
+    if isinstance(msg, str) and msg.strip():
+        return msg
+    return decoded
+
+
 def _read_error_excerpt(exc: urllib.error.HTTPError, deadline: float) -> str:
     try:
         if deadline - time.monotonic() <= 0:
@@ -383,7 +414,8 @@ def _read_error_excerpt(exc: urllib.error.HTTPError, deadline: float) -> str:
         return ""
     if not raw:
         return ""
-    return _one_line_printable(raw.decode("utf-8", errors="replace"), limit=_ERROR_EXCERPT_CHARS)
+    decoded = raw.decode("utf-8", errors="replace")
+    return _one_line_printable(_extract_error_detail(decoded), limit=_ERROR_EXCERPT_CHARS)
 
 
 def _read_bounded(response: Any, max_bytes: int, deadline: float, *, fail_on_overflow: bool) -> bytes | None:
@@ -476,7 +508,12 @@ def _request_loopback(
             finally:
                 exc.close()
             message = f"HTTP {exc.code}: {excerpt}" if excerpt else f"HTTP {exc.code}"
-            kind: ErrorKind = "provider_down" if 500 <= exc.code <= 599 else "other"
+            if 500 <= exc.code <= 599:
+                kind: ErrorKind = "provider_down"
+            elif exc.code in (400, 422):
+                kind = "invalid_input"
+            else:
+                kind = "other"
             return LocalHttpError(message, status=exc.code, kind=kind)
         except (OSError, http.client.HTTPException) as exc:
             detail = _one_line_printable(str(exc) or type(exc).__name__)

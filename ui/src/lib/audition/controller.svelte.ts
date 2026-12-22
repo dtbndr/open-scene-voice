@@ -132,7 +132,7 @@ export class AuditionController {
     providerName(this.catalog ? providerOf(this.catalog, this.failedModel || this.activeModel) : null)
   );
   readonly failureView = $derived<VoiceFailureView | null>(
-    this.failure ? voiceFailureView(this.failure, this.failedProvider) : null
+    this.failure ? voiceFailureView(this.failure, this.failedProvider, 'audition') : null
   );
 
   #stale(visit: number): boolean { return !this.#alive || visit !== this.#visit; }

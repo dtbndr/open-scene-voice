@@ -6,6 +6,7 @@ import type { Catalog, ProjectDetail } from '../api/types';
 import { isLocal, type VoiceFailure, type VoiceMode } from './flow';
 export type ProviderName = 'openrouter' | 'deepgram' | 'elevenlabs' | 'local_http' | 'local';
 export type FailureButton = 'checkDetails' | 'tryAgain' | 'back';
+export type FailureContext = 'project' | 'audition';
 export interface VoiceFailureView {
   heading?: string;
   text: string;
@@ -23,7 +24,10 @@ export const FAILURE_WORDS = {
   deepgramBadKey: 'Deepgram did not accept your key. Check that you pasted all of it.',
   elevenBadKey: 'ElevenLabs did not accept your key. Check that you pasted all of it and that the account is active.', // PROPOSED
   invalidHeading: 'SceneVoice could not voice this script.', // PROPOSED
+  invalidAuditionHeading: 'SceneVoice could not voice this sample.',
   generic: 'Voicing did not finish. Scenes already voiced are kept.', // PROPOSED
+  auditionGeneric: 'Could not voice this sample. Check your voice and model settings or terminal output for details, then try again.',
+  auditionLocalHttpGeneric: 'Could not voice this sample. Check your local server logs for details, then try again.',
   checkDetails: 'Check my details',
   tryAgain: 'Try again',
   back: 'Back'
@@ -38,8 +42,18 @@ export function providerName(spec: Catalog['providers'][string] | null): Provide
   if (spec?.env_names.includes('DEEPGRAM_API_KEY')) return 'deepgram';
   return 'elevenlabs';
 }
-export function voiceFailureView(failure: VoiceFailure, provider: ProviderName): VoiceFailureView {
+export function voiceFailureView(
+  failure: VoiceFailure,
+  provider: ProviderName,
+  context: FailureContext = 'project'
+): VoiceFailureView {
   const name = NAMES[provider];
+  const audition = context === 'audition';
+  const fallback = audition
+    ? provider === 'local_http'
+      ? FAILURE_WORDS.auditionLocalHttpGeneric
+      : FAILURE_WORDS.auditionGeneric
+    : FAILURE_WORDS.generic;
   switch (failure.kind) {
     case 'bad_key':
       return {
@@ -52,16 +66,27 @@ export function voiceFailureView(failure: VoiceFailure, provider: ProviderName):
         buttons: ['checkDetails', 'tryAgain']
       };
     case 'provider_down':
-      return { text: `${name} did not answer. Scenes already voiced are kept. Try again in a minute.`, buttons: ['tryAgain', 'back'] };
+      return {
+        text: audition
+          ? `${name} did not answer. Try again in a minute.`
+          : `${name} did not answer. Scenes already voiced are kept. Try again in a minute.`,
+        buttons: ['tryAgain', 'back']
+      };
     case 'quota':
       return {
-        text: `Your ${name} allowance is used up. Scenes already voiced are kept. Add credit or wait for your allowance to renew, then try again.`,
+        text: audition
+          ? `Your ${name} allowance is used up. Add credit or wait for your allowance to renew, then try again.`
+          : `Your ${name} allowance is used up. Scenes already voiced are kept. Add credit or wait for your allowance to renew, then try again.`,
         buttons: ['tryAgain']
       };
     case 'invalid_input':
-      return { heading: FAILURE_WORDS.invalidHeading, text: failure.message || FAILURE_WORDS.generic, buttons: ['back'] };
+      return {
+        heading: audition ? FAILURE_WORDS.invalidAuditionHeading : FAILURE_WORDS.invalidHeading,
+        text: failure.message || fallback,
+        buttons: ['back']
+      };
     default: // other (and missing_key, which the flow sends to the popup instead)
-      return { text: failure.message !== '' && failure.message !== FIXED_MESSAGE ? failure.message : FAILURE_WORDS.generic, buttons: ['back'] };
+      return { text: failure.message !== '' && failure.message !== FIXED_MESSAGE ? failure.message : fallback, buttons: ['back'] };
   }
 }
 /** The one filled orange primary of a failure view: Try again when offered, else Back when it is the only way on, else none. */
