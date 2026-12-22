@@ -249,10 +249,10 @@ def run_speak(
     provider: Provider | None = None
     signals = StopSignals()
     signals.install()
-    if compiled.unsupported_tags:
-        label = "tag" if len(compiled.unsupported_tags) == 1 else "tags"
-        note(f"{model} does not support markup {label} {', '.join(compiled.unsupported_tags)}; stripped")
     try:
+        if compiled.unsupported_tags:
+            label = "tag" if len(compiled.unsupported_tags) == 1 else "tags"
+            note(f"{model} does not support markup {label} {', '.join(compiled.unsupported_tags)}; stripped")
         try:
             factory_kwargs: dict[str, Any] = {}
             if not spec.env_names:
