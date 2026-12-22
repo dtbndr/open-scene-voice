@@ -39,7 +39,7 @@ Line rows record the placed marker position (rounded to the nearest 1/24 s frame
 - **One provider per script:** The TTS provider is inferred from `--model` (no `--provider` flag, no default model), and single-scene regeneration (`synth --scene N`) stays on the same provider; mixed-provider packs are unsupported.
 - **Keys and network boundary:** Provider keys are stored per user and never served to the browser. Local starter (`scenevoice-local`) and loopback `local-http` paths send no saved keys, make no direct hosted calls, and never silently fall back to hosted providers.
 - **Explicit confirmation before paid calls:** In the web client, every hosted synthesis, alignment, audition, beat-planning, and remote voice operation confirms scope before calling a provider.
-- **Deterministic snapshot:** `synth` works from the saved `plan` JSON alone and never silently rewrites creator script text.
+- **Deterministic snapshot:** `synth` works from the saved `plan` JSON alone (which keeps raw marked-up text verbatim) and never silently rewrites creator prose; explicit SceneVoice markup (`{{...}}`) is compiled deterministically for the target model at `synth`/`speak` time (see `docs/script-format.md`).
 
 ## Out of scope
 

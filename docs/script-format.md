@@ -16,9 +16,11 @@ Today we open the box.
 
 The title is a label for you and the timeline. It is not spoken, and SceneVoice does not read meaning into it, so `## Scene 2 Dance` is as good a title as `## Dance`.
 
-## Everything else is spoken exactly as written
+## Everything else is spoken verbatim
 
-Whatever sits under a scene line is read aloud, character for character. That includes square brackets, stage directions and notes to yourself. There is no comment syntax and no way to hide a line from the voice. If you do not want it said, take it out of the file.
+Outside of explicit SceneVoice `{{...}}` markup, whatever sits under a scene line is passed through verbatim. There is no comment syntax and no way to hide a line from the voice — if you do not want it said, take it out of the file.
+
+SceneVoice does not scan or escape provider-native tokens such as `[...]` or `<...>` (even when `--strict-markup` is set). Raw provider syntax is unsupported and unportable across models: depending on the provider, it may be spoken aloud or interpreted unpredictably. Use portable `{{...}}` markup for pauses, vocal cues, and delivery spans, and use `\{{` / `\}}` when you want literal double braces in spoken text.
 
 The only text that is not spoken is anything before the first `## ` line. Use that space for a working title or notes to yourself. SceneVoice ignores it completely. If you write a pronunciation list there, it does not change how any word is said.
 
@@ -27,7 +29,42 @@ My video: unboxing the new camera
 Note to self: check the logo shot before recording.
 
 ## Intro
-Hello there. [pause] This bracket is read out loud, so it says "pause".
+Hello there. Notes written here are spoken verbatim.
+```
+
+## Portable markup (`{{...}}`)
+
+SceneVoice supports portable inline markup inside scene bodies using `{{...}}` tags. Scene headings (`## Title`) are never parsed as markup — `{{...}}` in a heading stays literal label text.
+
+When you run `synth` or `speak`, SceneVoice compiles markup deterministically for the target model. Any cue or span a target model does not support is cleanly stripped with a `NOTE` warning, unless you pass `--strict-markup` to fail instead.
+
+### Pauses and vocal cues (Tier 1)
+
+Point cues stand alone inside a scene body:
+
+- **Pauses:** `{{pause}}` (500ms default), `{{pause:short}}` (300ms), `{{pause:medium}}` (500ms), `{{pause:long}}` (1000ms), or an explicit duration from `100ms` to `3000ms` (or `0.1s` to `3s`, e.g. `{{pause:750ms}}`, `{{pause:1.5s}}`).
+- **Vocal cues:** `{{breath}}`, `{{sigh}}`, `{{gasp}}`, `{{laugh}}`, `{{chuckle}}`, `{{cough}}`, `{{clear-throat}}`.
+
+### Delivery spans (Tier 2)
+
+Wrap a phrase or multiple lines in a matching opening and closing tag (`{{tag}}...{{/tag}}`):
+
+- **Supported spans:** `whisper`, `soft`, `slow`, `fast`, `emphasis`.
+- Delivery spans cannot be nested inside another delivery span.
+- Multiline spans are allowed, and Tier 1 pauses and vocal cues are allowed inside a span.
+
+### Literal braces
+
+Write `\{{` and `\}}` to keep literal `{{` and `}}` in the spoken text. All other backslashes stay literal.
+
+```script-valid scenes=2
+## Opening with {{literal-heading}}
+Welcome back. {{pause:short}} {{breath}}
+{{whisper}}Watch closely. {{pause:500ms}}
+Don't blink.{{/whisper}}
+
+## Closing
+Use \{{braces\}} when you need literal double braces. {{chuckle}}
 ```
 
 ## What gets rejected
@@ -67,6 +104,21 @@ Welcome back to the channel.
 ```script-invalid rule=control line=2
 ## Opening
 	Hello.
+```
+
+- Unknown, malformed, unclosed, or nested `{{...}}` markup tags:
+
+```script-invalid rule=markup line=3
+## Opening
+Welcome back.
+{{whisper}}Watch closely.
+```
+
+- A scene body that contains only markup tags with no speakable text:
+
+```script-invalid rule=markup line=2
+## Opening
+{{pause:long}}
 ```
 
 A line that starts with a space, or with `#` and no space, is just spoken text, not a scene line.

@@ -1,3 +1,4 @@
+from scenevoice.markup import MarkupError, parse_markup
 from scenevoice.validation.is_blank import is_blank
 from scenevoice.validation.scene import Scene
 from scenevoice.validation.violation import Violation
@@ -31,5 +32,8 @@ def parse_scenes(text: str) -> list[Scene] | Violation:
             return Violation("blank-title", "This scene has no title. Add a title after the `## `.", line)
         if is_blank(body):
             return Violation("blank-body", "This scene has nothing to say. Add the text to be spoken under the title, or delete the scene.", line)
+        parsed = parse_markup(body)
+        if isinstance(parsed, MarkupError):
+            return Violation("markup", parsed.message, line + 1 + parsed.rel_line)
         scenes.append(Scene(n + 1, title, body, line))
     return scenes

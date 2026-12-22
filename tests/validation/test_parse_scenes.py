@@ -1,8 +1,10 @@
+import json
 import re
 
 import pytest
 from paths_helper import REPO_ROOT as ROOT
 
+from scenevoice.plan import serialize_plan
 from scenevoice.validation.load_scenes import load_scenes
 from scenevoice.validation.parse_scenes import parse_scenes
 from scenevoice.validation.scene import Scene
@@ -207,3 +209,41 @@ def test_marker_inside_a_code_fence_is_still_a_marker():
     # Characterization: no fence parsing applies (retired script-contract rule).
     text = "```\n## A\nx\n```\n## B\ny\n"
     assert _tuples(text) == [(1, "A", "x\n```\n", 2), (2, "B", "y\n", 5)]
+
+
+def test_valid_markup_preserved_verbatim_in_scene_and_plan_json():
+    # P0 rule: plan validates markup and preserves raw marked-up body verbatim in Scene.body and plan.json.
+    body = "Hello. {{pause:500ms}} {{whisper}}Quiet now.{{/whisper}} Literal \\{{braces\\}}.\n"
+    scenes = parse_scenes(f"## Opening\n{body}")
+    assert isinstance(scenes, list)
+    assert scenes == [Scene(1, "Opening", body, 1)]
+    plan = json.loads(serialize_plan(scenes))
+    assert plan["scenes"] == [{"ordinal": 1, "title": "Opening", "body": body}]
+
+
+@pytest.mark.parametrize(
+    "text, expected_line",
+    [
+        # P0 rule: invalid markup on first body line reports rule="markup" at scene.line + 1 + 0.
+        ("## Opening\nHello {{unknown}}.\n", 2),
+        # P0 rule: invalid markup on later body line reports rule="markup" at scene.line + 1 + rel_line.
+        ("# Preamble\n\n## Opening\nFirst line.\n\n{{whisper}}unclosed\n", 6),
+    ],
+    ids=["first-body-line", "later-body-line"],
+)
+def test_invalid_markup_rejected_with_exact_script_line(text, expected_line):
+    assert _violation(text) == ("markup", expected_line)
+
+
+def test_tag_only_body_rejected_as_markup_while_blank_body_stays_blank_body():
+    # P0 rule: tag-only body with zero speakable text reports rule="markup" at the tag line,
+    # while a truly blank body still reports rule="blank-body" at the scene heading line.
+    assert _violation("## Opening\n\n{{pause}}\n") == ("markup", 3)
+    assert _violation("## Opening\n   \n") == ("blank-body", 1)
+
+
+def test_heading_is_not_parsed_as_markup():
+    # P1 rule: scene headings are literal labels and never parsed as markup.
+    assert _tuples("## Title with {{not-a-tag}}\nHello.\n") == [
+        (1, "Title with {{not-a-tag}}", "Hello.\n", 1)
+    ]
