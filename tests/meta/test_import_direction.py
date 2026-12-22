@@ -1,6 +1,7 @@
 """AST import-direction guard: pack and synth never reach align; synth never reaches pack."""
 
 import ast
+import sys
 from pathlib import Path
 
 import pytest
@@ -147,3 +148,44 @@ def test_web_imports_only_key_names_from_keys():
         "read_record.py",
     ]
     assert [name for name, modules in imports.items() if "scenevoice.keys" in modules] == []
+
+
+def markup_leaf_leaks(imports: dict[str, set[str]]) -> list[str]:
+    """Return any non-stdlib, non-scenevoice.markup imports inside scenevoice.markup."""
+    bad = []
+    for name, modules in sorted(imports.items()):
+        for m in sorted(modules):
+            top = m.split(".", 1)[0]
+            if top in sys.stdlib_module_names:
+                continue
+            if m == "scenevoice.markup" or m.startswith("scenevoice.markup."):
+                continue
+            bad.append(f"{name} imports {m}")
+    return bad
+
+
+def test_p0_markup_is_pure_leaf_package():
+    """P0: src/scenevoice/markup/ imports only stdlib and internal scenevoice.markup.*."""
+    imports = package_imports(SRC, "markup")
+    assert len(imports) >= 3
+    assert markup_leaf_leaks(imports) == []
+
+
+def test_p0_markup_leaf_checker_flags_external_and_sibling_imports():
+    """P0: Positive control proving markup_leaf_leaks catches sibling scenevoice.* and third-party imports."""
+    bad = {
+        "a.py": imported_modules("from scenevoice import white_space\n", "scenevoice.markup"),
+        "b.py": imported_modules("import numpy\n", "scenevoice.markup"),
+        "c.py": imported_modules("from ..plan import serialize_plan\n", "scenevoice.markup"),
+    }
+    assert markup_leaf_leaks(bad) != []
+    assert markup_leaf_leaks({"a.py": bad["a.py"]}) != []
+    assert markup_leaf_leaks({"b.py": bad["b.py"]}) != []
+    assert markup_leaf_leaks({"c.py": bad["c.py"]}) != []
+    ok = {
+        "d.py": imported_modules(
+            "from __future__ import annotations\nimport re\nfrom .parse import parse_markup\n",
+            "scenevoice.markup",
+        )
+    }
+    assert markup_leaf_leaks(ok) == []
