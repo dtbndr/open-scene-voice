@@ -45,6 +45,7 @@ def run_synth(
     scene: int | Sequence[int] | None = None,
     key_file_path: str | Path | None = None,
     progress_mode: str = "text",
+    strict_markup: bool = False,
 ) -> int:
     """Run the offline synth core; returns 0 on success, 1 on any failure. Never writes stdout."""
     secrets: list[str | None] = []
@@ -136,6 +137,7 @@ def run_synth(
         plan_path, stdin, process_env, dotenv_path, out_dir, scene,
         spec=spec, body_check=body_check, settings=settings, note=note,
         key_file_path=key_file_path, model=model, check_ready=False,
+        strict_markup=strict_markup,
     )  # fmt: skip
     if isinstance(prepared, str):
         return fail(prepared, "invalid_input")  # a Failure (missing key) keeps its own kind

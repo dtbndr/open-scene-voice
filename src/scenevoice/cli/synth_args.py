@@ -59,5 +59,9 @@ def add_synth_parser(subparsers) -> None:
         "--out and DIR/audio must already exist; pass the original --voice, --model "
         "and --instruction again (they are checked against DIR/synth_record.json)",
     )
+    synth.add_argument(
+        "--strict-markup", action="store_true", default=False,
+        help="fail preflight if any target scene uses markup tags unsupported by --model",
+    )
     add_progress_argument(synth)
     synth.set_defaults(synth_parser=synth)

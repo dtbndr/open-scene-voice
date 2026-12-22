@@ -2,6 +2,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from scenevoice.keys.missing_key_message import missing_key_message
+from scenevoice.markup import MarkupError, compile_markup, parse_markup, strip_nodes
 from scenevoice.progress import Failure
 from scenevoice.synth.audio_dir import AUDIO_DIR
 from scenevoice.synth.audio_rel_path import audio_rel_path
@@ -16,6 +17,7 @@ from scenevoice.synth.check_scene_target import check_scene_target
 from scenevoice.synth.find_collisions import find_collisions
 from scenevoice.synth.load_plan import load_plan
 from scenevoice.synth.load_record import load_record
+from scenevoice.synth.plan_scene import PlanScene
 from scenevoice.synth.preflight_result import PreflightResult
 from scenevoice.synth.prepare_out_dir import prepare_out_dir
 from scenevoice.synth.probe_out_dir import probe_out_dir
@@ -33,6 +35,31 @@ from scenevoice.validation import Violation
 def _text(violation: Violation) -> str:
     suffix = f" (line {violation.line})" if violation.line is not None else ""
     return violation.message + suffix
+
+
+def _strict_markup_failure(
+    model: str, target_unsupported: Sequence[tuple[int, tuple[str, ...]]]
+) -> Failure:
+    if len(target_unsupported) == 1:
+        ordinal, tags = target_unsupported[0]
+        return Failure(
+            f"scene {ordinal}: unsupported markup for {model}: {', '.join(tags)}",
+            "invalid_input",
+            scene=ordinal,
+        )
+    details = "; ".join(
+        f"scene {ordinal} ({', '.join(tags)})" for ordinal, tags in target_unsupported
+    )
+    return Failure(
+        f"unsupported markup for {model}: {details}",
+        "invalid_input",
+        scene=None,
+    )
+
+
+def _markup_strip_note(ordinal: int, model: str, tags: tuple[str, ...]) -> str:
+    label = "tag" if len(tags) == 1 else "tags"
+    return f"scene {ordinal}: {model} does not support markup {label} {', '.join(tags)}; stripped"
 
 
 def _normalize_scenes(scene: int | Sequence[int] | None) -> tuple[int, ...] | None | str:
@@ -70,6 +97,7 @@ def run_preflight(
     key_file_path: str | Path | None = None,
     model: str = "",
     check_ready: bool = True,
+    strict_markup: bool = False,
 ) -> PreflightResult | str:
     """Contract steps 1-7 in order; the first failure returns its message (no prefix, no key values).
 
@@ -86,9 +114,22 @@ def run_preflight(
     data = read_plan_input(plan_path, stdin)
     if isinstance(data, Violation):
         return _text(data)
-    scenes = load_plan(data)
-    if isinstance(scenes, Violation):
-        return _text(scenes)
+    raw_scenes = load_plan(data)
+    if isinstance(raw_scenes, Violation):
+        return _text(raw_scenes)
+    effective_model = model or (settings.model if settings else spec.models[0])
+    scenes: list[PlanScene] = []
+    stripped_scenes: list[PlanScene] = []
+    unsupported_by_ordinal: dict[int, tuple[str, ...]] = {}
+    for item in raw_scenes:
+        parsed = parse_markup(item.body)
+        if isinstance(parsed, MarkupError):
+            return Failure(f"scene {item.ordinal}: {parsed.message}", "invalid_input", scene=item.ordinal)
+        compiled = compile_markup(parsed, effective_model)
+        scenes.append(PlanScene(item.ordinal, item.title, compiled.text))
+        stripped_scenes.append(PlanScene(item.ordinal, item.title, strip_nodes(parsed)))
+        unsupported_by_ordinal[item.ordinal] = compiled.unsupported_tags
+    stripped_plan = tuple(stripped_scenes)
     limit = check_limits(scenes, body_check=body_check)
     if limit is not None:
         return _text(limit)
@@ -100,6 +141,14 @@ def run_preflight(
             out_of_range = check_scene(ordinal, len(scenes))
             if out_of_range is not None:
                 return _text(out_of_range)
+    requested_set = set(requested) if requested is not None else None
+    target_unsupported = [
+        (s.ordinal, unsupported_by_ordinal[s.ordinal])
+        for s in scenes
+        if (requested_set is None or s.ordinal in requested_set) and unsupported_by_ordinal[s.ordinal]
+    ]
+    if strict_markup and target_unsupported:
+        return _strict_markup_failure(effective_model, target_unsupported)
     env: dict[str, str] | list[str] | Violation = {}
     if spec.env_names:  # a keyless provider never opens the key file or .env
         env = resolve_env(
@@ -110,12 +159,12 @@ def run_preflight(
     if isinstance(env, list):
         return Failure(missing_key_message(env, key_file_path), "missing_key")
     if check_ready and spec.check_ready is not None:  # a local provider must be usable before any file is written
-        not_ready = spec.check_ready(process_env, model or (settings.model if settings else spec.models[0]))
+        not_ready = spec.check_ready(process_env, effective_model)
         if not_ready is not None:
             return not_ready
     if requested is not None:
         # Scene mode: --out, DIR/audio, every target, the record path, the record (with settings), then the probe.
-        requested_set = set(requested)
+        assert requested_set is not None
         selected = [s for s in scenes if s.ordinal in requested_set]
         for check in (
             lambda: check_out_dir_exists(out_dir),
@@ -185,7 +234,9 @@ def run_preflight(
         unwritable = probe_out_dir(Path(out_dir) / AUDIO_DIR)
         if unwritable is not None:
             return _text(unwritable)
-        return PreflightResult(selected, env, len(scenes), entries, plan=tuple(scenes))
+        for ordinal, tags in target_unsupported:
+            note(_markup_strip_note(ordinal, effective_model, tags))
+        return PreflightResult(selected, env, len(scenes), entries, plan=stripped_plan)
     not_dir = check_out_path(out_dir)
     if not_dir is not None:
         return _text(not_dir)
@@ -201,4 +252,6 @@ def run_preflight(
     prepared = prepare_out_dir(Path(out_dir) / AUDIO_DIR)
     if prepared is not None:
         return _text(prepared)
-    return PreflightResult(scenes, env, len(scenes), plan=tuple(scenes))
+    for ordinal, tags in target_unsupported:
+        note(_markup_strip_note(ordinal, effective_model, tags))
+    return PreflightResult(scenes, env, len(scenes), plan=stripped_plan)
