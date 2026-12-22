@@ -100,7 +100,7 @@ Options, copied from `--help`:
 
 ```text
 usage: scenevoice synth [-h] --out OUT --voice VOICE --model MODEL [--instruction INSTRUCTION]
-                        [--scene N] [--progress {text,json}]
+                        [--scene N] [--strict-markup] [--progress {text,json}]
                         [plan]
 
 positional arguments:
@@ -144,6 +144,7 @@ options:
                         DIR/audio/NNN.wav (repeatable: --scene 1 --scene 3); --out and DIR/audio
                         must already exist; pass the original --voice, --model and --instruction
                         again (they are checked against DIR/synth_record.json)
+  --strict-markup       fail preflight if any target scene uses markup tags unsupported by --model
   --progress {text,json}
                         progress format: text (default) or json (JSON lines on stderr)
 ```
@@ -166,7 +167,7 @@ Options, copied from `--help`:
 
 ```text
 usage: scenevoice speak [-h] --out FILE --voice VOICE --model MODEL [--instruction INSTRUCTION]
-                        [--progress {text,json}]
+                        [--strict-markup] [--progress {text,json}]
                         [text]
 
 positional arguments:
@@ -185,6 +186,7 @@ options:
                         delivery style instruction for providers that support it (OpenRouter,
                         local-http; no default: omit it for no style); write --instruction=TEXT
                         when TEXT starts with '-'
+  --strict-markup       fail preflight if the text uses markup tags unsupported by --model
   --progress {text,json}
                         progress format: text (default) or json (JSON lines on stderr)
 ```

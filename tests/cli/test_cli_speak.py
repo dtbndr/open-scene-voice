@@ -83,3 +83,61 @@ def test_p1_cli_speak_reads_utf8_from_stdin_and_suppresses_dotenv_warnings(
     lines = captured.err.splitlines()
     assert len(lines) == 1
     assert json.loads(lines[0])["command"] == "speak"
+
+
+def test_p0_cli_speak_strict_markup_wiring_and_default_note_never_pollutes_stdout(
+    clean_env, monkeypatch, capfd
+):
+    # P0: --strict-markup wires speak_args -> cli/speak -> run_speak and blocks provider;
+    # default mode sends compiled body, emits NOTE to stderr, and never writes stdout.
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "sk-el-cli-test")
+    voice = "EXAVITQu4vr4xnSDxMaL"
+    model = "eleven_flash_v2_5"
+
+    strict_calls = []
+    out_strict = clean_env / "strict.wav"
+    code_strict = main(
+        [
+            "speak",
+            "Hello {{pause:500ms}} {{sigh}} world.",
+            "--out",
+            str(out_strict),
+            "--voice",
+            voice,
+            "--model",
+            model,
+            "--strict-markup",
+        ],
+        provider_factory=lambda env, m, **kw: lambda req: strict_calls.append(req)
+        or ProviderAudio("audio/wav", VALID_WAV),
+    )
+    cap_strict = capfd.readouterr()
+    assert code_strict == 1
+    assert cap_strict.out == ""
+    assert not out_strict.exists()
+    assert strict_calls == []
+    assert "FAIL" in cap_strict.err and model in cap_strict.err and "sigh" in cap_strict.err
+
+    # Positive control: default mode compiles body, emits NOTE on stderr, and writes nothing to stdout.
+    default_calls = []
+    out_ok = clean_env / "ok.wav"
+    code_ok = main(
+        [
+            "speak",
+            "Hello {{pause:500ms}} {{sigh}} world.",
+            "--out",
+            str(out_ok),
+            "--voice",
+            voice,
+            "--model",
+            model,
+        ],
+        provider_factory=lambda env, m, **kw: lambda req: default_calls.append(req)
+        or ProviderAudio("audio/wav", VALID_WAV),
+    )
+    cap_ok = capfd.readouterr()
+    assert code_ok == 0, cap_ok.err
+    assert cap_ok.out == ""
+    assert out_ok.read_bytes() == VALID_WAV
+    assert [r.body for r in default_calls] == ['Hello <break time="0.5s" /> world.']
+    assert "scenevoice speak: NOTE " in cap_ok.err and model in cap_ok.err and "sigh" in cap_ok.err

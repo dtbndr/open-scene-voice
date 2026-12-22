@@ -4,6 +4,13 @@ Changes that users of the `scenevoice` command will notice. Backward compatibili
 
 ## Unreleased
 
+### New
+
+- Added portable TTS markup (`{{...}}`) across `scenevoice plan`, `scenevoice synth`, and `scenevoice speak` (documented in `docs/script-format.md`):
+  - **Tier 1 point tags**: pauses (`{{pause}}`, `{{pause:short|medium|long}}`, `{{pause:Nms}}`, `{{pause:Ns}}`) and vocal cues (`{{sigh}}`, `{{laugh}}`, `{{chuckle}}`, `{{gasp}}`, `{{cough}}`, `{{clear-throat}}`, `{{yawn}}`), plus `\{{` and `\}}` escapes for literal double braces.
+  - **Tier 2 inline delivery spans**: `{{whisper}}...{{/whisper}}`, `{{shouting}}...{{/shouting}}`, `{{excited}}...{{/excited}}`, `{{sad}}...{{/sad}}`, `{{calm}}...{{/calm}}`, `{{sarcastic}}...{{/sarcastic}}`, `{{slow}}...{{/slow}}`, and `{{fast}}...{{/fast}}`.
+  - **Validation & per-model compilation**: `scenevoice plan` validates markup syntax and ensures every scene still has speakable text while preserving raw markup in the plan JSON. `scenevoice synth` and `scenevoice speak` compile markup per target model (`google/gemini-3.8-flash-tts`, `google/gemini-3.8-flash-lite-tts`, `eleven_flash_v2_5`, `eleven_v4`, and `fish-audio/s3-pro`), cleanly strip unsupported tags with a `NOTE` warning on all other models (or fail closed before any key read or provider call when `--strict-markup` is passed), check compiled body limits, and pass clean-stripped plain text for ElevenLabs `previous_text` / `next_text` neighbours.
+
 ### Changed
 
 - Relicensed `scenevoice` and `scenevoice-local` from GNU AGPL-3.0-only to the MIT License (code only; "SceneVoice", "Voice Your Scenes", brand assets, and site copy remain reserved). The optional `scenevoice-local` companion package depends at runtime on third-party GPL-3.0 packages (`phonemizer-fork`, `espeakng-loader`).

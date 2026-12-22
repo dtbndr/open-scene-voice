@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from scenevoice.keys.missing_key_message import missing_key_message
+from scenevoice.markup import MarkupError, compile_markup, parse_markup
 from scenevoice.progress import Failure, failure_kind
 from scenevoice.synth.check_elevenlabs_options import check_unsupported_options
 from scenevoice.synth.check_instruction import check_instruction
@@ -145,6 +146,7 @@ def run_speak(
     stderr,
     key_file_path: str | Path | None = None,
     progress_mode: str = "text",
+    strict_markup: bool = False,
 ) -> int:
     """Run the offline speak core; returns 0 on success, 1 on any failure. Never writes stdout."""
     secrets: list[str | None] = []
@@ -213,6 +215,17 @@ def run_speak(
     if isinstance(body, Violation):
         return fail(body.message, "invalid_input")
 
+    parsed = parse_markup(body)
+    if isinstance(parsed, MarkupError):
+        return fail(parsed.message, "invalid_input")
+    compiled = compile_markup(parsed, model)
+    if strict_markup and compiled.unsupported_tags:
+        return fail(
+            f"unsupported markup for {model}: {', '.join(compiled.unsupported_tags)}",
+            "invalid_input",
+        )
+    body = compiled.text
+
     body_limit = spec.check_body_limit([PlanScene(1, "speak", body)], model)
     if body_limit is not None:
         return fail(body_limit.message, "invalid_input")
@@ -236,6 +249,9 @@ def run_speak(
     provider: Provider | None = None
     signals = StopSignals()
     signals.install()
+    if compiled.unsupported_tags:
+        label = "tag" if len(compiled.unsupported_tags) == 1 else "tags"
+        note(f"{model} does not support markup {label} {', '.join(compiled.unsupported_tags)}; stripped")
     try:
         try:
             factory_kwargs: dict[str, Any] = {}

@@ -37,4 +37,10 @@ def add_speak_parser(subparsers) -> None:
         "no default: omit it for no style); "
         "write --instruction=TEXT when TEXT starts with '-'",
     )
+    speak.add_argument(
+        "--strict-markup",
+        action="store_true",
+        default=False,
+        help="fail preflight if the text uses markup tags unsupported by --model",
+    )
     add_progress_argument(speak)
