@@ -71,3 +71,31 @@ def test_every_stderr_line_has_the_prefix_and_stdout_is_empty(tmp_path, capsys):
         assert err and all(line.startswith(PREFIX) for line in err.splitlines())
         assert run.stdout.getvalue() == ""
     assert capsys.readouterr().out == ""
+
+
+def test_p1_run_beats_sends_stripped_sentences_and_hashes_raw_script_bytes(tmp_path):
+    # P1: beats sends stripped spoken sentences to the LLM, records segment_count matching
+    # align's clean spoken line count, and hashes raw script bytes in script_sha256.
+    marked_script = (
+        b"## Opening {{literal}}\n"
+        b"{{sigh}} Hello. {{pause:800ms}} {{whisper}}Watch closely.{{/whisper}} Done.\n"
+    )
+    reply = {
+        "scenes": [
+            {"scene": 1, "beats": [{"first": 1, "last": 3, "note": "close-up"}]},
+        ]
+    }
+    fake = replying(reply)
+    code, _, out = run(tmp_path, fake, script=marked_script)
+    assert code == 0
+    request = json.loads(fake.requests[0])
+    prompt = "\n".join(m["content"] for m in request["messages"])
+    assert "Scene 1: Opening {{literal}}" in prompt
+    assert "1. Hello." in prompt
+    assert "2. Watch closely." in prompt
+    assert "3. Done." in prompt
+    assert "{{sigh}}" not in prompt and "{{whisper}}" not in prompt and "{{pause" not in prompt
+    sidecar = json.loads(out.read_text(encoding="utf-8"))
+    assert sidecar["script_sha256"] == hashlib.sha256(marked_script).hexdigest()
+    assert sidecar["scenes"][0]["title"] == "Opening {{literal}}"
+    assert sidecar["scenes"][0]["segment_count"] == 3

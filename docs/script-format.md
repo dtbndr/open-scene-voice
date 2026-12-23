@@ -38,6 +38,8 @@ SceneVoice supports portable inline markup inside scene bodies using `{{...}}` t
 
 When you run `synth` or `speak`, SceneVoice compiles markup deterministically for the target model. Pauses (`{{pause...}}`) work on every model: models without native pause tags (such as `scenevoice-local`, `local-http`, Deepgram, and unmapped OpenRouter models) split spoken text around pauses and stitch exact silence into the WAV, so pause-only markup passes `--strict-markup` on every model. When a hosted model splits a scene or passage into multiple speech requests, SceneVoice prints a `NOTE` naming the request count. Any vocal cue or delivery span a target model does not support is cleanly stripped with a `NOTE` warning, unless you pass `--strict-markup` to fail instead.
 
+`plan.json` keeps raw marked-up scene bodies verbatim, while `align`, `pack` (`scene_manifest.csv` and `resolve_timeline.otio`), and `beats` emit clean spoken text with markup stripped. When you run `align`, SceneVoice reuses free timings saved in `synth_record.json` whenever a scene's WAV digest and stored record text match `plan.json`. Edits that leave stored record text unchanged (such as stitched pause duration edits or equivalent native cue mappings) reuse timings for the existing WAV until you re-run `synth`.
+
 ### Pauses and vocal cues (Tier 1)
 
 Point cues stand alone inside a scene body:

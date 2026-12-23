@@ -30,7 +30,7 @@ Times are in seconds with 3 decimal places and `.` as the decimal point. `timeli
 | `duration_s` | WAV length, before the cut to whole frames | empty |
 | `offset_s` | `0.000` | the line marker's place inside the clip |
 | `timeline_s` | clip start on the pack layout | the line marker's place on the pack layout |
-| `text` | the scene's text as written | the line's text |
+| `text` | the scene's clean spoken text (markup stripped) | the line's text |
 
 Line rows record the placed marker position (rounded to the nearest 1/24 s frame, clamped inside the clip, and shifted to the next free frame on collision). A clip shorter than one frame leaves `offset_s` and `timeline_s` empty.
 

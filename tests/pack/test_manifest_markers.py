@@ -141,3 +141,28 @@ def test_plain_run_prints_the_ordered_notes_for_a_short_clip_without_an_entry(tm
         f"scenevoice pack: OK 2 scenes written to {out / 'scene_manifest.csv'}\n"
     )
     assert (out / "scene_manifest.csv").read_text().splitlines()[1] == "1,scene,,One,audio/001.wav,0.042,,,Hello."
+
+
+def test_p1_build_manifest_strips_scene_body_markup_and_keeps_title_literal():
+    # P1: scene_manifest.csv scene row text emits clean spoken text with markup stripped,
+    # while scene label (title) stays literal and line rows come verbatim from line_timings.json.
+    scenes = [
+        PlanScene(
+            1,
+            "Opening {{literal}}",
+            "{{sigh}} Hello. {{pause:800ms}} {{whisper}}Watch closely.{{/whisper}} Use \\{{braces\\}}.",
+        )
+    ]
+    timings = {
+        1: [
+            LineTiming("Hello.", 720),
+            LineTiming("Watch closely.", 2896),
+            LineTiming("Use {{braces}}.", 4480),
+        ]
+    }
+    manifest = build_manifest(scenes, [124800], timings).decode("utf-8")
+    rows = list(csv.DictReader(io.StringIO(manifest)))
+    assert rows[0]["marker"] == "scene"
+    assert rows[0]["label"] == "Opening {{literal}}"
+    assert rows[0]["text"] == "Hello. Watch closely. Use {{braces}}."
+    assert [r["text"] for r in rows[1:]] == ["Hello.", "Watch closely.", "Use {{braces}}."]

@@ -1,5 +1,6 @@
 from collections.abc import Mapping
 
+from scenevoice.markup import strip_markup
 from scenevoice.pack.format_duration import format_duration
 from scenevoice.pack.line_timing import LineTiming
 from scenevoice.pack.place_markers import layout_markers
@@ -41,7 +42,8 @@ def build_manifest(
         times = ["", ""]
         if mine and mine[0][1] == 0:
             times = [_seconds(mine[0][0] - start), _seconds(mine[0][0])]
-        fields = [str(scene.ordinal), "scene", "", scene.title, file, format_duration(count), *times, scene.body]
+        scene_text = strip_markup(scene.body) if scene.body.strip() else scene.body
+        fields = [str(scene.ordinal), "scene", "", scene.title, file, format_duration(count), *times, scene_text]
         rows.append(",".join(_field(f) for f in fields) + "\n")
         lines = (timings or {}).get(scene.ordinal, [])
         for frame, number in mine:

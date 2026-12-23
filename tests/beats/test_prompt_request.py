@@ -123,3 +123,25 @@ def test_request_body_bytes_fixed_order_and_no_response_format():
 def test_request_body_survives_lone_surrogate():
     raw = build_beats_request("m", [{"role": "user", "content": "x\ud800"}])
     assert json.loads(raw)["messages"][0]["content"] == "x\ud800"
+
+
+def test_p1_segment_scenes_strips_markup_and_keeps_title_literal():
+    # P1: beats segments use clean spoken sentences with markup stripped,
+    # while scene headings stay literal in the prompt.
+    scenes = [
+        Scene(
+            ordinal=1,
+            title="Intro {{literal}}",
+            body="{{sigh}} Hello. {{pause:800ms}} {{whisper}}Watch closely.{{/whisper}} Use \\{{braces\\}}.",
+            line=1,
+        )
+    ]
+    segments = segment_scenes(scenes)
+    assert segments == [["Hello.", "Watch closely.", "Use {{braces}}."]]
+    messages = build_beats_prompt(scenes, segments)
+    user = messages[1]["content"]
+    assert "Scene 1: Intro {{literal}}" in user
+    assert "1. Hello." in user
+    assert "2. Watch closely." in user
+    assert "3. Use {{braces}}." in user
+    assert "{{sigh}}" not in user and "{{pause" not in user and "{{whisper}}" not in user

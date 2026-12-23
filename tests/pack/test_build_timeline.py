@@ -171,3 +171,19 @@ def test_inputs_are_not_mutated_and_output_is_deterministic():
     first = build_timeline(plan, [50400, 123456], tm)
     assert build_timeline(plan, [50400, 123456], tm) == first
     assert (plan, tm) == before
+
+
+def test_p1_scene_marker_strips_scene_body_markup_and_keeps_title_literal():
+    # P1: OTIO scene marker comment emits clean spoken text with markup stripped,
+    # while scene marker name keeps scene.title literal.
+    scenes = [
+        PlanScene(
+            1,
+            "Opening {{literal}}",
+            "{{sigh}} Hello. {{pause:800ms}} {{whisper}}Watch closely.{{/whisper}} Use \\{{braces\\}}.",
+        )
+    ]
+    doc = _doc(scenes, [124800])
+    mark = doc["tracks"]["markers"][0]
+    assert mark["name"] == "Scene 1: Opening {{literal}}"
+    assert mark["comment"] == "Hello. Watch closely. Use {{braces}}."
