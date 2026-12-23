@@ -36,7 +36,7 @@ def test_p0_marked_up_pipeline_plan_synth_align_pack_end_to_end(tmp_path, monkey
     raw_body = "{{sigh}} Hello. {{pause:800ms}} {{whisper}}Watch closely.{{/whisper}} Done."
     raw_title = "Opening {{literal}}"
     script_path = tmp_path / "script.md"
-    script_path.write_text(f"## {raw_title}\n{raw_body}", encoding="utf-8")
+    script_path.write_text(f"## {raw_title}\n{raw_body}", encoding="utf-8", newline="\n")
     plan_path = tmp_path / "plan.json"
     out_dir = tmp_path / "pack"
 
@@ -44,7 +44,7 @@ def test_p0_marked_up_pipeline_plan_synth_align_pack_end_to_end(tmp_path, monkey
     code = main(["plan", str(script_path)])
     captured = capsys.readouterr()
     assert code == 0, captured.err
-    plan_path.write_text(captured.out, encoding="utf-8")
+    plan_path.write_text(captured.out, encoding="utf-8", newline="\n")
     plan_data = json.loads(plan_path.read_text(encoding="utf-8"))
     assert plan_data["scenes"] == [{"ordinal": 1, "title": raw_title, "body": raw_body}]
 
