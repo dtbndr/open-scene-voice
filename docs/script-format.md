@@ -36,13 +36,14 @@ Hello there. Notes written here are spoken verbatim.
 
 SceneVoice supports portable inline markup inside scene bodies using `{{...}}` tags. Scene headings (`## Title`) are never parsed as markup — `{{...}}` in a heading stays literal label text.
 
-When you run `synth` or `speak`, SceneVoice compiles markup deterministically for the target model. Any cue or span a target model does not support is cleanly stripped with a `NOTE` warning, unless you pass `--strict-markup` to fail instead.
+When you run `synth` or `speak`, SceneVoice compiles markup deterministically for the target model. Pauses (`{{pause...}}`) work on every model: models without native pause tags (such as `scenevoice-local`, `local-http`, Deepgram, and unmapped OpenRouter models) split spoken text around pauses and stitch exact silence into the WAV, so pause-only markup passes `--strict-markup` on every model. When a hosted model splits a scene or passage into multiple speech requests, SceneVoice prints a `NOTE` naming the request count. Any vocal cue or delivery span a target model does not support is cleanly stripped with a `NOTE` warning, unless you pass `--strict-markup` to fail instead.
 
 ### Pauses and vocal cues (Tier 1)
 
 Point cues stand alone inside a scene body:
 
 - **Pauses:** `{{pause}}` (500ms default), `{{pause:short}}` (300ms), `{{pause:medium}}` (500ms), `{{pause:long}}` (1000ms), or an explicit duration from `100ms` to `3000ms` (or `0.1s` to `3s`, e.g. `{{pause:750ms}}`, `{{pause:1.5s}}`).
+  - *Tip:* Put sentence punctuation before a trailing pause (for example `Hello. {{pause:500ms}}` rather than `Hello{{pause:500ms}}.`) so models that synthesize pauses by splitting keep the sentence in a single speech request instead of sending a stray punctuation chunk.
 - **Vocal cues:** `{{breath}}`, `{{sigh}}`, `{{gasp}}`, `{{laugh}}`, `{{chuckle}}`, `{{cough}}`, `{{clear-throat}}`.
 
 ### Delivery spans (Tier 2)

@@ -8,7 +8,14 @@ from pathlib import Path
 from typing import Any
 
 from scenevoice.keys.missing_key_message import missing_key_message
-from scenevoice.markup import MarkupError, compile_markup, parse_markup
+from scenevoice.markup import (
+    MarkupError,
+    SpokenSegment,
+    compile_segments,
+    parse_markup,
+    strip_nodes,
+    supports_native_pauses,
+)
 from scenevoice.progress import Failure, failure_kind
 from scenevoice.synth.check_elevenlabs_options import check_unsupported_options
 from scenevoice.synth.check_instruction import check_instruction
@@ -18,12 +25,16 @@ from scenevoice.synth.is_text_blank import is_text_blank
 from scenevoice.synth.limits import SPEAK_MAX_CHARS
 from scenevoice.synth.make_synth_say import make_synth_say
 from scenevoice.synth.models import MODELS
+from scenevoice.synth.pause_stitch import (
+    check_stitched_silence_budget,
+    spoken_segment_count,
+    synthesize_segments,
+)
 from scenevoice.synth.plan_scene import PlanScene
 from scenevoice.synth.provider import (
     Provider,
     ProviderError,
     ProviderFactory,
-    ProviderRequest,
 )
 from scenevoice.synth.provider_registry import provider_for_model
 from scenevoice.synth.resolve_env import resolve_env
@@ -34,7 +45,6 @@ from scenevoice.synth.resolved_custom_voice import (
     resolve_custom_voice,
 )
 from scenevoice.synth.run_synth import _keyless_factory_env
-from scenevoice.synth.validate_audio import validate_audio
 from scenevoice.synth.write_wav import _current_umask
 from scenevoice.tools.local_starter import probe_local_starter
 from scenevoice.tools.settings import LOCAL_TTS_MODEL
@@ -218,17 +228,27 @@ def run_speak(
     parsed = parse_markup(body)
     if isinstance(parsed, MarkupError):
         return fail(parsed.message, "invalid_input")
-    compiled = compile_markup(parsed, model)
+    compiled = compile_segments(parsed, model)
     if strict_markup and compiled.unsupported_tags:
         return fail(
             f"unsupported markup for {model}: {', '.join(compiled.unsupported_tags)}",
             "invalid_input",
         )
-    body = compiled.text
+    stripped_body = strip_nodes(parsed)
+    if supports_native_pauses(model):
+        first = compiled.segments[0]
+        assert isinstance(first, SpokenSegment)
+        limit_body = first.text
+    else:
+        limit_body = stripped_body
 
-    body_limit = spec.check_body_limit([PlanScene(1, "speak", body)], model)
+    body_limit = spec.check_body_limit([PlanScene(1, "speak", limit_body)], model)
     if body_limit is not None:
         return fail(body_limit.message, "invalid_input")
+
+    budget = check_stitched_silence_budget(compiled.segments)
+    if budget is not None:
+        return fail(budget.message, "invalid_input")
 
     def note(message: str) -> None:
         say("NOTE " + message)
@@ -253,6 +273,10 @@ def run_speak(
         if compiled.unsupported_tags:
             label = "tag" if len(compiled.unsupported_tags) == 1 else "tags"
             note(f"{model} does not support markup {label} {', '.join(compiled.unsupported_tags)}; stripped")
+        if spec.env_names:
+            split_count = spoken_segment_count(compiled.segments)
+            if split_count > 1:
+                note(f"pause synthesis splits text into {split_count} hosted requests for {model}")
         try:
             factory_kwargs: dict[str, Any] = {}
             if not spec.env_names:
@@ -260,15 +284,19 @@ def run_speak(
             if custom_voice is not None:
                 factory_kwargs["custom_voice"] = custom_voice
             provider = provider_factory(factory_env, model, **factory_kwargs)
-            request = ProviderRequest(body, None, None, voice, instruction)
-            audio = provider(request)
+            result = synthesize_segments(
+                compiled.segments,
+                voice=voice,
+                instruction=instruction,
+                provider=provider,
+                stripped_text=stripped_body,
+            )
         except ProviderError as error:
             kind = error.kind or failure_kind("tts", error.status, transport=error.transport)
             return fail(Failure(str(error), kind, status=error.status), "other")
-        bad = validate_audio(audio)
-        if bad is not None:
-            return fail(Failure(bad.message, "other"), "other")
-        write_err = _write_speak_wav(target, audio.wav)
+        if isinstance(result, Violation):
+            return fail(Failure(result.message, "other"), "other")
+        write_err = _write_speak_wav(target, result.wav)
         if write_err is not None:
             return fail(Failure(write_err.message, "other"), "other")
     except KeyboardInterrupt:
