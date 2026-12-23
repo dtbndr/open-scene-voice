@@ -2,7 +2,15 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from scenevoice.keys.missing_key_message import missing_key_message
-from scenevoice.markup import MarkupError, compile_markup, parse_markup, strip_nodes
+from scenevoice.markup import (
+    MarkupError,
+    SpokenSegment,
+    SynthSegment,
+    compile_segments,
+    parse_markup,
+    strip_nodes,
+    supports_native_pauses,
+)
 from scenevoice.progress import Failure
 from scenevoice.synth.audio_dir import AUDIO_DIR
 from scenevoice.synth.audio_rel_path import audio_rel_path
@@ -17,6 +25,10 @@ from scenevoice.synth.check_scene_target import check_scene_target
 from scenevoice.synth.find_collisions import find_collisions
 from scenevoice.synth.load_plan import load_plan
 from scenevoice.synth.load_record import load_record
+from scenevoice.synth.pause_stitch import (
+    check_stitched_silence_budget,
+    spoken_segment_count,
+)
 from scenevoice.synth.plan_scene import PlanScene
 from scenevoice.synth.preflight_result import PreflightResult
 from scenevoice.synth.prepare_out_dir import prepare_out_dir
@@ -60,6 +72,28 @@ def _strict_markup_failure(
 def _markup_strip_note(ordinal: int, model: str, tags: tuple[str, ...]) -> str:
     label = "tag" if len(tags) == 1 else "tags"
     return f"scene {ordinal}: {model} does not support markup {label} {', '.join(tags)}; stripped"
+
+
+def _pause_split_note(ordinal: int, count: int, model: str) -> str:
+    return f"scene {ordinal}: pause synthesis splits into {count} hosted requests for {model}"
+
+
+def _emit_markup_notes(
+    target_scenes: Sequence[PlanScene],
+    effective_model: str,
+    unsupported_by_ordinal: Mapping[int, tuple[str, ...]],
+    segments_by_ordinal: Mapping[int, tuple[SynthSegment, ...]],
+    is_hosted: bool,
+    note: Callable[[str], None],
+) -> None:
+    for s in target_scenes:
+        tags = unsupported_by_ordinal[s.ordinal]
+        if tags:
+            note(_markup_strip_note(s.ordinal, effective_model, tags))
+        if is_hosted:
+            count = spoken_segment_count(segments_by_ordinal[s.ordinal])
+            if count > 1:
+                note(_pause_split_note(s.ordinal, count, effective_model))
 
 
 def _normalize_scenes(scene: int | Sequence[int] | None) -> tuple[int, ...] | None | str:
@@ -118,16 +152,29 @@ def run_preflight(
     if isinstance(raw_scenes, Violation):
         return _text(raw_scenes)
     effective_model = model or (settings.model if settings else spec.models[0])
+    native_pauses = supports_native_pauses(effective_model)
     scenes: list[PlanScene] = []
     stripped_scenes: list[PlanScene] = []
+    segments_by_ordinal: dict[int, tuple[SynthSegment, ...]] = {}
     unsupported_by_ordinal: dict[int, tuple[str, ...]] = {}
     for item in raw_scenes:
         parsed = parse_markup(item.body)
         if isinstance(parsed, MarkupError):
             return Failure(f"scene {item.ordinal}: {parsed.message}", "invalid_input", scene=item.ordinal)
-        compiled = compile_markup(parsed, effective_model)
-        scenes.append(PlanScene(item.ordinal, item.title, compiled.text))
-        stripped_scenes.append(PlanScene(item.ordinal, item.title, strip_nodes(parsed)))
+        compiled = compile_segments(parsed, effective_model)
+        budget = check_stitched_silence_budget(compiled.segments)
+        if budget is not None:
+            return Failure(f"scene {item.ordinal}: {budget.message}", "invalid_input", scene=item.ordinal)
+        stripped = strip_nodes(parsed)
+        if native_pauses:
+            first = compiled.segments[0]
+            assert isinstance(first, SpokenSegment)
+            scene_body = first.text
+        else:
+            scene_body = stripped
+        scenes.append(PlanScene(item.ordinal, item.title, scene_body))
+        stripped_scenes.append(PlanScene(item.ordinal, item.title, stripped))
+        segments_by_ordinal[item.ordinal] = compiled.segments
         unsupported_by_ordinal[item.ordinal] = compiled.unsupported_tags
     stripped_plan = tuple(stripped_scenes)
     limit = check_limits(scenes, body_check=body_check)
@@ -234,9 +281,23 @@ def run_preflight(
         unwritable = probe_out_dir(Path(out_dir) / AUDIO_DIR)
         if unwritable is not None:
             return _text(unwritable)
-        for ordinal, tags in target_unsupported:
-            note(_markup_strip_note(ordinal, effective_model, tags))
-        return PreflightResult(selected, env, len(scenes), entries, plan=stripped_plan)
+        _emit_markup_notes(
+            selected,
+            effective_model,
+            unsupported_by_ordinal,
+            segments_by_ordinal,
+            bool(spec.env_names),
+            note,
+        )
+        selected_segments = {s.ordinal: segments_by_ordinal[s.ordinal] for s in selected}
+        return PreflightResult(
+            selected,
+            env,
+            len(scenes),
+            entries,
+            plan=stripped_plan,
+            scene_segments=selected_segments,
+        )
     not_dir = check_out_path(out_dir)
     if not_dir is not None:
         return _text(not_dir)
@@ -252,6 +313,18 @@ def run_preflight(
     prepared = prepare_out_dir(Path(out_dir) / AUDIO_DIR)
     if prepared is not None:
         return _text(prepared)
-    for ordinal, tags in target_unsupported:
-        note(_markup_strip_note(ordinal, effective_model, tags))
-    return PreflightResult(scenes, env, len(scenes), plan=stripped_plan)
+    _emit_markup_notes(
+        scenes,
+        effective_model,
+        unsupported_by_ordinal,
+        segments_by_ordinal,
+        bool(spec.env_names),
+        note,
+    )
+    return PreflightResult(
+        scenes,
+        env,
+        len(scenes),
+        plan=stripped_plan,
+        scene_segments=segments_by_ordinal,
+    )

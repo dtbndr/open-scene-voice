@@ -170,7 +170,8 @@ def run_synth(
         failure = synth_scenes(
             prepared.scenes, instruction, voice, out_dir, provider,
             (lambda text: None) if json_mode else say, prepared.total,
-            plan=prepared.plan, record_hook=record_hook,
+            plan=prepared.plan, scene_segments=prepared.scene_segments,
+            record_hook=record_hook,
             scene_event=make_scene_event(say) if json_mode else None,
         )  # fmt: skip
         if failure is not None:

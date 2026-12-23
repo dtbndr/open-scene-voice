@@ -9,7 +9,12 @@ from preflight_helper import preflight, spy_calls
 from scenevoice.markup import PauseSegment, SpokenSegment
 from scenevoice.progress import Failure
 from scenevoice.synth import PlanScene, PreflightResult, RecordSettings
-from scenevoice.synth.provider_registry import DEEPGRAM, ELEVENLABS, LOCAL_STARTER, OPENROUTER
+from scenevoice.synth.provider_registry import (
+    DEEPGRAM,
+    ELEVENLABS,
+    LOCAL_STARTER,
+    OPENROUTER,
+)
 from scenevoice.validation import Violation
 
 FLASH = "eleven_flash_v2_5"
