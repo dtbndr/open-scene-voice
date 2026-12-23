@@ -1,0 +1,25 @@
+{
+  "observed": "2026-12-23",
+  "note": "Observed ElevenLabs /with-timestamps JSON response shape for eleven_flash_v2_5 on marked-up sample '{{sigh}} Hello. {{pause:800ms}} {{whisper}}Watch closely.{{/whisper}} Done.' (pcm_duration_s=2.415). The 'audio_base64' field holds compact synthetic 48-byte zero PCM for offline tests (pad to >=2.5s / 120000 bytes @ 24 kHz in memory when feeding parse_elevenlabs_response).",
+  "request": {
+    "model_id": "eleven_flash_v2_5",
+    "text": "Hello. <break time=\"0.8s\" /> Watch closely. Done.",
+    "output_format": "pcm_24000"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "response": {
+    "audio_base64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "alignment": {
+      "characters": [
+        "H", "e", "l", "l", "o", ".", " ", "<", "b", "r", "e", "a", "k", " ", "t", "i", "m", "e", "=", "\"", "0", ".", "8", "s", "\"", " ", "/", ">", " ", "W", "a", "t", "c", "h", " ", "c", "l", "o", "s", "e", "l", "y", ".", " ", "D", "o", "n", "e", "."
+      ],
+      "character_start_times_seconds": [
+        0.0, 0.058, 0.128, 0.163, 0.221, 0.313, 0.372, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.289, 1.347, 1.382, 1.416, 1.44, 1.474, 1.509, 1.567, 1.625, 1.683, 1.73, 1.788, 1.858, 1.916, 1.962, 2.032, 2.101, 2.136, 2.229
+      ],
+      "character_end_times_seconds": [
+        0.058, 0.128, 0.163, 0.221, 0.313, 0.372, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.219, 1.289, 1.347, 1.382, 1.416, 1.44, 1.474, 1.509, 1.567, 1.625, 1.683, 1.73, 1.788, 1.858, 1.916, 1.962, 2.032, 2.101, 2.136, 2.229, 2.415
+      ]
+    }
+  }
+}

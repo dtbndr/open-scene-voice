@@ -1,0 +1,22 @@
+{
+  "observed": "2026-12-23",
+  "note": "Observed OpenRouter /api/v1/audio/speech JSON response shape for fish-audio/s3-pro with timestamp_granularities=['word'] on marked-up sample '{{sigh}} Hello. {{pause:800ms}} {{whisper}}Watch closely.{{/whisper}} Done.' (pcm_bytes=409600, 4.644s). The 'audio' field holds compact synthetic 48-byte zero PCM for offline tests (pad to >=4.4s / 388080 bytes @ 44.1 kHz in memory when feeding parse_openrouter_json_audio).",
+  "request": {
+    "model": "fish-audio/s3-pro",
+    "input": "[sigh] Hello. [long pause] <whisper>Watch closely.</whisper> Done.",
+    "response_format": "pcm",
+    "timestamp_granularities": ["word"]
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "response": {
+    "audio": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "media_type": "audio/pcm;rate=44100;channels=1",
+    "words": [
+      {"text": "Hello", "start": 0, "end": 1.04},
+      {"text": "Watch", "start": 2.24, "end": 2.64},
+      {"text": "closely", "start": 2.64, "end": 3.28},
+      {"text": "Done", "start": 4.08, "end": 4.32}
+    ]
+  }
+}

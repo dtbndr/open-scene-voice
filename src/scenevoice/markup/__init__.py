@@ -1,6 +1,11 @@
 """Pure leaf package for SceneVoice portable markup (Tier 1 & Tier 2)."""
 
-from .compile import CompiledMarkup, compile_markup
+from .compile import (
+    CompiledMarkup,
+    CompiledSpokenMap,
+    compile_markup,
+    compile_with_spoken_map,
+)
 from .parse import (
     DEFAULT_PAUSE_MS,
     DELIVERY_SPANS,
@@ -38,6 +43,7 @@ from .strip import (
 __all__ = [
     "CompiledMarkup",
     "CompiledSegments",
+    "CompiledSpokenMap",
     "CueNode",
     "DEFAULT_PAUSE_MS",
     "DELIVERY_SPANS",
@@ -60,6 +66,7 @@ __all__ = [
     "VOCAL_CUES",
     "compile_markup",
     "compile_segments",
+    "compile_with_spoken_map",
     "normalize_segments",
     "parse_markup",
     "strip_markup",

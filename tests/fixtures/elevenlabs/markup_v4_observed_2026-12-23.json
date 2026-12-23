@@ -1,0 +1,25 @@
+{
+  "observed": "2026-12-23",
+  "note": "Observed ElevenLabs /with-timestamps JSON response shape for eleven_v4 on marked-up sample '{{sigh}} Hello. {{pause:800ms}} {{whisper}}Watch closely.{{/whisper}} Done.' (pcm_duration_s=5.120). The 'audio_base64' field holds compact synthetic 48-byte zero PCM for offline tests (pad to >=5.2s / 249600 bytes @ 24 kHz in memory when feeding parse_elevenlabs_response).",
+  "request": {
+    "model_id": "eleven_v4",
+    "text": "[sighs] Hello. [long pause] [whispers] Watch closely. [normal] Done.",
+    "output_format": "pcm_24000"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "response": {
+    "audio_base64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "alignment": {
+      "characters": [
+        "[", "s", "i", "g", "h", "s", "]", " ", "H", "e", "l", "l", "o", ".", " ", "[", "l", "o", "n", "g", " ", "p", "a", "u", "s", "e", "]", " ", "[", "w", "h", "i", "s", "p", "e", "r", "s", "]", " ", "W", "a", "t", "c", "h", " ", "c", "l", "o", "s", "e", "l", "y", ".", " ", "[", "n", "o", "r", "m", "a", "l", "]", " ", "D", "o", "n", "e", "."
+      ],
+      "character_start_times_seconds": [
+        0.0, 0.04, 0.06, 0.08, 0.16, 0.24, 0.32, 0.56, 0.72, 0.8, 0.896, 0.992, 1.088, 1.184, 1.28, 1.52, 2.571, 2.574, 2.577, 2.58, 2.583, 2.594, 2.597, 2.599, 2.601, 2.603, 2.606, 2.617, 2.629, 2.64, 2.672, 2.704, 2.715, 2.725, 2.736, 2.747, 2.757, 2.768, 2.832, 2.896, 2.909, 2.922, 2.934, 2.947, 2.96, 3.12, 3.2, 3.253, 3.307, 3.36, 3.493, 3.627, 3.76, 3.84, 4.4, 4.41, 4.42, 4.424, 4.428, 4.432, 4.436, 4.44, 4.46, 4.48, 4.54, 4.6, 4.66, 4.72
+      ],
+      "character_end_times_seconds": [
+        0.04, 0.06, 0.08, 0.16, 0.24, 0.32, 0.56, 0.72, 0.8, 0.896, 0.992, 1.088, 1.184, 1.28, 1.52, 2.571, 2.574, 2.577, 2.58, 2.583, 2.594, 2.597, 2.599, 2.601, 2.603, 2.606, 2.617, 2.629, 2.64, 2.672, 2.704, 2.715, 2.725, 2.736, 2.747, 2.757, 2.768, 2.832, 2.896, 2.909, 2.922, 2.934, 2.947, 2.96, 3.12, 3.2, 3.253, 3.307, 3.36, 3.493, 3.627, 3.76, 3.84, 4.4, 4.41, 4.42, 4.424, 4.428, 4.432, 4.436, 4.44, 4.46, 4.48, 4.54, 4.6, 4.66, 4.72, 5.12
+      ]
+    }
+  }
+}
