@@ -15,10 +15,10 @@ from scenevoice.synth import (
     WordAlignment,
     WordTiming,
     parse_record,
+    pause_stitch,
     pcm_to_wav,
     serialize_record,
 )
-from scenevoice.synth import pause_stitch
 from scenevoice.synth.pause_stitch import (
     MAX_STITCHED_FRAMES,
     STITCH_FRAMES_PER_MS,
