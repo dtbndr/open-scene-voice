@@ -1,14 +1,6 @@
 """Pure leaf package for SceneVoice portable markup (Tier 1 & Tier 2)."""
 
 from .compile import CompiledMarkup, compile_markup
-from .segments import (
-    CompiledSegments,
-    PauseSegment,
-    SpokenSegment,
-    SynthSegment,
-    compile_segments,
-    supports_native_pauses,
-)
 from .parse import (
     DEFAULT_PAUSE_MS,
     DELIVERY_SPANS,
@@ -24,6 +16,14 @@ from .parse import (
     SpanNode,
     TextNode,
     parse_markup,
+)
+from .segments import (
+    CompiledSegments,
+    PauseSegment,
+    SpokenSegment,
+    SynthSegment,
+    compile_segments,
+    supports_native_pauses,
 )
 from .strip import (
     LiteralSegment,
