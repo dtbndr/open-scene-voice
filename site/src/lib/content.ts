@@ -3,6 +3,7 @@ import {
   CONTACT_MAILTO_URL,
   GITHUB_INSTALL_GUIDE_URL,
   GITHUB_REPO_URL,
+  GITHUB_SCRIPT_FORMAT_URL,
   SCENEVOICE_LOCAL_WHEEL_URL,
   SCENEVOICE_WHEEL_URL,
   WHEEL_VERSION
@@ -36,6 +37,14 @@ export interface WorkflowStage {
 export interface CapabilityHighlight {
   title: string;
   description: string;
+}
+
+export interface MarkupCallout {
+  title: string;
+  summary: string;
+  docsUrl: string;
+  docsLabel: string;
+  example: string;
 }
 
 export interface FaqEntry {
@@ -73,7 +82,7 @@ export const HERO: HeroContent = {
   eyebrow: `Open Source · MIT License · v${WHEEL_VERSION}`,
   headline: 'Your local AI voiceover studio for scripted video',
   subheadline:
-    'Write scene-marked scripts, audition, clone, or design voices, and export per-scene WAVs with synced markers and ready-to-import timelines. Run the Web Studio or CLI free on your own machine — offline with local models or with your own API keys.',
+    'Write scene-marked scripts with portable pauses and delivery cues, audition, clone, or design voices, and export per-scene WAVs with synced markers and ready-to-import timelines. Run the Web Studio or CLI free on your own machine — offline with local models or with your own API keys.',
   primaryCta: { label: 'Install free', href: '#install' },
   secondaryCta: { label: 'View on GitHub', href: GITHUB_REPO_URL, external: true },
   highlights: [
@@ -145,14 +154,14 @@ export const WORKFLOW_STAGES: readonly WorkflowStage[] = [
     command: 'scenevoice plan',
     title: '1. Plan scenes',
     description:
-      'Parses your Markdown script with ## scene headings into ordered scenes, lines, and pacing metadata.'
+      'Parses your Markdown script with ## scene headings and validates portable {{...}} pauses, vocal cues, and delivery spans.'
   },
   {
     id: 'synth',
     command: 'scenevoice synth',
     title: '2. Synth voices',
     description:
-      'Voices every scene with one consistent local or hosted model — or re-voices a single scene with --scene N.'
+      'Compiles markup per local or hosted model (stitching exact pauses where native pause tags are absent), or re-voices a single scene with --scene N.'
   },
   {
     id: 'align',
@@ -166,7 +175,7 @@ export const WORKFLOW_STAGES: readonly WorkflowStage[] = [
     command: 'scenevoice pack',
     title: '4. Pack timeline',
     description:
-      'Writes resolve_timeline.otio with linked per-scene WAVs, scene and line markers, plus scene_manifest.csv.'
+      'Writes resolve_timeline.otio with linked per-scene WAVs, clean spoken scene and line markers, plus scene_manifest.csv.'
   }
 ];
 
@@ -192,6 +201,19 @@ export const CAPABILITIES: readonly CapabilityHighlight[] = [
       'Changed one paragraph? Re-voice that single scene without touching or paying to regenerate the rest of the video, then re-pack the timeline.'
   }
 ];
+
+export const MARKUP_CALLOUT: MarkupCallout = {
+  title: 'Portable script markup ({{...}})',
+  summary:
+    'Add pauses, vocal cues, and inline delivery spans without locking your script to one TTS provider. Pauses work on every local and cloud model via native tags or exact silence stitching, Web Studio warns on unsupported cues before spending quota, and timeline markers always stay clean spoken text.',
+  docsUrl: GITHUB_SCRIPT_FORMAT_URL,
+  docsLabel: 'Script format & markup guide',
+  example: [
+    '## Opening',
+    'Welcome back. {{pause:short}} {{breath}}',
+    '{{whisper}}Watch closely.{{/whisper}}'
+  ].join('\n')
+};
 
 export const FAQ_ENTRIES: readonly FaqEntry[] = [
   {

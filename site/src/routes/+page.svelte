@@ -9,12 +9,12 @@
   import SiteFooter from '$lib/components/SiteFooter.svelte';
   import SiteNav from '$lib/components/SiteNav.svelte';
   import VoiceSamplePlayer from '$lib/components/VoiceSamplePlayer.svelte';
-  import { CAPABILITIES, HERO, SITE_NOTICES, WORKFLOW_STAGES } from '$lib/content';
+  import { CAPABILITIES, HERO, MARKUP_CALLOUT, SITE_NOTICES, WORKFLOW_STAGES } from '$lib/content';
   import { CANONICAL_URL } from '$lib/links';
 
   const pageTitle = 'SceneVoice — Local open-source AI voiceover studio';
   const pageDescription =
-    'Open-source MIT local AI voiceover studio (Web Studio & CLI) for scripted video — offline voices, cloning & Voice Design, BYOK cloud models, 1-scene revisions, and editor-ready WAVs, markers, and DaVinci Resolve timelines.';
+    'Open-source MIT local AI voiceover studio (Web Studio & CLI) for scripted video — portable {{...}} pauses & delivery markup, offline voices, cloning & Voice Design, BYOK cloud models, 1-scene revisions, and editor-ready WAVs, markers, and DaVinci Resolve timelines.';
   const ogImageUrl = `${CANONICAL_URL}/img/scene-1.webp`;
 </script>
 
@@ -128,7 +128,7 @@
       <VoiceSamplePlayer />
     </section>
 
-    <!-- Workflow & v0.8.0 capabilities -->
+    <!-- Workflow & capabilities -->
     <section id="workflow" class="scroll-mt-24 space-y-10" aria-labelledby="workflow-heading">
       <div class="max-w-2xl space-y-2">
         <p class="font-mono text-xs uppercase tracking-wider text-primary-900 dark:text-primary-400">
@@ -178,6 +178,31 @@
           </article>
         {/each}
       </div>
+
+      <aside
+        class="grid min-w-0 gap-5 rounded-container border border-surface-200-800 bg-white/50 p-5 dark:border-surface-700 dark:bg-surface-900/80 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] md:items-center sm:p-6"
+        aria-label="Portable script markup"
+      >
+        <div class="min-w-0 space-y-3">
+          <h3 class="h5 text-surface-950-50">{MARKUP_CALLOUT.title}</h3>
+          <p class="text-sm leading-relaxed text-surface-800 dark:text-surface-300">
+            {MARKUP_CALLOUT.summary}
+          </p>
+          <a
+            href={MARKUP_CALLOUT.docsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-sm preset-outlined-surface-500 inline-flex gap-1.5"
+          >
+            <span>{MARKUP_CALLOUT.docsLabel}</span>
+            <ExternalLink size={14} aria-hidden="true" />
+          </a>
+        </div>
+
+        <div class="min-w-0 rounded-base border border-surface-200 bg-white/85 p-3.5 dark:border-surface-800 dark:bg-surface-950">
+          <pre class="overflow-x-auto text-xs leading-relaxed text-surface-950 dark:text-surface-100 sm:text-sm"><code>{MARKUP_CALLOUT.example}</code></pre>
+        </div>
+      </aside>
     </section>
 
     <!-- Verbatim 4-step v0.8.0 install -->
