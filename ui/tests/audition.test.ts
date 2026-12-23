@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import { api } from '../src/lib/api/client';
 import { ApiError } from '../src/lib/api/errors';
-import type { AuditionResponse, Catalog, KeysView } from '../src/lib/api/types';
+import type { AuditionCheckResponse, AuditionResponse, Catalog, KeysView } from '../src/lib/api/types';
 import { AuditionController } from '../src/lib/audition/controller.svelte';
 import { TryController } from '../src/lib/audition/try.svelte';
 import { setPendingTryVoice, takePendingTryVoice } from '../src/lib/app.svelte';
@@ -235,6 +235,7 @@ describe('Local vs hosted audition flows and paid-call confirmation (WS73 C1)', 
     const { ctl } = setup('google/gemini-3.8-flash-tts');
     ctl.setText('Testing hosted voice.');
     vi.spyOn(api, 'keys').mockResolvedValue(keysView({ OPENROUTER_API_KEY: false }));
+    vi.spyOn(api, 'checkAudition').mockResolvedValue({ ok: true, unsupported_tags: [], pause_requests: 1 });
     const auditionSpy = vi.spyOn(api, 'audition').mockResolvedValue({
       ok: true,
       id: '2'.repeat(32),
@@ -254,7 +255,9 @@ describe('Local vs hosted audition flows and paid-call confirmation (WS73 C1)', 
       text: 'Testing hosted voice.',
       characters: 21,
       model: 'google/gemini-3.8-flash-tts',
-      voice: 'Leda'
+      voice: 'Leda',
+      unsupportedTags: [],
+      pauseRequests: 1
     });
     expect(auditionSpy).not.toHaveBeenCalled();
 
@@ -268,6 +271,7 @@ describe('Local vs hosted audition flows and paid-call confirmation (WS73 C1)', 
     ctl.setText('Hosted line.');
     voice.style = '  warm, calm  ';
     vi.spyOn(api, 'keys').mockResolvedValue(keysView({ OPENROUTER_API_KEY: true }));
+    vi.spyOn(api, 'checkAudition').mockResolvedValue({ ok: true, unsupported_tags: [], pause_requests: 1 });
     const auditionSpy = vi.spyOn(api, 'audition').mockResolvedValue({
       ok: true,
       id: '3'.repeat(32),
@@ -493,6 +497,7 @@ describe('Play button gating, error routing, and AuditionStrip rendering (WS73 C
   it('P1 error routing: missing_key -> MissingKeyPopup; bad_key -> voiceFailureView with checkDetails; 409 busy -> notice', async () => {
     const { ctl } = setup('google/gemini-3.8-flash-tts');
     vi.spyOn(api, 'keys').mockResolvedValue(keysView({ OPENROUTER_API_KEY: true }));
+    vi.spyOn(api, 'checkAudition').mockResolvedValue({ ok: true, unsupported_tags: [], pause_requests: 1 });
 
     // 1. missing_key routes to MissingKeyPopup
     vi.spyOn(api, 'audition').mockResolvedValueOnce({
@@ -587,6 +592,7 @@ describe('Play button gating, error routing, and AuditionStrip rendering (WS73 C
     const { ctl, catalog, voice, made } = setup('google/gemini-3.8-flash-tts');
     let resolveKeys!: (v: { path: string; keys: Record<string, { saved: boolean }>; ignored_environment: string[] }) => void;
     vi.spyOn(api, 'keys').mockImplementationOnce(() => new Promise((r) => (resolveKeys = r)));
+    vi.spyOn(api, 'checkAudition').mockResolvedValueOnce({ ok: true, unsupported_tags: [], pause_requests: 1 });
 
     const pending = ctl.play();
     expect(ctl.checkingKeys).toBe(true);
@@ -713,5 +719,259 @@ describe('TryController pendingTryVoice handoff (WS79 slice D)', () => {
 
     // Handoff is still intact for the next mount.
     expect(takePendingTryVoice()).toBe('narrator');
+  });
+});
+
+describe('Hosted audition check-before-confirm and markup warnings (M22 WS4 C2)', () => {
+  it('P0 paid call without confirm: hosted play() calls api.checkAudition in parallel with api.keys() and freezes warnings into confirmSnapshot; local play() skips checkAudition', async () => {
+    // Hosted path: calls checkAudition in parallel with keys() and freezes warnings into confirmSnapshot.
+    const { ctl } = setup('google/gemini-3.8-flash-tts');
+    ctl.setText('{{whisper}}Quiet{{/whisper}} {{pause:1s}} hello.');
+    vi.spyOn(api, 'keys').mockResolvedValueOnce(keysView({ OPENROUTER_API_KEY: true }));
+    const checkSpy = vi.spyOn(api, 'checkAudition').mockResolvedValueOnce({
+      ok: true,
+      unsupported_tags: ['whisper'],
+      pause_requests: 2
+    });
+    const auditionSpy = vi.spyOn(api, 'audition');
+
+    await ctl.play();
+    expect(checkSpy).toHaveBeenCalledWith({
+      text: '{{whisper}}Quiet{{/whisper}} {{pause:1s}} hello.',
+      model: 'google/gemini-3.8-flash-tts'
+    });
+    expect(ctl.phase).toBe('confirming');
+    expect(ctl.confirmSnapshot?.unsupportedTags).toEqual(['whisper']);
+    expect(ctl.confirmSnapshot?.pauseRequests).toBe(2);
+    expect(auditionSpy).not.toHaveBeenCalled();
+
+    // Local path: 1-click without calling checkAudition.
+    checkSpy.mockClear();
+    const local = setup('local-kokoro');
+    local.ctl.setText('Local sample.');
+    vi.spyOn(api, 'audition').mockResolvedValueOnce({
+      ok: true,
+      id: 'a'.repeat(32),
+      audio_url: `/api/audition/${'a'.repeat(32)}.wav`,
+      duration_s: 1.0
+    });
+    await local.ctl.play();
+    expect(checkSpy).not.toHaveBeenCalled();
+  });
+
+  it('P1 hosted play() blocks invalid markup inline before MissingKeyPopup or AuditionConfirmDialog even when keys are missing', async () => {
+    const { ctl } = setup('google/gemini-3.8-flash-tts');
+    ctl.setText('Bad {{bogus}} tag.');
+    vi.spyOn(api, 'keys').mockResolvedValueOnce(keysView({ OPENROUTER_API_KEY: false }));
+    vi.spyOn(api, 'checkAudition').mockResolvedValueOnce({
+      ok: false,
+      message: "Unknown tag '{{bogus}}'"
+    });
+
+    await ctl.play();
+    expect(ctl.phase).toBe('idle');
+    expect(ctl.notice).toBe("Unknown tag '{{bogus}}'");
+    expect(ctl.popupMissing).toEqual([]);
+    expect(ctl.confirmSnapshot).toBeNull();
+    expect(ctl.checkingKeys).toBe(false);
+  });
+
+  it('P1 hosted play() surfaces api.checkAudition network/API errors as inline notice in idle', async () => {
+    const { ctl } = setup('google/gemini-3.8-flash-tts');
+    ctl.setText('Hello world.');
+    vi.spyOn(api, 'keys').mockResolvedValueOnce(keysView({ OPENROUTER_API_KEY: true }));
+    vi.spyOn(api, 'checkAudition').mockRejectedValueOnce(new ApiError(500, 'internal_error', 'Check service down.'));
+
+    await ctl.play();
+    expect(ctl.phase).toBe('idle');
+    expect(ctl.notice).toBe('Check service down.');
+    expect(ctl.confirmSnapshot).toBeNull();
+    expect(ctl.checkingKeys).toBe(false);
+  });
+
+  it('P1 hosted play() aborts opening confirm dialog when text changes while api.checkAudition is in flight', async () => {
+    const { ctl } = setup('google/gemini-3.8-flash-tts');
+    ctl.setText('Original line.');
+    vi.spyOn(api, 'keys').mockResolvedValueOnce(keysView({ OPENROUTER_API_KEY: true }));
+    let resolveCheck: ((v: AuditionCheckResponse) => void) | undefined;
+    const checkSpy = vi.spyOn(api, 'checkAudition').mockImplementationOnce(() => new Promise((r) => (resolveCheck = r)));
+
+    const pending = ctl.play();
+    expect(ctl.checkingKeys).toBe(true);
+    expect(checkSpy).toHaveBeenCalledTimes(1);
+    ctl.setText('Edited mid-flight.');
+    resolveCheck?.({ ok: true, unsupported_tags: [], pause_requests: 1 });
+    await pending;
+
+    expect(ctl.checkingKeys).toBe(false);
+    expect(ctl.phase).toBe('idle');
+    expect(ctl.confirmSnapshot).toBeNull();
+  });
+
+  it('P1 afterPopup() transitions to idle + checkingKeys before awaiting api.checkAudition, freezes warnings into confirmSnapshot, and never posts directly', async () => {
+    const { ctl } = setup('google/gemini-3.8-flash-tts');
+    ctl.setText('{{sigh}} Hello {{pause:1s}} world.');
+    vi.spyOn(api, 'keys').mockResolvedValueOnce(keysView({ OPENROUTER_API_KEY: false }));
+    vi.spyOn(api, 'checkAudition').mockResolvedValueOnce({ ok: true, unsupported_tags: [], pause_requests: 1 });
+    const auditionSpy = vi.spyOn(api, 'audition');
+
+    await ctl.play();
+    expect(ctl.phase).toBe('popup');
+
+    let resolveCheck!: (v: AuditionCheckResponse) => void;
+    vi.spyOn(api, 'checkAudition').mockImplementationOnce(() => new Promise((r) => (resolveCheck = r)));
+    const pending = ctl.afterPopup();
+
+    // Immediately closes MissingKeyPopup and marks button busy while checking.
+    expect(ctl.phase).toBe('idle');
+    expect(ctl.checkingKeys).toBe(true);
+    expect(ctl.canPlay).toBe(false);
+
+    resolveCheck({ ok: true, unsupported_tags: ['sigh'], pause_requests: 3 });
+    await pending;
+
+    expect(ctl.checkingKeys).toBe(false);
+    expect(ctl.phase).toBe('confirming');
+    expect(ctl.confirmSnapshot?.unsupportedTags).toEqual(['sigh']);
+    expect(ctl.confirmSnapshot?.pauseRequests).toBe(3);
+    expect(auditionSpy).not.toHaveBeenCalled();
+  });
+
+  it('P1 afterPopup() blocks invalid markup inline, surfaces checkAudition errors, and aborts on mid-flight edit or stale visit', async () => {
+    // 1. Invalid markup
+    const invalid = setup('google/gemini-3.8-flash-tts');
+    invalid.ctl.setText('Broken {{whisper}}');
+    vi.spyOn(api, 'checkAudition').mockResolvedValueOnce({ ok: false, message: 'Unclosed span {{whisper}}' });
+    await invalid.ctl.afterPopup();
+    expect(invalid.ctl.phase).toBe('idle');
+    expect(invalid.ctl.notice).toBe('Unclosed span {{whisper}}');
+    expect(invalid.ctl.confirmSnapshot).toBeNull();
+
+    // 2. Network/API error
+    const errored = setup('google/gemini-3.8-flash-tts');
+    errored.ctl.setText('Hello.');
+    vi.spyOn(api, 'checkAudition').mockRejectedValueOnce(new ApiError(503, 'internal_error', 'Check unavailable.'));
+    await errored.ctl.afterPopup();
+    expect(errored.ctl.phase).toBe('idle');
+    expect(errored.ctl.notice).toBe('Check unavailable.');
+    expect(errored.ctl.confirmSnapshot).toBeNull();
+
+    // 3. Mid-flight edit guard
+    const edited = setup('google/gemini-3.8-flash-tts');
+    edited.ctl.setText('Before edit.');
+    let resolveEdited!: (v: AuditionCheckResponse) => void;
+    vi.spyOn(api, 'checkAudition').mockImplementationOnce(() => new Promise((r) => (resolveEdited = r)));
+    const pendingEdit = edited.ctl.afterPopup();
+    edited.ctl.setText('After edit.');
+    resolveEdited({ ok: true, unsupported_tags: [], pause_requests: 1 });
+    await pendingEdit;
+    expect(edited.ctl.phase).toBe('idle');
+    expect(edited.ctl.confirmSnapshot).toBeNull();
+    expect(edited.ctl.checkingKeys).toBe(false);
+
+    // 4. Stale visit (unmount during check)
+    const stale = setup('google/gemini-3.8-flash-tts');
+    stale.ctl.setText('Stale check.');
+    let resolveStale!: (v: AuditionCheckResponse) => void;
+    vi.spyOn(api, 'checkAudition').mockImplementationOnce(() => new Promise((r) => (resolveStale = r)));
+    const pendingStale = stale.ctl.afterPopup();
+    stale.unmount();
+    resolveStale({ ok: true, unsupported_tags: ['whisper'], pause_requests: 2 });
+    await pendingStale;
+    expect(stale.ctl.phase).toBe('idle');
+    expect(stale.ctl.confirmSnapshot).toBeNull();
+  });
+
+  it('P1 AuditionConfirmDialog displays frozen unsupported-tag and pause-split warnings and nothing extra when clean', () => {
+    const catalog = fullCatalog();
+    const warned = render(AuditionConfirmDialog, {
+      props: {
+        open: true,
+        characters: 50,
+        model: 'google/gemini-3.8-flash-tts',
+        catalog,
+        unsupportedTags: ['whisper', 'sigh'],
+        pauseRequests: 3,
+        onconfirm: () => {},
+        ondismiss: () => {}
+      }
+    }).body;
+    expect(warned).toContain('preset-tonal-warning');
+    expect(warned).toContain('{{whisper}}, {{sigh}}');
+    expect(warned).toContain('3 hosted requests');
+
+    const clean = render(AuditionConfirmDialog, {
+      props: {
+        open: true,
+        characters: 50,
+        model: 'google/gemini-3.8-flash-tts',
+        catalog,
+        unsupportedTags: [],
+        pauseRequests: 1,
+        onconfirm: () => {},
+        ondismiss: () => {}
+      }
+    }).body;
+    expect(clean).not.toContain('preset-tonal-warning');
+  });
+});
+
+describe('Markup-safe Scene 1 audition sampling (M22 WS4 C2)', () => {
+  it('P1 extractSceneOneSample preserves valid markup verbatim when <= 1000 code points', () => {
+    const body = '{{whisper}}Quiet intro{{/whisper}} {{pause:500ms}} {{sigh}} Hello \\{{world\\}}.';
+    expect(extractSceneOneSample(`## Scene 1\n${body}`)).toBe(body);
+  });
+
+  it('P1 extractSceneOneSample closes open Tier 2 delivery span within 1000 code points and never closes point cues', () => {
+    // Open Tier 2 delivery span crossing 1000 code points -> closed with {{/whisper}} within 1000 code points.
+    const longSpan = `{{whisper}}${'a'.repeat(1020)}{{/whisper}}`;
+    const sampleSpan = extractSceneOneSample(`## Scene 1\n${longSpan}`);
+    expect(codePointLength(sampleSpan)).toBeLessThanOrEqual(AUDITION_MAX_CHARS);
+    expect(sampleSpan.startsWith('{{whisper}}')).toBe(true);
+    expect(sampleSpan.endsWith('{{/whisper}}')).toBe(true);
+
+    // Point cues {{sigh}} and {{pause:1s}} are never treated as open spans.
+    const longCues = `{{sigh}} {{pause:1s}} ${'b'.repeat(1020)}`;
+    const sampleCues = extractSceneOneSample(`## Scene 1\n${longCues}`);
+    expect(codePointLength(sampleCues)).toBeLessThanOrEqual(AUDITION_MAX_CHARS);
+    expect(sampleCues).not.toContain('{{/sigh}}');
+    expect(sampleCues).not.toContain('{{/pause:1s}}');
+  });
+
+  it('P1 extractSceneOneSample never splits inside tags or escapes at the 1000-code-point boundary', () => {
+    // Tag straddling boundary
+    const tagBoundary = `${'a'.repeat(996)}{{sigh}} tail`;
+    const fromTag = extractSceneOneSample(`## Scene 1\n${tagBoundary}`);
+    expect(codePointLength(fromTag)).toBeLessThanOrEqual(AUDITION_MAX_CHARS);
+    expect(fromTag).toBe('a'.repeat(996));
+
+    // Escapes \{{ and \}} straddling boundary
+    const escOpen = `${'a'.repeat(998)}\\{{literal\\}} tail`;
+    const fromEscOpen = extractSceneOneSample(`## Scene 1\n${escOpen}`);
+    expect(codePointLength(fromEscOpen)).toBeLessThanOrEqual(AUDITION_MAX_CHARS);
+    expect(fromEscOpen).toBe('a'.repeat(998));
+
+    const escClose = `${'a'.repeat(998)}\\}} tail`;
+    const fromEscClose = extractSceneOneSample(`## Scene 1\n${escClose}`);
+    expect(codePointLength(fromEscClose)).toBeLessThanOrEqual(AUDITION_MAX_CHARS);
+    expect(fromEscClose).toBe('a'.repeat(998));
+  });
+
+  it('P1 extractSceneOneSample rolls back open Tier 2 span when empty/cue-only or over budget, and falls back on zero speakable text', () => {
+    // Open span right at boundary with no room for speakable text + {{/whisper}} -> rolls back to before {{whisper}}.
+    const tightSpan = `${'a'.repeat(985)} {{whisper}}hello world{{/whisper}}`;
+    const fromTight = extractSceneOneSample(`## Scene 1\n${tightSpan}`);
+    expect(codePointLength(fromTight)).toBeLessThanOrEqual(AUDITION_MAX_CHARS);
+    expect(fromTight).toBe('a'.repeat(985));
+
+    // Open span containing only pauses/cues inside the budget -> rolls back to before {{slow}}.
+    const cueOnlySpan = `Intro. {{slow}}${'{{pause:1s}}'.repeat(90)} finally text{{/slow}}`;
+    const fromCueOnly = extractSceneOneSample(`## Scene 1\n${cueOnlySpan}`);
+    expect(codePointLength(fromCueOnly)).toBeLessThanOrEqual(AUDITION_MAX_CHARS);
+    expect(fromCueOnly).toBe('Intro.');
+
+    // >1000 chars of leading pauses/cues with zero speakable text in prefix -> returns fallback.
+    const allCuesPrefix = `${'{{pause:1s}} '.repeat(90)}Actual text after 1000 chars.`;
+    expect(extractSceneOneSample(`## Scene 1\n${allCuesPrefix}`)).toBe(DEFAULT_SAMPLE_TEXT);
   });
 });

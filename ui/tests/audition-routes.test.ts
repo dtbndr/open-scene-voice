@@ -364,6 +364,7 @@ describe('Inline Test this voice on /projects/[id]/voice (WS73 C2)', () => {
       keys: { OPENROUTER_API_KEY: { saved: true } },
       ignored_environment: []
     });
+    vi.spyOn(api, 'checkAudition').mockResolvedValue({ ok: true, unsupported_tags: [], pause_requests: 1 });
     await ctl.play();
     expect(ctl.phase).toBe('confirming');
     expect(ctl.confirmSnapshot).not.toBeNull();

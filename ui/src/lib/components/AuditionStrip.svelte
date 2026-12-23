@@ -136,6 +136,8 @@
   open={ctl.phase === 'confirming'}
   characters={ctl.confirmSnapshot?.characters ?? 0}
   model={ctl.confirmSnapshot?.model ?? ''}
+  unsupportedTags={ctl.confirmSnapshot?.unsupportedTags ?? []}
+  pauseRequests={ctl.confirmSnapshot?.pauseRequests ?? 1}
   {catalog}
   onconfirm={() => ctl.confirm()}
   ondismiss={() => ctl.dismissConfirm()}

@@ -2,7 +2,15 @@
 // matching replay (IC1), mounted/visit stale-response guard (IC2), and shared player ordinal 0.
 import { api } from '$lib/api/client';
 import { ApiError, FIXED_MESSAGE, NetworkError } from '$lib/api/errors';
-import type { AudioSettings, AuditionFailure, AuditionRequest, AuditionResponse, Catalog, KeyName } from '$lib/api/types';
+import type {
+  AudioSettings,
+  AuditionCheckResponse,
+  AuditionFailure,
+  AuditionRequest,
+  AuditionResponse,
+  Catalog,
+  KeyName
+} from '$lib/api/types';
 import { jobs } from '$lib/app.svelte';
 import { missingKeys } from '$lib/keys.svelte';
 import { player, type Player } from '$lib/player.svelte';
@@ -21,6 +29,8 @@ export interface AuditionSnapshot {
   model: string;
   voice: string;
   instruction?: string;
+  unsupportedTags: readonly string[];
+  pauseRequests: number;
 }
 export interface AuditionDeps {
   player?: Player;
@@ -141,12 +151,14 @@ export class AuditionController {
     this.#lastSignature = null;
     this.lastDurationS = null;
   }
-  #buildSnapshot(): AuditionSnapshot {
+  #buildSnapshot(unsupportedTags: readonly string[] = [], pauseRequests = 1): AuditionSnapshot {
     const snap: AuditionSnapshot = {
       text: this.text,
       characters: codePointLength(this.text),
       model: this.activeModel,
-      voice: this.activeVoice
+      voice: this.activeVoice,
+      unsupportedTags: Object.freeze([...unsupportedTags]),
+      pauseRequests
     };
     if (this.activeInstruction !== undefined) snap.instruction = this.activeInstruction;
     return snap;
@@ -217,42 +229,88 @@ export class AuditionController {
 
     this.notice = null;
     this.failure = null;
-    const snap = this.#buildSnapshot();
     if (this.local) {
-      await this.#synthesize(snap);
+      await this.#synthesize(this.#buildSnapshot());
       return;
     }
 
-    // Hosted model: check keys first, then open MissingKeyPopup or AuditionConfirmDialog (never post directly).
+    // Hosted model: check markup and keys in parallel, then block invalid markup inline
+    // before opening MissingKeyPopup or AuditionConfirmDialog (never post directly).
     const visit = ++this.#visit;
+    const checkedText = this.text;
+    const checkedModel = this.activeModel;
     this.checkingKeys = true;
     let missing: KeyName[];
+    let check: AuditionCheckResponse;
     try {
-      missing = missingKeys(neededKeys(this.activeSpec), await api.keys());
+      const [keys, checkResult] = await Promise.all([
+        api.keys(),
+        api.checkAudition({ text: checkedText, model: checkedModel })
+      ]);
+      missing = missingKeys(neededKeys(this.activeSpec), keys);
+      check = checkResult;
     } catch (error) {
       if (!this.#stale(visit)) this.notice = errorWords(error);
       return;
     } finally {
       if (!this.#stale(visit)) this.checkingKeys = false;
     }
-    if (this.#stale(visit) || !this.canPlay || this.local) return;
+    if (
+      this.#stale(visit) ||
+      !this.canPlay ||
+      this.local ||
+      this.text !== checkedText ||
+      this.activeModel !== checkedModel
+    ) {
+      return;
+    }
+    if (!check.ok) {
+      this.notice = check.message;
+      return;
+    }
     if (missing.length > 0) {
       this.popupMissing = missing;
       this.phase = 'popup';
     } else {
-      this.confirmSnapshot = this.#buildSnapshot();
+      this.confirmSnapshot = this.#buildSnapshot(check.unsupported_tags, check.pause_requests);
       this.phase = 'confirming';
     }
   }
 
-  /** MissingKeyPopup.onsaved: rebuild fresh snapshot and open AuditionConfirmDialog; never posts directly. */
+  /** MissingKeyPopup.onsaved: re-check markup, freeze warnings into snapshot, and open AuditionConfirmDialog; never posts directly. */
   async afterPopup(): Promise<void> {
     this.popupMissing = [];
-    if (!this.canPlay) {
-      this.phase = 'idle';
+    this.phase = 'idle';
+    if (!this.canPlay || this.local) return;
+
+    const visit = ++this.#visit;
+    const checkedText = this.text;
+    const checkedModel = this.activeModel;
+    this.notice = null;
+    this.checkingKeys = true;
+    let check: AuditionCheckResponse;
+    try {
+      check = await api.checkAudition({ text: checkedText, model: checkedModel });
+    } catch (error) {
+      if (!this.#stale(visit)) this.notice = errorWords(error);
+      return;
+    } finally {
+      if (!this.#stale(visit)) this.checkingKeys = false;
+    }
+    if (
+      this.#stale(visit) ||
+      !this.canPlay ||
+      this.local ||
+      this.text !== checkedText ||
+      this.activeModel !== checkedModel
+    ) {
       return;
     }
-    this.confirmSnapshot = this.#buildSnapshot();
+    if (!check.ok) {
+      this.notice = check.message;
+      return;
+    }
+    this.confirmSnapshot = this.#buildSnapshot(check.unsupported_tags, check.pause_requests);
     this.phase = 'confirming';
   }
 

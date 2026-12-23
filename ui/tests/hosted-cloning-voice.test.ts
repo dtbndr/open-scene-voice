@@ -409,6 +409,7 @@ describe('Hosted cloning paid-call confirmation and C1 drift refusal (WS82 slice
         voice.setModeForProvider('elevenlabs', 'clone', cat);
       }
       vi.spyOn(api, 'keys').mockResolvedValue(keysView({ [keyName]: true }));
+      vi.spyOn(api, 'checkAudition').mockResolvedValue({ ok: true, unsupported_tags: [], pause_requests: 1 });
       const auditionSpy = vi.spyOn(api, 'audition').mockResolvedValue({
         ok: true,
         id: 'a'.repeat(32),
@@ -436,6 +437,7 @@ describe('Hosted cloning paid-call confirmation and C1 drift refusal (WS82 slice
     voice.init(cat, 'all', 'eleven_flash_v2_5');
     voice.setModeForProvider('elevenlabs', 'clone', cat);
     vi.spyOn(api, 'keys').mockResolvedValue(keysView({ ELEVENLABS_API_KEY: true }));
+    vi.spyOn(api, 'checkAudition').mockResolvedValue({ ok: true, unsupported_tags: [], pause_requests: 1 });
     const driftMsg = "Custom voice 'ready' has changed since it was uploaded to ElevenLabs; re-upload in Voices.";
     const auditionSpy = vi.spyOn(api, 'audition').mockResolvedValueOnce({
       ok: false,
