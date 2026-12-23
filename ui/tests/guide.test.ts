@@ -79,10 +79,14 @@ describe('P1: build-guide parseGuide formatting and import safety', () => {
   });
 
   it('P1: importing parseGuide from build-guide.mjs does not write ui/static/guide.json as a side effect', () => {
+    const staticDir = dirname(guideJsonPath);
+    const hadStaticDir = existsSync(staticDir);
     const hadOriginal = existsSync(guideJsonPath);
     const originalContent = hadOriginal ? readFileSync(guideJsonPath, 'utf8') : null;
     const sentinel = '{"sentinel":"untouched-by-import"}\n';
-    writeFileSync(guideJsonPath, sentinel);
+    if (hadOriginal) {
+      writeFileSync(guideJsonPath, sentinel);
+    }
 
     try {
       const moduleUrl = pathToFileURL(buildGuideScriptPath).href;
@@ -98,12 +102,17 @@ describe('P1: build-guide parseGuide formatting and import safety', () => {
       );
       const parsed = JSON.parse(stdout.trim());
       expect(parsed.blocks[0].kind).toBe('heading');
-      expect(readFileSync(guideJsonPath, 'utf8')).toBe(sentinel);
+      if (hadOriginal) {
+        expect(readFileSync(guideJsonPath, 'utf8')).toBe(sentinel);
+      } else {
+        expect(existsSync(guideJsonPath)).toBe(false);
+      }
     } finally {
       if (hadOriginal && originalContent !== null) {
         writeFileSync(guideJsonPath, originalContent);
-      } else if (existsSync(guideJsonPath)) {
-        rmSync(guideJsonPath);
+      } else {
+        if (existsSync(guideJsonPath)) rmSync(guideJsonPath);
+        if (!hadStaticDir && existsSync(staticDir)) rmSync(staticDir, { recursive: true });
       }
     }
   });
