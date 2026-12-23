@@ -35,13 +35,14 @@ def eleven_entry(
     *,
     sha256: str | None = None,
     alignment: dict[str, Any] | None = None,
+    model: str = "eleven_flash_v2_5",
 ) -> dict[str, Any]:
     """ElevenLabs entry; sha256 defaults to the hash of wav, alignment to per_char_alignment(text)."""
     return {
         "ordinal": ordinal,
         "sha256": sha256 if sha256 is not None else sha_of(wav),
         "voice": "voice-id",
-        "model": "eleven_flash_v2_5",
+        "model": model,
         "instruction": None,
         "alignment": alignment if alignment is not None else per_char_alignment(text),
     }

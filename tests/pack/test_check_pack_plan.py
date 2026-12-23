@@ -100,3 +100,33 @@ def test_shape_reported_before_surrogate_title(tmp_path):
     raw = b'{"scenes": [{"ordinal": 1, "title": "\\ud800"}]}'
     result = check_pack_plan(_write(tmp_path, raw), _Stdin(b""))
     assert isinstance(result, str) and "exactly ordinal, title and body" in result
+
+
+def test_p0_invalid_markup_body_fails_with_scene_ordinal(tmp_path):
+    # P0: invalid hand-edited plan.json body markup fails closed naming scene ordinal.
+    data = _plan([_scene(1, "Intro", "{{bogus}} Hello.")])
+    result = check_pack_plan(_write(tmp_path, data), _Stdin(b""))
+    assert isinstance(result, str)
+    assert result.startswith("scene 1: ")
+    assert "\n" not in result
+
+
+def test_p1_surrogate_title_reported_before_invalid_body_markup(tmp_path):
+    # P1: title UTF-8 loop completes across all scenes before body markup validation runs.
+    raw = (
+        b'{"scenes": ['
+        b'{"ordinal": 1, "title": "Intro", "body": "{{bogus}} Hello."}, '
+        b'{"ordinal": 2, "title": "\\ud800", "body": "Valid."}'
+        b"]}"
+    )
+    result = check_pack_plan(_write(tmp_path, raw), _Stdin(b""))
+    assert isinstance(result, str)
+    assert "scene 2" in result and "title" in result
+
+
+def test_p1_literal_title_with_braces_and_raw_marked_up_body_pass(tmp_path):
+    # P1: scene.title is never parsed as markup; valid marked-up body stays raw in PlanScene.
+    body = "{{sigh}} Hello. {{pause:800ms}} Done."
+    data = _plan([_scene(1, "{{not-a-tag}}", body)])
+    result = check_pack_plan(_write(tmp_path, data), _Stdin(b""))
+    assert result == [PlanScene(1, "{{not-a-tag}}", body)]

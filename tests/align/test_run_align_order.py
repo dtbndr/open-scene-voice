@@ -172,3 +172,16 @@ def test_record_is_checked_before_the_factory_and_any_call(tmp_path):
     assert code == 1
     assert RECORD_FILE in err
     assert keys == [] and fake.received == []
+
+
+def test_p0_invalid_plan_markup_fails_before_wav_reads_and_keys(tmp_path):
+    # P0: invalid hand-edited plan.json markup fails closed in align before WAV reads, key reads, or writes.
+    plan_path, out, _ = pack_dir(tmp_path, ["{{bogus}} Hello."], make_wavs=False)
+    fake = Fake([body(HELLO)])
+    code, err, keys = go(plan_path, out, fake, tmp_path, env={})
+    assert code == 1
+    assert err.startswith(PREFIX + "FAIL scene 1: ")
+    assert "audio/001.wav" not in err
+    assert "OPENROUTER_API_KEY" not in err
+    assert keys == [] and fake.received == []
+    assert not (out / "line_timings.json").exists()

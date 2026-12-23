@@ -6,6 +6,7 @@ from scenevoice.align.scene_timings import SceneTimings
 from scenevoice.align.split_sentences import split_sentences
 from scenevoice.align.transcriber import Transcriber
 from scenevoice.align.transcription_error import TranscriptionError
+from scenevoice.markup import strip_markup
 from scenevoice.pack import LineTiming
 from scenevoice.progress import Failure, failure_kind
 from scenevoice.synth import PlanScene, ProviderError, SceneWav
@@ -39,7 +40,7 @@ def align_scene(
     heard = parse_transcription(body)
     if isinstance(heard, str):
         return Failure(f"malformed response: {heard}", kind="other")
-    sentences = split_sentences(scene.body)
+    sentences = split_sentences(strip_markup(scene.body))
     matches = match_scene(sentences, heard)
     lines = [LineTiming(text, *match) for text, match in zip(sentences, matches, strict=True)]
     return SceneTimings(scene.ordinal, hashlib.sha256(wav.data).hexdigest(), lines)

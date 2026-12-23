@@ -4,6 +4,13 @@ from pathlib import Path
 from scenevoice.align.record_routing import RecordRouting
 from scenevoice.align.record_scene import record_scene
 from scenevoice.align.scene_timings import SceneTimings
+from scenevoice.markup import (
+    MarkupError,
+    compile_markup,
+    parse_markup,
+    strip_nodes,
+    supports_native_pauses,
+)
 from scenevoice.synth import (
     RECORD_NAME,
     PlanScene,
@@ -61,16 +68,24 @@ def route_record(
             local.append(scene.ordinal)
             continue
         assert entry.alignment is not None
+        parsed = parse_markup(scene.body)
+        if isinstance(parsed, MarkupError):
+            return f"scene {scene.ordinal}: {parsed.message}"
+        expected_text = (
+            compile_markup(parsed, entry.model).text
+            if supports_native_pauses(entry.model)
+            else strip_nodes(parsed)
+        )
         if isinstance(entry.alignment, WordAlignment):
-            if entry.alignment.text != scene.body:
+            if entry.alignment.text != expected_text:
                 routes.append(None)
                 mismatched.append(scene.ordinal)
                 continue
-        elif "".join(entry.alignment.characters) != scene.body:
+        elif "".join(entry.alignment.characters) != expected_text:
             routes.append(None)
             mismatched.append(scene.ordinal)
             continue
-        timings = record_scene(scene, sha256, entry.alignment)
+        timings = record_scene(scene, sha256, entry.alignment, model=entry.model)
         if isinstance(timings, str):
             return f"{RECORD_NAME} scene {scene.ordinal}: {timings}"
         routes.append(timings)

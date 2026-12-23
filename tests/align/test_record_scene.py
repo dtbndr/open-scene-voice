@@ -1,8 +1,16 @@
+import base64
+import json
+
+from paths_helper import FIXTURES
+
 from scenevoice.align import SceneTimings, record_scene, split_sentences
 from scenevoice.pack import LineTiming
 from scenevoice.synth import Alignment, PlanScene, WordAlignment, WordTiming
+from scenevoice.synth.make_openrouter_provider import parse_openrouter_response
+from scenevoice.synth.parse_elevenlabs_response import parse_elevenlabs_response
 
 SHA = "ab" * 32
+MARKED_SAMPLE = "{{sigh}} Hello. {{pause:800ms}} {{whisper}}Watch closely.{{/whisper}} Done."
 
 
 def _alignment(elements: list[str], starts: list[float]) -> Alignment:
@@ -135,3 +143,87 @@ def test_p0_record_scene_word_alignment_overflow_returns_one_line_reason() -> No
     assert isinstance(result, str)
     assert "\n" not in result
     assert not result.startswith("FAIL ")
+
+
+def _load_eleven_fixture_alignment(rel_path: str, pcm_bytes: int) -> Alignment:
+    doc = json.loads((FIXTURES / rel_path).read_text(encoding="utf-8"))
+    payload = dict(doc["response"])
+    payload["audio_base64"] = base64.b64encode(bytes(pcm_bytes)).decode("ascii")
+    audio = parse_elevenlabs_response(json.dumps(payload).encode("utf-8"))
+    assert isinstance(audio.alignment, Alignment)
+    return audio.alignment
+
+
+def _load_openrouter_fixture_alignment(rel_path: str, pcm_bytes: int) -> WordAlignment:
+    doc = json.loads((FIXTURES / rel_path).read_text(encoding="utf-8"))
+    payload = dict(doc["response"])
+    payload["audio"] = base64.b64encode(bytes(pcm_bytes)).decode("ascii")
+    audio = parse_openrouter_response(
+        "application/json",
+        json.dumps(payload).encode("utf-8"),
+        want_timestamps=True,
+        text=doc["request"]["input"],
+    )
+    assert isinstance(audio.alignment, WordAlignment)
+    return audio.alignment
+
+
+def test_p0_record_scene_eleven_v4_observed_fixture_projects_post_tag_timestamps() -> None:
+    # P0: eleven_v4 character alignment projects stripped sentence offsets past compiled tags to exact post-tag starts.
+    alignment = _load_eleven_fixture_alignment(
+        "elevenlabs/markup_v4_observed_2026-12-23.json", pcm_bytes=249_600
+    )
+    result = _timings(record_scene(_scene(MARKED_SAMPLE), SHA, alignment, model="eleven_v4"))
+    assert result.lines == [
+        LineTiming("Hello.", 720),
+        LineTiming("Watch closely.", 2896),
+        LineTiming("Done.", 4480),
+    ]
+
+
+def test_p0_record_scene_eleven_flash_observed_fixture_projects_post_break_timestamps() -> None:
+    # P0: eleven_flash_v2_5 character alignment projects stripped sentence offsets past compiled <break> tags.
+    alignment = _load_eleven_fixture_alignment(
+        "elevenlabs/markup_flash_observed_2026-12-23.json", pcm_bytes=120_000
+    )
+    result = _timings(
+        record_scene(_scene(MARKED_SAMPLE), SHA, alignment, model="eleven_flash_v2_5")
+    )
+    assert result.lines == [
+        LineTiming("Hello.", 0),
+        LineTiming("Watch closely.", 1219),
+        LineTiming("Done.", 1962),
+    ]
+
+
+def test_p0_record_scene_fish_s3_pro_observed_fixture_matches_clean_sentences() -> None:
+    # P0: fish-audio/s3-pro WordAlignment matches clean stripped sentences and emits clean LineTiming.text.
+    alignment = _load_openrouter_fixture_alignment(
+        "openrouter/fish_s3_pro_markup_words_observed_2026-12-23.json", pcm_bytes=388_080
+    )
+    result = _timings(
+        record_scene(_scene(MARKED_SAMPLE), SHA, alignment, model="fish-audio/s3-pro")
+    )
+    assert result.lines == [
+        LineTiming("Hello.", 0),
+        LineTiming("Watch closely.", 2240),
+        LineTiming("Done.", 4080),
+    ]
+
+
+def test_p0_record_scene_word_alignment_stitched_markup_matches_clean_sentences() -> None:
+    # P0: WS2 stitched non-native OpenRouter WordAlignment matches clean stripped sentences with merged offsets.
+    body = "Hello. {{pause:1000ms}} Watch closely."
+    wa = WordAlignment(
+        text="Hello. Watch closely.",
+        words=(
+            WordTiming("Hello", 0.05, 0.45),
+            WordTiming("Watch", 1.50, 1.90),
+            WordTiming("closely", 1.90, 2.35),
+        ),
+    )
+    result = _timings(record_scene(_scene(body), SHA, wa, model="openai/gpt-audio-mini"))
+    assert result.lines == [
+        LineTiming("Hello.", 50),
+        LineTiming("Watch closely.", 1500),
+    ]

@@ -94,6 +94,46 @@ def test_p0_transcribes_and_aligns_segment_words_into_scene_timings(tmp_path, mo
     ]
 
 
+def test_p0_local_aligner_strips_markup_before_sentence_matching(tmp_path, monkeypatch):
+    # P0: local ASR aligner strips markup from scene.body before sentence splitting/matching and emits clean text.
+    scene = PlanScene(
+        ordinal=1,
+        title="Opening",
+        body="{{sigh}} Hello world. {{pause:800ms}} {{whisper}}Next line.{{/whisper}}",
+    )
+    wav = SceneWav(data=b"RIFF\x00\x00\x00\x00WAVEfake", frames=2400)
+    segment_payload = json.dumps(
+        {
+            "text": "Hello world. Next line.",
+            "segments": [
+                {
+                    "words": [
+                        {"word": "Hello", "start": 0.1, "end": 0.3},
+                        {"word": "world.", "start": 0.35, "end": 0.6},
+                        {"word": "Next", "start": 1.4, "end": 1.6},
+                        {"word": "line.", "start": 1.65, "end": 1.9},
+                    ]
+                }
+            ],
+        }
+    ).encode("utf-8")
+    monkeypatch.setattr(
+        "scenevoice.align.local_aligner.transcribe_local_http",
+        lambda base_url, model, data: segment_payload,
+    )
+    env = {
+        "SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env"),
+        LOCAL_HTTP_ASR_URL: "http://127.0.0.1:8123",
+    }
+    aligner = make_local_http_aligner(env, tmp_path)
+    result = aligner(scene, wav)
+    assert isinstance(result, SceneTimings)
+    assert [(line.text, line.start_ms) for line in result.lines] == [
+        ("Hello world.", 100),
+        ("Next line.", 1400),
+    ]
+
+
 @pytest.mark.parametrize(
     ("kind", "status", "model_explicit", "expect_hint"),
     [

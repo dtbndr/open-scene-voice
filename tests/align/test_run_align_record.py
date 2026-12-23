@@ -220,3 +220,56 @@ def test_security_paid_call_without_confirm_stale_openrouter_word_alignment_stop
     assert "FAIL" in err.getvalue()
     assert "scene 1" in err.getvalue()
     assert not (out / "line_timings.json").exists()
+
+
+def test_p0_run_align_reuses_marked_up_eleven_v4_fixture_zero_calls(tmp_path):
+    # P0: run_align reuses eleven_v4 observed fixture for marked-up plan with 0 transcriber calls and clean spoken lines.
+    marked = "{{sigh}} Hello. {{pause:800ms}} {{whisper}}Watch closely.{{/whisper}} Done."
+    doc = json.loads((FIXTURES / "elevenlabs/markup_v4_observed_2026-12-23.json").read_text(encoding="utf-8"))
+    plan_path, out, wavs = pack_dir(tmp_path, [marked])
+    write_record(
+        out,
+        eleven_entry(1, wavs[0], "", model="eleven_v4", alignment=doc["response"]["alignment"]),
+    )
+    dotenv = tmp_path / "dotenv-dir"
+    dotenv.mkdir()
+    err = io.StringIO()
+    code = run_align(plan_path, NoTerminal(), {}, dotenv, out, fail_if_called, err)
+    assert code == 0, err.getvalue()
+    assert err.getvalue() == (
+        PREFIX + "OK 1 scenes, 3 lines, 0 unmatched, 1 from synth record, 0 transcribed\n"
+    )
+    data = json.loads((out / "line_timings.json").read_text(encoding="utf-8"))
+    assert data["scenes"][0]["lines"] == [
+        {"text": "Hello.", "start_ms": 720},
+        {"text": "Watch closely.", "start_ms": 2896},
+        {"text": "Done.", "start_ms": 4480},
+    ]
+
+
+def test_security_paid_call_without_confirm_stale_markup_stops_bare_align_and_allows_explicit_aligner(tmp_path):
+    # P0 / Security (paid call without confirm): edited markup stops bare align before key read/transcription;
+    # explicit --aligner openrouter overrides mismatch and strips markup before matching Whisper output.
+    plan_path, out, wavs = pack_dir(tmp_path, ["Hello. {{pause:2000ms}} Done."])
+    write_record(
+        out,
+        eleven_entry(1, wavs[0], 'Hello. <break time="0.8s" /> Done.', model="eleven_flash_v2_5"),
+    )
+    dotenv = tmp_path / "dotenv-dir"
+    dotenv.mkdir()
+    err = io.StringIO()
+    bare_code = run_align(plan_path, NoTerminal(), {}, dotenv, out, fail_if_called, err)
+    assert bare_code == 1
+    assert "FAIL" in err.getvalue() and "scene 1" in err.getvalue()
+    assert not (out / "line_timings.json").exists()
+
+    # Positive control: explicit aligner overrides mismatch and writes clean stripped spoken lines.
+    fake = Fake([body([("Hello", 0.0), ("Done", 1.5)])])
+    override_code, override_err, keys = go(plan_path, out, fake, tmp_path, aligner="openrouter")
+    assert override_code == 0, override_err
+    assert keys == [KEY] and len(fake.received) == 1
+    data = json.loads((out / "line_timings.json").read_text(encoding="utf-8"))
+    assert data["scenes"][0]["lines"] == [
+        {"text": "Hello.", "start_ms": 0},
+        {"text": "Done.", "start_ms": 1500},
+    ]

@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from scenevoice.markup import MarkupError, parse_markup
 from scenevoice.synth.limits import MAX_SCENES
 from scenevoice.synth.load_plan import load_plan
 from scenevoice.synth.plan_scene import PlanScene
@@ -15,8 +16,8 @@ def _text(violation: Violation) -> str:
 def check_pack_plan(plan_path: str | Path | None, stdin) -> list[PlanScene] | str:
     """Read and check the plan for pack: the scenes, or a one-line message (no prefix).
 
-    Order: read, load, scene count, title encodability. The synth body byte
-    limit is deliberately not applied. Never looks at a terminal.
+    Order: read, load, scene count, title encodability, body markup. The synth
+    body byte limit is deliberately not applied. Never looks at a terminal.
     """
     data = read_plan_input(plan_path, stdin)
     if isinstance(data, Violation):
@@ -31,4 +32,8 @@ def check_pack_plan(plan_path: str | Path | None, stdin) -> list[PlanScene] | st
             scene.title.encode("utf-8")
         except UnicodeEncodeError:
             return f"scene {scene.ordinal}: title cannot be encoded as UTF-8"
+    for scene in scenes:
+        parsed = parse_markup(scene.body)
+        if isinstance(parsed, MarkupError):
+            return f"scene {scene.ordinal}: {parsed.message}"
     return scenes

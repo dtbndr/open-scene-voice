@@ -283,3 +283,188 @@ def test_p0_route_record_openrouter_word_alignment_fresh_and_stale(tmp_path: Pat
     assert [line.start_ms for line in routing.routes[0].lines] == [100]
     assert routing.routes[1] is None
     assert routing.mismatched == (2,)
+
+
+def test_p0_route_record_invalid_markup_returns_clean_error(tmp_path: Path) -> None:
+    # P0: direct caller of route_record with invalid markup fails cleanly instead of raising ValueError.
+    wavs = _wavs(1)
+    scenes = [PlanScene(1, "T1", "{{bogus}} Hello.")]
+    write_record(tmp_path, eleven_entry(1, wavs[0].data, "Hello."))
+    message = _fail(route_record(scenes, wavs, tmp_path))
+    assert message.startswith("scene 1: ")
+    assert "\n" not in message
+
+
+def test_p0_route_record_reuses_marked_up_native_and_stitched_records(tmp_path: Path) -> None:
+    # P0: route_record matches compiled text for native models and stripped text for non-native stitched records,
+    # passing model into record_scene so clean stripped lines and projected timestamps are emitted.
+    body = "{{sigh}} Hello. {{pause:800ms}} {{whisper}}Watch closely.{{/whisper}} Done."
+    wavs = [SceneWav(make_wav(frames=10 + n), 10 + n) for n in range(1, 5)]
+    scenes = [PlanScene(n, f"T{n}", body) for n in range(1, 5)]
+    flash_compiled = 'Hello. <break time="0.8s" /> Watch closely. Done.'
+    v4_compiled = "[sighs] Hello. [long pause] [whispers] Watch closely. [normal] Done."
+    fish_compiled = "[sigh] Hello. [long pause] <whisper>Watch closely.</whisper> Done."
+    stitched_stripped = "Hello. Watch closely. Done."
+    words = [
+        {"text": "Hello", "start": 0.0, "end": 0.4},
+        {"text": "Watch", "start": 1.2, "end": 1.6},
+        {"text": "closely", "start": 1.6, "end": 2.0},
+        {"text": "Done", "start": 2.5, "end": 2.8},
+    ]
+    write_record(
+        tmp_path,
+        eleven_entry(1, wavs[0].data, flash_compiled, model="eleven_flash_v2_5"),
+        eleven_entry(2, wavs[1].data, v4_compiled, model="eleven_v4"),
+        {
+            "ordinal": 3,
+            "sha256": sha_of(wavs[2].data),
+            "voice": "fish-voice-1",
+            "model": "fish-audio/s3-pro",
+            "instruction": None,
+            "alignment": {"text": fish_compiled, "words": words},
+        },
+        {
+            "ordinal": 4,
+            "sha256": sha_of(wavs[3].data),
+            "voice": "alloy",
+            "model": "openai/gpt-audio-mini",
+            "instruction": None,
+            "alignment": {"text": stitched_stripped, "words": words},
+        },
+    )
+    routing = _routing(route_record(scenes, wavs, tmp_path))
+    assert routing.mismatched == ()
+    for idx, timings in enumerate(routing.routes):
+        assert isinstance(timings, SceneTimings), f"scene {idx + 1} did not reuse record"
+        assert [line.text for line in timings.lines] == ["Hello.", "Watch closely.", "Done."]
+    # Verify eleven_v4 projected past "[sighs] " (offset 8 -> 800ms under per_char_alignment's i/10s).
+    v4_timings = routing.routes[1]
+    assert isinstance(v4_timings, SceneTimings)
+    assert [line.start_ms for line in v4_timings.lines] == [800, 3900, 6300]
+
+
+@pytest.mark.parametrize(
+    ("model", "stored_text", "edited_body", "is_word_alignment"),
+    [
+        pytest.param(
+            "eleven_v4",
+            "Hello. [pause] Done.",
+            "Hello. {{pause:700ms}} Done.",
+            False,
+            id="v4-equivalent-coarse-pause",
+        ),
+        pytest.param(
+            "openai/gpt-audio-mini",
+            "Hello. Done.",
+            "Hello. {{pause:900ms}} Done.",
+            True,
+            id="non-native-stitched-pause-edit",
+        ),
+    ],
+)
+def test_p0_route_record_equivalent_stored_text_boundary_reuses_timings(
+    tmp_path: Path,
+    model: str,
+    stored_text: str,
+    edited_body: str,
+    is_word_alignment: bool,
+) -> None:
+    # P0: edits leaving stored record text unchanged reuse existing-WAV timings until re-synth.
+    wavs = _wavs(1)
+    scenes = [PlanScene(1, "T1", edited_body)]
+    if is_word_alignment:
+        entry = {
+            "ordinal": 1,
+            "sha256": sha_of(wavs[0].data),
+            "voice": "alloy",
+            "model": model,
+            "instruction": None,
+            "alignment": {
+                "text": stored_text,
+                "words": [
+                    {"text": "Hello", "start": 0.0, "end": 0.4},
+                    {"text": "Done", "start": 1.0, "end": 1.4},
+                ],
+            },
+        }
+    else:
+        entry = eleven_entry(1, wavs[0].data, stored_text, model=model)
+    write_record(tmp_path, entry)
+    routing = _routing(route_record(scenes, wavs, tmp_path))
+    assert routing.mismatched == ()
+    assert isinstance(routing.routes[0], SceneTimings)
+    assert [line.text for line in routing.routes[0].lines] == ["Hello.", "Done."]
+
+
+@pytest.mark.parametrize(
+    ("model", "stored_text", "edited_body", "is_word_alignment"),
+    [
+        pytest.param(
+            "eleven_flash_v2_5",
+            'Hello. <break time="0.8s" /> Done.',
+            "Hello. {{pause:800ms}} Changed.",
+            False,
+            id="flash-prose-edit",
+        ),
+        pytest.param(
+            "eleven_flash_v2_5",
+            'Hello. <break time="0.8s" /> Done.',
+            "Hello. {{pause:2000ms}} Done.",
+            False,
+            id="flash-pause-duration-edit",
+        ),
+        pytest.param(
+            "eleven_v4",
+            "Hello. [pause] Done.",
+            "Hello. {{pause:2000ms}} Done.",
+            False,
+            id="v4-short-to-long-pause-edit",
+        ),
+        pytest.param(
+            "eleven_v4",
+            "Hello. Done.",
+            "Hello. {{whisper}}Done.{{/whisper}}",
+            False,
+            id="v4-added-whisper-span",
+        ),
+        pytest.param(
+            "fish-audio/s3-pro",
+            "[sigh] Hello. [pause] Done.",
+            "{{sigh}} Hello. {{pause:2000ms}} Done.",
+            True,
+            id="fish-compiled-markup-edit",
+        ),
+    ],
+)
+def test_security_paid_call_without_confirm_route_record_compiled_markup_edit_mismatches(
+    tmp_path: Path,
+    model: str,
+    stored_text: str,
+    edited_body: str,
+    is_word_alignment: bool,
+) -> None:
+    # P0 / Security (paid call without confirm): prose or compiled-markup edits that change stored record text
+    # mark the scene mismatched so bare align fails closed before key reads or paid transcription.
+    wavs = _wavs(1)
+    scenes = [PlanScene(1, "T1", edited_body)]
+    if is_word_alignment:
+        entry = {
+            "ordinal": 1,
+            "sha256": sha_of(wavs[0].data),
+            "voice": "fish-voice-1",
+            "model": model,
+            "instruction": None,
+            "alignment": {
+                "text": stored_text,
+                "words": [
+                    {"text": "Hello", "start": 0.0, "end": 0.4},
+                    {"text": "Done", "start": 1.0, "end": 1.4},
+                ],
+            },
+        }
+    else:
+        entry = eleven_entry(1, wavs[0].data, stored_text, model=model)
+    write_record(tmp_path, entry)
+    routing = _routing(route_record(scenes, wavs, tmp_path))
+    assert routing.routes == (None,)
+    assert routing.mismatched == (1,)
