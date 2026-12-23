@@ -14,8 +14,8 @@ export interface MarkupWarnings {
 
 export const FALLBACK_MARKUP_CAPS: ModelMarkupCapabilities = Object.freeze({
   native_pauses: false,
-  cues: [],
-  spans: []
+  cues: Object.freeze([] as string[]) as string[],
+  spans: Object.freeze([] as string[]) as string[]
 });
 
 export const EMPTY_MARKUP_WARNINGS: MarkupWarnings = Object.freeze({
@@ -100,9 +100,14 @@ export function unsupportedTagsMessage(tags: readonly string[], modelName?: stri
   return `${subject} does not support ${list}; ${pronoun} will be ignored.`;
 }
 
-export function pauseSplitMessage(pauseSplit: PauseSplitSummary | null, singleScene = false): string | null {
+export type PauseSplitScope = 'scenes' | 'scene' | 'sample';
+
+export function pauseSplitMessage(pauseSplit: PauseSplitSummary | null, scope: PauseSplitScope = 'scenes'): string | null {
   if (!pauseSplit) return null;
-  if (singleScene) {
+  if (scope === 'sample') {
+    return `Pauses in this sample will be stitched across ${pauseSplit.requests} hosted requests.`;
+  }
+  if (scope === 'scene') {
     return `Pauses in this scene will be stitched across ${pauseSplit.requests} hosted requests.`;
   }
   const sceneNoun = pauseSplit.scenes === 1 ? '1 scene' : `${pauseSplit.scenes} scenes`;
@@ -111,13 +116,13 @@ export function pauseSplitMessage(pauseSplit: PauseSplitSummary | null, singleSc
 
 export function markupWarningLines(
   warnings: MarkupWarnings | null | undefined,
-  options?: { modelName?: string; singleScene?: boolean }
+  options?: { modelName?: string; scope?: PauseSplitScope }
 ): string[] {
   if (!warnings) return [];
   const lines: string[] = [];
   const tagsLine = unsupportedTagsMessage(warnings.unsupportedTags, options?.modelName);
   if (tagsLine) lines.push(tagsLine);
-  const splitLine = pauseSplitMessage(warnings.pauseSplit, options?.singleScene === true);
+  const splitLine = pauseSplitMessage(warnings.pauseSplit, options?.scope ?? 'scenes');
   if (splitLine) lines.push(splitLine);
   return lines;
 }

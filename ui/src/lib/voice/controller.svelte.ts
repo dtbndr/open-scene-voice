@@ -69,17 +69,17 @@ export class VoiceController {
   /** The model whose provider is used: the recorded one for the rest, the resolved model choice otherwise. */
   readonly usedModel = $derived(this.locked?.model ?? this.voice.resolvedModelId);
   readonly cost = $derived(this.detail && this.kind ? costFor(this.detail, this.voice.mode, this.usedModel) : null);
-  /** Live markup warnings scoped to the pending scenes and active model. */
-  readonly markupWarnings = $derived(
-    this.detail && this.catalog
-      ? deriveMarkupWarnings(targetScenesForVoice(this.detail, this.voice.mode), this.catalog, this.usedModel)
-      : null
-  );
   readonly modelReady = $derived(
     this.locked !== null ||
       (this.voice.modelId === OPENROUTER_CUSTOM_SENTINEL
         ? isOpenRouterModelId(this.voice.customOpenRouterModel.trim())
         : this.voice.modelId !== '')
+  );
+  /** Live markup warnings scoped to the pending scenes and active model. */
+  readonly markupWarnings = $derived(
+    this.detail && this.catalog && this.modelReady
+      ? deriveMarkupWarnings(targetScenesForVoice(this.detail, this.voice.mode), this.catalog, this.usedModel)
+      : null
   );
   readonly voiceReady = $derived.by(() => {
     if (this.locked !== null) return true;

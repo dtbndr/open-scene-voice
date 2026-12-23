@@ -10,6 +10,7 @@ import VoiceChoice from '../src/lib/components/VoiceChoice.svelte';
 import VoiceConfirmDialog from '../src/lib/components/VoiceConfirmDialog.svelte';
 import { emptyView } from '../src/lib/jobs/reduce';
 import { VoiceController } from '../src/lib/voice/controller.svelte';
+import { OPENROUTER_CUSTOM_SENTINEL } from '../src/lib/voice/flow';
 import {
   deriveMarkupWarnings,
   markupCapabilitiesFor,
@@ -264,6 +265,12 @@ describe('Project Voice live and frozen markup warnings', () => {
       unsupportedTags: ['gasp'],
       pauseSplit: null
     });
+
+    // Partial custom OpenRouter slug (modelReady === false) suppresses transient fallback warnings.
+    ctrl.voice.modelId = OPENROUTER_CUSTOM_SENTINEL;
+    ctrl.voice.customOpenRouterModel = 'partial-slug';
+    expect(ctrl.modelReady).toBe(false);
+    expect(ctrl.markupWarnings).toBeNull();
   });
 
   it('P1 VoiceChoice renders tonal warning notice when warnings exist and nothing extra when clean', () => {

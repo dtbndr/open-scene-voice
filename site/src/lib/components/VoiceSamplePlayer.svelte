@@ -118,7 +118,7 @@
 </script>
 
 <section
-  class="space-y-6 rounded-container border border-surface-700 bg-surface-900/80 p-5 sm:p-6"
+  class="space-y-6 rounded-container border border-surface-200-800 bg-white/50 p-5 dark:border-surface-700 dark:bg-surface-900/80 sm:p-6"
   aria-label="Interactive 5-voice, 5-scene audio sample player"
 >
   <audio
@@ -132,8 +132,8 @@
     <!-- 5-voice selector -->
     <div class="space-y-3">
       <div class="flex items-baseline justify-between">
-        <p class="font-mono text-xs uppercase tracking-wider text-surface-400">Pick a voice</p>
-        <span class="font-mono text-xs tabular-nums text-surface-400">
+        <p class="font-mono text-xs uppercase tracking-wider text-surface-700 dark:text-surface-400">Pick a voice</p>
+        <span class="font-mono text-xs tabular-nums text-surface-700 dark:text-surface-400">
           {player.voice.name} · {formatTime(player.voice.totalSec)}
         </span>
       </div>
@@ -145,18 +145,18 @@
             <button
               type="button"
               class="btn w-full justify-between rounded-container border px-3.5 py-2.5 text-left transition {selected
-                ? 'border-primary-500 bg-primary-500/15 text-surface-50'
-                : 'border-surface-700 bg-surface-950/60 text-surface-200 hover:border-surface-500 hover:bg-surface-800/70'}"
+                ? 'border-primary-600 bg-primary-500/15 text-surface-950 dark:border-primary-500 dark:bg-primary-500/15 dark:text-surface-50'
+                : 'border-surface-200 bg-white/70 text-surface-900 hover:border-surface-400 hover:bg-white dark:border-surface-700 dark:bg-surface-950/60 dark:text-surface-200 dark:hover:border-surface-500 dark:hover:bg-surface-800/70'}"
               aria-pressed={selected}
               onclick={() => player.selectVoice(voice.id)}
             >
               <span class="min-w-0">
                 <span class="block text-sm font-semibold leading-tight">{voice.name}</span>
-                <span class="block truncate text-xs text-surface-400">
+                <span class="block truncate text-xs text-surface-700 dark:text-surface-400">
                   {voice.style}, {voice.accent}
                 </span>
               </span>
-              <span class="shrink-0 font-mono text-xs tabular-nums text-surface-400">
+              <span class="shrink-0 font-mono text-xs tabular-nums text-surface-700 dark:text-surface-400">
                 {formatTime(voice.totalSec)}
               </span>
             </button>
@@ -168,7 +168,7 @@
         type="button"
         class="btn w-full justify-center gap-2 rounded-container border text-sm {player.compareMode
           ? 'preset-filled-primary-500 border-transparent'
-          : 'border-dashed border-surface-600 bg-transparent text-surface-200 hover:border-primary-500 hover:bg-primary-500/10'}"
+          : 'border-dashed border-surface-400 bg-transparent text-surface-900 hover:border-primary-600 hover:bg-primary-500/10 dark:border-surface-600 dark:text-surface-200 dark:hover:border-primary-500'}"
         aria-pressed={player.compareMode}
         onclick={() => player.startCompare()}
       >
@@ -180,23 +180,23 @@
     <!-- Synced script reader + player controls -->
     <div class="flex flex-col justify-between gap-5">
       <article
-        class="flex-1 rounded-container border border-surface-700 bg-surface-950/80 p-5"
+        class="flex-1 rounded-container border border-surface-200 bg-white/80 p-5 dark:border-surface-700 dark:bg-surface-950/80"
         aria-live="polite"
       >
-        <div class="mb-2 flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-surface-400">
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-surface-700 dark:text-surface-400">
           <span>Script · Scene {player.scene.number} of {SCENES.length}</span>
           <span>
             {player.voice.name} · {player.voice.style}, {player.voice.accent}
           </span>
         </div>
-        <h3 class="h5 mb-3 text-surface-50">{player.scene.title}</h3>
+        <h3 class="h5 mb-3 text-surface-950-50">{player.scene.title}</h3>
         <p class="text-base leading-relaxed">
           {#each player.scene.words as word, index (index)}<span
               class="transition-colors duration-150 {index < player.highlightedWords
-                ? 'text-surface-50'
+                ? 'text-surface-950 dark:text-surface-50'
                 : player.loaded
-                  ? 'text-surface-400'
-                  : 'text-surface-300'}"
+                  ? 'text-surface-500 dark:text-surface-400'
+                  : 'text-surface-800 dark:text-surface-300'}"
               >{word}{#if index < player.scene.words.length - 1}{' '}{/if}</span
             >{/each}
         </p>
@@ -204,7 +204,7 @@
 
       <!-- Player transport and Skeleton Sliders -->
       <div
-        class="space-y-3 rounded-container border border-surface-700 bg-surface-950/90 p-4"
+        class="space-y-3 rounded-container border border-surface-200 bg-white/80 p-4 dark:border-surface-700 dark:bg-surface-950/90"
         role="region"
         aria-label="Audio playback controls"
       >
@@ -218,8 +218,8 @@
               class="h-12 w-12 shrink-0 rounded-base object-cover"
             />
             <div class="min-w-0">
-              <p class="truncate text-sm font-semibold text-surface-50">{player.scene.title}</p>
-              <p class="truncate text-xs text-surface-400">
+              <p class="truncate text-sm font-semibold text-surface-950-50">{player.scene.title}</p>
+              <p class="truncate text-xs text-surface-700 dark:text-surface-400">
                 {player.voice.name} · {player.voice.style}, {player.voice.accent}
               </p>
             </div>
@@ -279,16 +279,16 @@
                 </Slider.Thumb>
               </Slider.Control>
             </Slider>
-            <span class="shrink-0 font-mono text-xs tabular-nums text-surface-300">
+            <span class="shrink-0 font-mono text-xs tabular-nums text-surface-800 dark:text-surface-300">
               {formatTime(player.currentTimeSec)} / {formatTime(player.durationSec)}
             </span>
           </div>
 
           <div class="flex w-full items-center gap-2 sm:w-36">
             {#if player.volume === 0}
-              <VolumeX size={16} class="shrink-0 text-surface-400" aria-hidden="true" />
+              <VolumeX size={16} class="shrink-0 text-surface-600 dark:text-surface-400" aria-hidden="true" />
             {:else}
-              <Volume2 size={16} class="shrink-0 text-surface-300" aria-hidden="true" />
+              <Volume2 size={16} class="shrink-0 text-surface-800 dark:text-surface-300" aria-hidden="true" />
             {/if}
             <Slider
               class="flex-1"
@@ -323,8 +323,8 @@
         <button
           type="button"
           class="group relative flex h-full w-full flex-col overflow-hidden rounded-container border text-left transition {isCurrent
-            ? 'border-primary-500 bg-surface-800/90 ring-1 ring-primary-500/60'
-            : 'border-surface-700 bg-surface-950/70 hover:border-surface-500 hover:bg-surface-900'}"
+            ? 'border-primary-600 bg-white ring-1 ring-primary-500/60 dark:border-primary-500 dark:bg-surface-800/90'
+            : 'border-surface-200 bg-white/70 hover:border-surface-400 hover:bg-white dark:border-surface-700 dark:bg-surface-950/70 dark:hover:border-surface-500 dark:hover:bg-surface-900'}"
           aria-current={isCurrent ? 'true' : undefined}
           aria-label="{player.voice.name}, {scene.title}, {Math.round(player.voice.durationsSec[scene.index])} seconds"
           onclick={() => player.selectScene(scene.index)}
@@ -342,7 +342,7 @@
               <span
                 class="badge absolute top-2 right-2 font-mono text-[10px] uppercase {player.playing
                   ? 'preset-filled-success-500'
-                  : 'preset-tonal-surface'}"
+                  : 'bg-surface-950/80 text-surface-50'}"
               >
                 {player.playing ? 'Playing' : 'Paused'}
               </span>
@@ -350,18 +350,18 @@
           </div>
 
           <div class="flex flex-1 flex-col gap-1 p-3">
-            <span class="font-mono text-[11px] text-surface-400">
+            <span class="font-mono text-[11px] text-surface-700 dark:text-surface-400">
               Scene {String(scene.number).padStart(2, '0')}
             </span>
-            <span class="text-sm font-semibold leading-snug text-surface-50">
+            <span class="text-sm font-semibold leading-snug text-surface-950-50">
               {scene.shortTitle}
             </span>
-            <span class="mt-auto pt-1 font-mono text-xs tabular-nums text-surface-400">
+            <span class="mt-auto pt-1 font-mono text-xs tabular-nums text-surface-700 dark:text-surface-400">
               {formatTime(range.startSec)} – {formatTime(range.endSec)}
             </span>
           </div>
 
-          <div class="h-1 w-full bg-surface-800" aria-hidden="true">
+          <div class="h-1 w-full bg-surface-200 dark:bg-surface-800" aria-hidden="true">
             <div
               class="h-full bg-primary-500 transition-[width] duration-100"
               style:width="{isCurrent ? player.progress * 100 : 0}%"

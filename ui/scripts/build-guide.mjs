@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 /**
  * @typedef {{ text: string; code?: boolean; bold?: boolean; italic?: boolean }} GuidePart
  * @typedef {{ parts: GuidePart[]; children?: GuidePart[][] }} GuideListItem
- * @typedef {{ kind: 'heading'; level: number; text: string; parts: GuidePart[] }} GuideHeadingBlock
+ * @typedef {{ kind: 'heading'; level: number; text: string; parts: GuidePart[]; id?: string }} GuideHeadingBlock
  * @typedef {{ kind: 'paragraph'; parts: GuidePart[] }} GuideParagraphBlock
  * @typedef {{ kind: 'list'; items: GuideListItem[] }} GuideListBlock
  * @typedef {{ kind: 'code'; text: string }} GuideCodeBlock
@@ -49,6 +49,23 @@ function inline(text) {
 }
 
 /**
+ * Build a URL-safe section slug from heading text, stripping inline code spans first.
+ * @param {string} text
+ * @returns {string}
+ */
+function slugify(text) {
+  /** @param {string} value */
+  const clean = (value) =>
+    value
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  const withoutCode = clean(text.replace(/`[^`]*`/g, ''));
+  if (withoutCode) return withoutCode;
+  return clean(text) || 'section';
+}
+
+/**
  * Parse docs/script-format.md into text-only structured guide blocks.
  * @param {string} markdown
  * @returns {{ blocks: GuideBlock[] }}
@@ -56,6 +73,8 @@ function inline(text) {
 export function parseGuide(markdown) {
   /** @type {GuideBlock[]} */
   const blocks = [];
+  /** @type {Map<string, number>} */
+  const slugCounts = new Map();
   /** @type {string[]} */
   let paragraph = [];
   /** @type {{ text: string; children: string[] }[] | null} */
@@ -93,8 +112,17 @@ export function parseGuide(markdown) {
     const heading = /^(#{1,6}) (.*)$/.exec(line);
     if (heading) {
       flush();
+      const level = heading[1].length;
       const text = heading[2].trim();
-      blocks.push({ kind: 'heading', level: heading[1].length, text, parts: inline(text) });
+      /** @type {GuideHeadingBlock} */
+      const block = { kind: 'heading', level, text, parts: inline(text) };
+      if (level === 2) {
+        const base = slugify(text);
+        const count = (slugCounts.get(base) ?? 0) + 1;
+        slugCounts.set(base, count);
+        block.id = count === 1 ? base : `${base}-${count}`;
+      }
+      blocks.push(block);
     } else if (/^[-*] /.test(line)) {
       if (paragraph.length) flush();
       (list ??= []).push({ text: line.slice(2).trim(), children: [] });

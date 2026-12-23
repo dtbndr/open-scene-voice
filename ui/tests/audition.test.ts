@@ -898,7 +898,9 @@ describe('Hosted audition check-before-confirm and markup warnings (M22 WS4 C2)'
     }).body;
     expect(warned).toContain('preset-tonal-warning');
     expect(warned).toContain('{{whisper}}, {{sigh}}');
+    expect(warned).toContain('Pauses in this sample');
     expect(warned).toContain('3 hosted requests');
+    expect(warned).not.toContain('in this scene');
 
     const clean = render(AuditionConfirmDialog, {
       props: {
@@ -1006,5 +1008,27 @@ describe('Markup-safe Scene 1 audition sampling (M22 WS4 C2)', () => {
     // >1000 chars of leading pauses/cues with zero speakable text in prefix -> returns fallback.
     const allCuesPrefix = `${'{{pause:1s}} '.repeat(90)}Actual text after 1000 chars.`;
     expect(extractSceneOneSample(`## Scene 1\n${allCuesPrefix}`)).toBe(DEFAULT_SAMPLE_TEXT);
+  });
+
+  it('P1 extractSceneOneSample trims trailing backslashes before closing an open Tier 2 span and rolls back backslash-only spans', () => {
+    // 11 (`{{whisper}}`) + 976 (`a`) + 1 (`\`) = 988; closing `{{/whisper}}` is 12 -> 1000 exactly without trim.
+    const singleSlash = `{{whisper}}${'a'.repeat(976)}\\tail{{/whisper}}`;
+    const fromSingle = extractSceneOneSample(`## Scene 1\n${singleSlash}`);
+    expect(codePointLength(fromSingle)).toBeLessThanOrEqual(AUDITION_MAX_CHARS);
+    expect(fromSingle).toBe(`{{whisper}}${'a'.repeat(976)}{{/whisper}}`);
+    expect(fromSingle).not.toContain('\\{{/whisper}}');
+
+    // Multiple trailing backslashes are all trimmed before closing the span.
+    const multiSlash = `{{whisper}}${'a'.repeat(975)}\\\\tail{{/whisper}}`;
+    const fromMulti = extractSceneOneSample(`## Scene 1\n${multiSlash}`);
+    expect(codePointLength(fromMulti)).toBeLessThanOrEqual(AUDITION_MAX_CHARS);
+    expect(fromMulti).toBe(`{{whisper}}${'a'.repeat(975)}{{/whisper}}`);
+    expect(fromMulti).not.toContain('\\{{/whisper}}');
+
+    // Open span whose only remaining interior characters are backslashes rolls back before the opener.
+    const slashOnlySpan = `${'a'.repeat(975)} {{whisper}}\\\\tail{{/whisper}}`;
+    const fromSlashOnly = extractSceneOneSample(`## Scene 1\n${slashOnlySpan}`);
+    expect(codePointLength(fromSlashOnly)).toBeLessThanOrEqual(AUDITION_MAX_CHARS);
+    expect(fromSlashOnly).toBe('a'.repeat(975));
   });
 });

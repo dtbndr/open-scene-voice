@@ -581,7 +581,7 @@ def test_p1_post_audition_check_evaluates_markup_in_memory_for_error_native_and_
         assert d_nat == {"ok": True, "unsupported_tags": ["whisper"], "pause_requests": 1}
 
         # 3. Non-native pause model -> pause_requests == SpokenSegment count (2), 'pause' omitted from unsupported_tags
-        s_split, d_split = _post_check(routes, {"text": text, "model": "aura-2-thalia-en"})
+        s_split, d_split = _post_check(routes, {"text": text, "model": "deepgram-aura-2"})
         assert s_split == 200
         assert d_split == {"ok": True, "unsupported_tags": ["sigh", "whisper"], "pause_requests": 2}
 
@@ -616,7 +616,7 @@ def test_security_post_audition_check_enforces_cross_origin_and_cookie_gate(
             token = recorder.link().split("token=")[1]
             host = f"127.0.0.1:{server.port}"
             cookie = f"{cookie_name(server.port)}={token}"
-            payload = json.dumps({"text": "Hello {{pause:500ms}} world", "model": "aura-2-thalia-en"}).encode("utf-8")
+            payload = json.dumps({"text": "Hello {{pause:500ms}} world", "model": "deepgram-aura-2"}).encode("utf-8")
 
             def send(origin: str, cookie_header: str | None) -> Any:
                 lines = [

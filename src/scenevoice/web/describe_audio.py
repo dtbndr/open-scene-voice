@@ -10,8 +10,8 @@ from .timings_read import TimingsRead
 def describe_audio(scenes: tuple[PlannedScene, ...], audio: AudioScan, record: RecordRead, timings: TimingsRead) -> dict[str, object]:
     """The `audio` object of the project detail: per plan scene voiced, recorded, WAV-matches-record and text witness.
 
-    `voiced_text` is the witness's text, else the plan body (no witness yet is common before Pack and not an error);
-    None for an unvoiced scene.
+    `voiced_text` is the witness's text, else the stripped plan body (falling back to raw body on invalid markup; no
+    witness yet is common before Pack and not an error); None for an unvoiced scene.
     """
     entries = {item.ordinal: item for item in record.items}
     rows = []

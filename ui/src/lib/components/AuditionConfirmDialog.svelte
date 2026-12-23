@@ -38,7 +38,7 @@
       },
       {
         modelName: model ? modelLabel(catalog, model, true) : undefined,
-        singleScene: true
+        scope: 'sample'
       }
     )
   );

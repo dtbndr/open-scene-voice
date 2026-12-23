@@ -3,7 +3,7 @@ from scenevoice.markup import MarkupError, parse_markup, strip_nodes
 from .collapse_text import collapse_text
 from .planned_scene import PlannedScene
 from .record_item import RecordItem
-from .scene_markup import expected_record_text_from_nodes
+from .scene_markup import expected_record_text_from_nodes, stripped_scene_text
 from .timings_read import TimingsRead
 
 
@@ -29,7 +29,5 @@ def text_witness(
         return False, item.characters
     entry = timings.entries.get(scene.ordinal) if timings.state == "ok" else None
     if entry is not None and wav_sha256 is not None and entry[0] == wav_sha256:
-        parsed = parse_markup(scene.body)
-        expected_base = scene.body if isinstance(parsed, MarkupError) else strip_nodes(parsed)
-        return entry[1] == collapse_text(expected_base), entry[1]
+        return entry[1] == collapse_text(stripped_scene_text(scene.body)), entry[1]
     return None, None

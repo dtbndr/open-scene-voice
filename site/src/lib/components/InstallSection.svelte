@@ -42,13 +42,13 @@
 <section id="install" class="scroll-mt-24 space-y-8" aria-labelledby="install-heading">
   <div class="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
     <div class="max-w-2xl space-y-2">
-      <p class="font-mono text-xs uppercase tracking-wider text-primary-400">
+      <p class="font-mono text-xs uppercase tracking-wider text-primary-900 dark:text-primary-400">
         Install · v{WHEEL_VERSION}
       </p>
-      <h2 id="install-heading" class="h2 text-surface-50">
+      <h2 id="install-heading" class="h2 text-surface-950-50">
         Install SceneVoice in 4 commands
       </h2>
-      <p class="text-base text-surface-300">
+      <p class="text-base text-surface-800 dark:text-surface-300">
         Paste these four commands into Terminal (macOS / Linux) or PowerShell (Windows,
         experimental). No Python, Node, or ffmpeg setup needed.
       </p>
@@ -64,18 +64,18 @@
         }}
       >
         <SegmentedControl.Label class="sr-only">Operating system</SegmentedControl.Label>
-        <SegmentedControl.Control class="rounded-container border border-surface-700 bg-surface-950 p-1">
+        <SegmentedControl.Control class="rounded-container border border-surface-300 bg-white/70 p-1 dark:border-surface-700 dark:bg-surface-950">
           <SegmentedControl.Indicator class="rounded-base bg-primary-500" />
           <SegmentedControl.Item
             value="unix"
-            class="px-3.5 py-1.5 text-sm font-medium text-surface-300 data-[state=checked]:text-surface-950"
+            class="px-3.5 py-1.5 text-sm font-medium text-surface-800 data-[state=checked]:text-surface-950 dark:text-surface-300 dark:data-[state=checked]:text-surface-950"
           >
             <SegmentedControl.ItemText>Mac / Linux</SegmentedControl.ItemText>
             <SegmentedControl.ItemHiddenInput />
           </SegmentedControl.Item>
           <SegmentedControl.Item
             value="windows"
-            class="px-3.5 py-1.5 text-sm font-medium text-surface-300 data-[state=checked]:text-surface-950"
+            class="px-3.5 py-1.5 text-sm font-medium text-surface-800 data-[state=checked]:text-surface-950 dark:text-surface-300 dark:data-[state=checked]:text-surface-950"
           >
             <SegmentedControl.ItemText>Windows (PowerShell)</SegmentedControl.ItemText>
             <SegmentedControl.ItemHiddenInput />
@@ -92,22 +92,22 @@
       {@const command = step.commands[platform]}
       {@const key = `step-${step.number}`}
       {@const isCopied = copiedKey === key}
-      <li class="flex min-w-0 flex-col justify-between gap-4 rounded-container border border-surface-700 bg-surface-900/80 p-5">
+      <li class="flex min-w-0 flex-col justify-between gap-4 rounded-container border border-surface-200-800 bg-white/50 p-5 dark:border-surface-700 dark:bg-surface-900/80">
         <div class="min-w-0 space-y-3">
           <div class="flex items-center justify-between gap-3">
             <div class="flex min-w-0 items-center gap-2.5">
               <span
-                class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary-500/15 font-mono text-xs font-semibold text-primary-400 ring-1 ring-primary-500/40"
+                class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary-500/15 font-mono text-xs font-semibold text-primary-950 ring-1 ring-primary-600/40 dark:text-primary-400 dark:ring-primary-500/40"
               >
                 {step.number}
               </span>
-              <h3 class="h5 text-surface-50">{step.title}</h3>
+              <h3 class="h5 text-surface-950-50">{step.title}</h3>
             </div>
-            <span class="shrink-0 font-mono text-xs text-surface-400">{step.subtitle}</span>
+            <span class="shrink-0 font-mono text-xs text-surface-700 dark:text-surface-400">{step.subtitle}</span>
           </div>
 
-          <div class="flex min-w-0 items-start gap-2 rounded-base border border-surface-800 bg-surface-950 p-3">
-            <pre class="min-w-0 flex-1 overflow-x-auto text-xs leading-relaxed text-surface-100 sm:text-sm"><code>{command}</code></pre>
+          <div class="flex min-w-0 items-start gap-2 rounded-base border border-surface-200 bg-white/85 p-3 dark:border-surface-800 dark:bg-surface-950">
+            <pre class="min-w-0 flex-1 overflow-x-auto text-xs leading-relaxed text-surface-950 dark:text-surface-100 sm:text-sm"><code>{command}</code></pre>
             <button
               type="button"
               class="btn btn-sm shrink-0 gap-1.5 {isCopied
@@ -127,23 +127,23 @@
           </div>
         </div>
 
-        <p class="text-sm text-surface-300">{step.note}</p>
+        <p class="text-sm text-surface-800 dark:text-surface-300">{step.note}</p>
       </li>
     {/each}
   </ol>
 
   <!-- Optional offline local companion callout -->
   <aside
-    class="min-w-0 space-y-4 rounded-container border border-surface-700 bg-surface-950/80 p-5 sm:p-6"
+    class="min-w-0 space-y-4 rounded-container border border-surface-200-800 bg-white/50 p-5 dark:border-surface-700 dark:bg-surface-950/80 sm:p-6"
     aria-label="Optional offline local companion"
   >
     <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div class="space-y-1.5">
-        <div class="flex items-center gap-2 text-primary-400">
+        <div class="flex items-center gap-2 text-primary-800 dark:text-primary-400">
           <Terminal size={16} aria-hidden="true" />
-          <h3 class="h5 text-surface-50">{LOCAL_COMPANION_CALLOUT.title}</h3>
+          <h3 class="h5 text-surface-950-50">{LOCAL_COMPANION_CALLOUT.title}</h3>
         </div>
-        <p class="max-w-3xl text-sm text-surface-300">{LOCAL_COMPANION_CALLOUT.summary}</p>
+        <p class="max-w-3xl text-sm text-surface-800 dark:text-surface-300">{LOCAL_COMPANION_CALLOUT.summary}</p>
       </div>
       <div class="flex shrink-0 flex-wrap gap-2">
         <a
@@ -167,8 +167,8 @@
       </div>
     </div>
 
-    <div class="flex min-w-0 items-start gap-2 rounded-base border border-surface-800 bg-surface-900/90 p-3">
-      <pre class="min-w-0 flex-1 overflow-x-auto text-xs leading-relaxed text-surface-100 sm:text-sm"><code>{LOCAL_COMPANION_CALLOUT.commands[platform]}</code></pre>
+    <div class="flex min-w-0 items-start gap-2 rounded-base border border-surface-200 bg-white/85 p-3 dark:border-surface-800 dark:bg-surface-900/90">
+      <pre class="min-w-0 flex-1 overflow-x-auto text-xs leading-relaxed text-surface-950 dark:text-surface-100 sm:text-sm"><code>{LOCAL_COMPANION_CALLOUT.commands[platform]}</code></pre>
       <button
         type="button"
         class="btn btn-sm shrink-0 gap-1.5 {copiedKey === 'local-companion'

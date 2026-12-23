@@ -127,6 +127,14 @@ function truncateMarkupSafe(trimmed: string, max: number, fallback: string): str
       const removed = kept.pop()!;
       used -= removed.len;
     }
+    while (
+      kept.length > openSpan.index + 1 &&
+      kept[kept.length - 1].kind === 'text' &&
+      kept[kept.length - 1].raw === '\\'
+    ) {
+      const removed = kept.pop()!;
+      used -= removed.len;
+    }
     const hasSpanSpeech = kept.slice(openSpan.index + 1).some((part) => part.speakable);
     if (used + closeLen <= max && hasSpanSpeech) {
       closingTag = candidateClose;

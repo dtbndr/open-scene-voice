@@ -134,4 +134,11 @@ describe('P0/P1 landing page content contracts', () => {
 
     expect(hits).toEqual([]);
   });
+
+  it('P1: follows OS prefers-color-scheme (no hardcoded dark class in app.html or @custom-variant dark override in app.css)', () => {
+    const appHtml = readFileSync(join(siteSrcDir, 'app.html'), 'utf8');
+    const appCss = readFileSync(join(siteSrcDir, 'app.css'), 'utf8');
+    expect(appHtml).not.toMatch(/\bclass\s*=\s*["'][^"']*\bdark\b/);
+    expect(appCss).not.toContain('@custom-variant dark');
+  });
 });

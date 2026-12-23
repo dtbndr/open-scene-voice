@@ -1,7 +1,8 @@
 // P1 Script guide formatting rules: safe text-only inline bold/italic/code spans,
 // nested sub-bullets, heading inline parts, and side-effect-free import of parseGuide.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -10,7 +11,6 @@ import { parseGuide } from '../scripts/build-guide.mjs';
 const testsDir = dirname(fileURLToPath(import.meta.url));
 const uiRoot = resolve(testsDir, '..');
 const scriptFormatPath = resolve(uiRoot, '..', 'docs', 'script-format.md');
-const guideJsonPath = join(uiRoot, 'static', 'guide.json');
 const buildGuideScriptPath = join(uiRoot, 'scripts', 'build-guide.mjs');
 const scriptFormatMd = readFileSync(scriptFormatPath, 'utf8');
 
@@ -78,18 +78,35 @@ describe('P1: build-guide parseGuide formatting and import safety', () => {
     ]);
   });
 
-  it('P1: importing parseGuide from build-guide.mjs does not write ui/static/guide.json as a side effect', () => {
-    const staticDir = dirname(guideJsonPath);
-    const hadStaticDir = existsSync(staticDir);
-    const hadOriginal = existsSync(guideJsonPath);
-    const originalContent = hadOriginal ? readFileSync(guideJsonPath, 'utf8') : null;
-    const sentinel = '{"sentinel":"untouched-by-import"}\n';
-    if (hadOriginal) {
-      writeFileSync(guideJsonPath, sentinel);
-    }
+  it('P1: assigns unique URL-safe id slugs to every level-2 heading and deduplicates collisions', () => {
+    const { blocks } = parseGuide(scriptFormatMd);
+    const h2Blocks = blocks.filter((block) => block.kind === 'heading' && block.level === 2);
+    const ids = h2Blocks.map((block) => (block.kind === 'heading' ? block.id : undefined));
 
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids.every((id) => typeof id === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id))).toBe(true);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toContain('portable-markup');
+
+    const dup = parseGuide('## Same\nFirst.\n\n## Same\nSecond.\n');
+    const dupIds = dup.blocks
+      .filter((block) => block.kind === 'heading' && block.level === 2)
+      .map((block) => (block.kind === 'heading' ? block.id : undefined));
+    expect(dupIds).toEqual(['same', 'same-2']);
+  });
+
+  it('P1: importing parseGuide from build-guide.mjs does not write static/guide.json as a side effect', () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'scenevoice-guide-test-'));
     try {
-      const moduleUrl = pathToFileURL(buildGuideScriptPath).href;
+      const tempScriptsDir = join(tempRoot, 'ui', 'scripts');
+      const tempDocsDir = join(tempRoot, 'docs');
+      mkdirSync(tempScriptsDir, { recursive: true });
+      mkdirSync(tempDocsDir, { recursive: true });
+      const tempScriptPath = join(tempScriptsDir, 'build-guide.mjs');
+      copyFileSync(buildGuideScriptPath, tempScriptPath);
+      writeFileSync(join(tempDocsDir, 'script-format.md'), '# Temp\nHello.\n');
+
+      const moduleUrl = pathToFileURL(tempScriptPath).href;
       const stdout = execFileSync(
         process.execPath,
         [
@@ -102,18 +119,9 @@ describe('P1: build-guide parseGuide formatting and import safety', () => {
       );
       const parsed = JSON.parse(stdout.trim());
       expect(parsed.blocks[0].kind).toBe('heading');
-      if (hadOriginal) {
-        expect(readFileSync(guideJsonPath, 'utf8')).toBe(sentinel);
-      } else {
-        expect(existsSync(guideJsonPath)).toBe(false);
-      }
+      expect(existsSync(join(tempRoot, 'ui', 'static', 'guide.json'))).toBe(false);
     } finally {
-      if (hadOriginal && originalContent !== null) {
-        writeFileSync(guideJsonPath, originalContent);
-      } else {
-        if (existsSync(guideJsonPath)) rmSync(guideJsonPath);
-        if (!hadStaticDir && existsSync(staticDir)) rmSync(staticDir, { recursive: true });
-      }
+      rmSync(tempRoot, { recursive: true, force: true });
     }
   });
 });

@@ -30,7 +30,7 @@
   const warningLines = $derived(
     markupWarningLines(markupWarnings ?? snapshot?.markupWarnings ?? null, {
       modelName: snapshot?.model ? modelLabel(catalog, snapshot.model, true) : undefined,
-      singleScene: true
+      scope: 'scene'
     })
   );
 </script>

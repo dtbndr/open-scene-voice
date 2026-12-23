@@ -13,9 +13,10 @@ def listen_scenes(scenes: tuple[PlannedScene, ...], record: RecordRead, hashes: 
     confirm: the count is never below what an explicit hosted run sends). With no aligner named the CLI keeps local
     voices local, so the `aligner=None` echo over-estimates on purpose; the web always names the aligner.
     A scene is free only when the record parses, at least one entry for a plan scene has an alignment, and this
-    scene's entry has an alignment whose joined characters equal the plan body. Every other scene counts as listened.
-    With no aligner named the CLI also fails on an aligned entry whose characters differ from the plan body; that
-    scene still counts as listened, since `--aligner openrouter` sends it.
+    scene's entry has an alignment whose joined characters equal the model-aware compiled or stripped plan body. Every
+    other scene counts as listened. With no aligner named the CLI also fails on an aligned entry whose characters
+    differ from the model-aware compiled or stripped plan body; that scene still counts as listened, since
+    `--aligner openrouter` sends it.
     Where the CLI would fail whatever the aligner (a plan scene with no entry, or an aligned entry whose sha256 differs
     from its WAV's) every scene counts as listened: the documented upper bound, never a refusal.
     """

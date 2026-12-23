@@ -130,7 +130,7 @@
 
 <figure class="space-y-3">
   <div
-    class="relative aspect-video overflow-hidden rounded-container border border-surface-700 bg-surface-950 shadow-2xl"
+    class="relative aspect-video overflow-hidden rounded-container border border-surface-300 bg-surface-950 shadow-xl dark:border-surface-700 dark:shadow-2xl"
   >
     <video
       bind:this={videoEl}
@@ -168,7 +168,7 @@
   </div>
 
   {#if caption}
-    <figcaption class="text-sm text-surface-300">
+    <figcaption class="text-sm text-surface-800 dark:text-surface-300">
       {caption}
     </figcaption>
   {/if}

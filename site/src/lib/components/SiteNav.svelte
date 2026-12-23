@@ -7,13 +7,13 @@
 </script>
 
 <AppBar
-  class="sticky top-0 z-40 border-b border-surface-800/90 bg-surface-950/90 backdrop-blur-md"
+  class="sticky top-0 z-40 border-b border-surface-200-800 bg-surface-50/90 backdrop-blur-md dark:bg-surface-950/90"
 >
   <AppBar.Toolbar class="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
     <AppBar.Lead class="flex items-center gap-6">
       <a
         href="/"
-        class="inline-flex items-center gap-2.5 text-surface-50 transition hover:text-primary-400"
+        class="inline-flex items-center gap-2.5 text-surface-950-50 transition hover:text-primary-800 dark:hover:text-primary-400"
         aria-label="VoiceYourScenes home"
       >
         <svg
@@ -22,7 +22,7 @@
           viewBox="0 0 24 24"
           fill="none"
           aria-hidden="true"
-          class="shrink-0 text-primary-500"
+          class="shrink-0 text-primary-700 dark:text-primary-500"
         >
           <rect x="2" y="9" width="3" height="6" rx="1.5" fill="currentColor" />
           <rect x="7" y="5" width="3" height="14" rx="1.5" fill="currentColor" />
@@ -37,7 +37,7 @@
           {#each NAV_LINKS as item (item.href)}
             <a
               href={item.href}
-              class="text-sm text-surface-300 transition hover:text-surface-50"
+              class="text-sm text-surface-800 transition hover:text-surface-950 dark:text-surface-300 dark:hover:text-surface-50"
             >
               {item.label}
             </a>
