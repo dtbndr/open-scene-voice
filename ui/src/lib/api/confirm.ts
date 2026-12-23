@@ -1,6 +1,7 @@
 // The confirmation snapshot (U8): the numbers a creator confirms are computed once from the detail, mirroring the
 // server's job_scenes / job_echo / align_echo, then frozen. The start body is built from the snapshot alone.
 import type { Aligner, JobKind, JobMode, ProjectDetail, StartBody } from './types';
+import type { MarkupWarnings } from '../voice/markup';
 import { isLocalAligner } from '../pack/rules';
 
 export interface SnapshotInputs {
@@ -21,6 +22,7 @@ export interface Snapshot {
   readonly voice: string | null;
   readonly instruction: string | null;
   readonly aligner: Aligner | null;
+  readonly markupWarnings?: MarkupWarnings | null;
 }
 
 function need<T>(value: T | null | undefined, what: string): T {

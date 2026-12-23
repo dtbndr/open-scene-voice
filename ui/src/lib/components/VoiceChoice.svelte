@@ -10,6 +10,7 @@
   import type { AudioSettings, Catalog } from '$lib/api/types';
   import type { AuditionController } from '$lib/audition/controller.svelte';
   import { VOICE_WORDS, costLine, isChecking, isLocal, localNotReady, localNotReadyText, modelLabel, providerOf, type VoiceMode } from '$lib/voice/flow';
+  import { markupWarningLines, type MarkupWarnings } from '$lib/voice/markup';
   import type { VoiceModel } from '$lib/voice/voice.svelte';
   import { FOCUS_RING, PANEL } from '$lib/shell/surfaces';
 
@@ -23,6 +24,7 @@
     preparing = false,
     busy,
     unavailable,
+    markupWarnings = null,
     onpress,
     audition
   }: {
@@ -35,6 +37,7 @@
     preparing?: boolean;
     busy: boolean;
     unavailable: boolean;
+    markupWarnings?: MarkupWarnings | null;
     onpress: () => void;
     audition?: AuditionController;
   } = $props();
@@ -42,6 +45,9 @@
   const activeModel = $derived(locked?.model || model.resolvedModelId || model.modelId);
   const activeSpec = $derived(providerOf(catalog, activeModel));
   const lockedModel = $derived(locked?.model ? modelLabel(catalog, locked.model) : '');
+  const warningLines = $derived(
+    markupWarningLines(markupWarnings, { modelName: activeModel ? modelLabel(catalog, activeModel, true) : undefined })
+  );
 </script>
 
 <PageHeader title={VOICE_WORDS.title} subtitle={locked ? undefined : SUBTITLES.voice} />
@@ -88,6 +94,14 @@
 
   {#if audition && !locked && !busy}
     <AuditionStrip ctl={audition} {catalog} primary={false} collapsible={true} />
+  {/if}
+
+  {#if warningLines.length > 0}
+    <div class="preset-tonal-warning rounded-base px-3 py-2 space-y-1 text-sm" role="status">
+      {#each warningLines as line (line)}
+        <p>{line}</p>
+      {/each}
+    </div>
   {/if}
 
   {#if unavailable}

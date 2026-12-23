@@ -114,6 +114,7 @@
       preparing={ctl.preparing}
       busy={jobs.active}
       unavailable={ctl.kind === null}
+      markupWarnings={ctl.markupWarnings}
       onpress={() => ctl.press()}
       audition={ctl.audition}
     />
@@ -121,5 +122,5 @@
   {#if ctl.phase === 'popup'}
     <MissingKeyPopup missing={ctl.popupMissing} onsaved={() => ctl.afterPopup()} oncancel={() => voice.send({ type: 'popupCancel' })} />
   {/if}
-  <VoiceConfirmDialog open={ctl.phase === 'confirming'} snapshot={ctl.snapshot} catalog={ctl.catalog} local={ctl.local} onconfirm={() => ctl.confirm()} ondismiss={() => ctl.dismissConfirmation()} />
+  <VoiceConfirmDialog open={ctl.phase === 'confirming'} snapshot={ctl.snapshot} catalog={ctl.catalog} local={ctl.local} markupWarnings={ctl.snapshot?.markupWarnings ?? null} onconfirm={() => ctl.confirm()} ondismiss={() => ctl.dismissConfirmation()} />
 {/if}

@@ -189,6 +189,17 @@ export interface CatalogCustomVoice {
   elevenlabs?: CatalogCustomVoiceElevenLabsLink | null;
 }
 
+export interface ModelMarkupCapabilities {
+  native_pauses: boolean;
+  cues: string[];
+  spans: string[];
+}
+
+export interface SceneMarkup {
+  tags: string[];
+  pause_requests: number;
+}
+
 export interface CatalogProvider {
   id: string;
   models: string[];
@@ -203,6 +214,7 @@ export interface CatalogProvider {
   accepts_custom_model?: boolean;
   cloning_by_model?: Record<string, CloningMode>;
   custom_model_cloning?: CloningMode;
+  markup_by_model?: Record<string, ModelMarkupCapabilities>;
 }
 export interface Catalog {
   providers: Record<string, CatalogProvider>;
@@ -218,7 +230,7 @@ export interface ProjectDetail {
     ok?: boolean;
     revision: string | null;
     problem?: { line: number; message: string } | null;
-    scenes: { ordinal: number; title?: string; characters: number }[];
+    scenes: { ordinal: number; title?: string; characters: number; markup?: SceneMarkup }[];
     total_characters: number;
     [field: string]: unknown;
   };
@@ -306,6 +318,17 @@ export interface AuditionFailure {
 export type AuditionResponse =
   | { ok: true; id: string; audio_url: string; duration_s: number }
   | { ok: false; failure: AuditionFailure };
+
+/** POST /api/audition/check request body. */
+export interface AuditionCheckRequest {
+  text: string;
+  model: string;
+}
+
+/** POST /api/audition/check 200 response union. */
+export type AuditionCheckResponse =
+  | { ok: false; message: string }
+  | { ok: true; unsupported_tags: string[]; pause_requests: number };
 
 /** Stored Voice Library record returned by `/api/voices`. */
 export interface VoiceRecord {

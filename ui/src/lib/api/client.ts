@@ -1,6 +1,8 @@
 // The one typed client every screen uses (U6). URLs come only from validated project ids and key-name constants.
 import { ApiError, FIXED_MESSAGE, NetworkError, notifyStaleLink } from './errors';
 import type {
+  AuditionCheckRequest,
+  AuditionCheckResponse,
   AuditionRequest,
   AuditionResponse,
   Catalog,
@@ -114,6 +116,7 @@ export const api = {
   cancelJob: (run: string) => request<{ cancelling: boolean }>('POST', '/api/jobs/current/cancel', { run }),
   getJobByRun: (run: string) => request<CurrentJob>('GET', `/api/jobs/current?run=${encodeURIComponent(run)}`),
   audition: (body: AuditionRequest) => request<AuditionResponse>('POST', '/api/audition', body),
+  checkAudition: (body: AuditionCheckRequest) => request<AuditionCheckResponse>('POST', '/api/audition/check', body),
   voices: () => request<VoicesView>('GET', '/api/voices'),
   addVoice: (body: VoiceCreateRequest) => request<{ voice: VoiceRecord }>('POST', '/api/voices', body),
   deleteVoice: (slug: string) => request<{ deleted: string }>('DELETE', voicePath(slug)),

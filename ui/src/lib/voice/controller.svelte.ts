@@ -15,6 +15,7 @@ import { providerName } from './failure';
 import { ownership } from './guard';
 import { cancelAnswer, resolveEnd, type EndVerdict } from './job-end';
 import { VoiceModel } from './voice.svelte';
+import { deriveMarkupWarnings, targetScenesForVoice } from './markup';
 import { OPENROUTER_CUSTOM_SENTINEL, VOICE_WORDS, chooseKind, isChecking, isLocal, isOpenRouterModelId, isValidDeepgramVoice, localNotReady, textFields, costFor, defaultMode, entryOf, neededKeys, pendingOrdinals, providerOf, radioModels, settleMode, type VoiceMode } from './flow';
 
 const OWN_KINDS = ['synth', 'synth-scene'] as const;
@@ -68,6 +69,12 @@ export class VoiceController {
   /** The model whose provider is used: the recorded one for the rest, the resolved model choice otherwise. */
   readonly usedModel = $derived(this.locked?.model ?? this.voice.resolvedModelId);
   readonly cost = $derived(this.detail && this.kind ? costFor(this.detail, this.voice.mode, this.usedModel) : null);
+  /** Live markup warnings scoped to the pending scenes and active model. */
+  readonly markupWarnings = $derived(
+    this.detail && this.catalog
+      ? deriveMarkupWarnings(targetScenesForVoice(this.detail, this.voice.mode), this.catalog, this.usedModel)
+      : null
+  );
   readonly modelReady = $derived(
     this.locked !== null ||
       (this.voice.modelId === OPENROUTER_CUSTOM_SENTINEL
@@ -213,10 +220,16 @@ export class VoiceController {
       return false;
     }
     const resolvedModel = this.voice.resolvedModelId;
-    this.snapshot = snapshotFor(chosen.kind, chosen.mode, fresh, undefined, resolvedModel, {
+    const base = snapshotFor(chosen.kind, chosen.mode, fresh, undefined, resolvedModel, {
       voice: this.voice.voiceFor(this.catalog),
       ...textFields(providerOf(this.catalog, resolvedModel), this.voice.style)
     });
+    const markupWarnings = deriveMarkupWarnings(
+      targetScenesForVoice(fresh, chosen.mode),
+      this.catalog,
+      base.model ?? ''
+    );
+    this.snapshot = Object.freeze({ ...base, markupWarnings });
     return true;
   }
 

@@ -18,6 +18,7 @@ import type { VoiceFailure } from './flow';
 import { providerOf } from './flow';
 import { ownership } from './guard';
 import { cancelAnswer, resolveEnd, type EndVerdict } from './job-end';
+import { deriveMarkupWarnings, targetSceneForReview } from './markup';
 import { redoState, runWords, stepScene } from './review';
 
 /** What the controller uses of the client and the job store (a fake stands in for them in tests). */
@@ -314,7 +315,13 @@ export class ReviewController {
       if (this.#stale(visit, mine)) return;
       this.#put(fresh);
       if (fresh.can?.synth_scene !== true) return;
-      this.snapshot = snapshotFor('synth-scene', null, fresh, this.scene);
+      const base = snapshotFor('synth-scene', null, fresh, this.scene);
+      const markupWarnings = deriveMarkupWarnings(
+        targetSceneForReview(fresh, this.scene),
+        this.catalog,
+        base.model ?? ''
+      );
+      this.snapshot = Object.freeze({ ...base, markupWarnings });
     } catch (error) {
       if (!this.#stale(visit, mine)) this.notice = words(error);
     }

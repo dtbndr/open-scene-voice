@@ -128,6 +128,7 @@
     snapshot={ctl.snapshot}
     settings={ctl.detail.audio?.settings}
     catalog={ctl.catalog}
+    markupWarnings={ctl.snapshot?.markupWarnings ?? null}
     onconfirm={() => ctl.confirm()}
     ondismiss={() => ctl.dismissConfirmation()}
   />
