@@ -27,7 +27,7 @@ This writes `out/resolve_timeline.otio` (ready to import into DaVinci Resolve wi
 
 **For users**
 - [Install and uninstall](docs/install.md) — Mac, Linux, and Windows (experimental), no coding required
-- [Script format guide](docs/script-format.md) — how to mark scenes in a script
+- [Script format guide](docs/script-format.md) — how to mark scenes and portable markup in a script
 - [Local voices and line timing](docs/local-tools.md) — optional offline setup (BYOLI)
 - [CLI reference](docs/cli.md) — every command, flag, and output
 - [Release notes](docs/release-notes.md) — user-facing changes by version

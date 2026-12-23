@@ -7,7 +7,7 @@ High-level map of how SceneVoice fits together. Exact CLI options live in [`docs
 The core pipeline is four deterministic stages run in order:
 
 1. **`plan`** — parses a scene-marked Markdown script into UTF-8 JSON on stdout. The plan is the authoritative scene snapshot; original script text is never silently rewritten.
-2. **`synth`** — synthesizes one 24 kHz mono WAV per scene into `DIR/audio/` and records provenance (model, voice, hashes, and any captured timings) in `DIR/synth_record.json`. Supports single-scene revisions via `--scene N`.
+2. **`synth`** — synthesizes one 24 kHz mono WAV per scene (compiling portable `{{...}}` markup for the target model) into `DIR/audio/` and records provenance (model, voice, hashes, and any captured timings) in `DIR/synth_record.json`. Supports single-scene revisions via `--scene N`.
 3. **`align`** — produces `DIR/line_timings.json` by reusing recorded provider timings when available, or running a local (`scenevoice-local` / `local-http`) or hosted aligner.
 4. **`pack`** — writes `DIR/scene_manifest.csv` and, with `--editor resolve`, `DIR/resolve_timeline.otio` linking the WAVs with scene and line markers.
 
@@ -33,7 +33,7 @@ Neither path reads saved provider keys or falls back to hosted providers.
 
 | Path | Role |
 | --- | --- |
-| `src/scenevoice/` | Core Python package (CLI commands, provider registry, alignment, OTIO packing, Voice Library, local web server) |
+| `src/scenevoice/` | Core Python package (CLI commands, portable markup, provider registry, alignment, OTIO packing, Voice Library, local web server) |
 | `ui/` | Local Web Studio SvelteKit frontend (built into the `scenevoice` wheel) |
 | `packages/scenevoice-local/` | Optional offline companion package (ONNX TTS packs, cloning, Whisper ASR) |
 | `site/` | Public website (`voiceyourscenes.com`) |
