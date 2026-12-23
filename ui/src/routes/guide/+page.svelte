@@ -2,8 +2,9 @@
   import { onMount } from 'svelte';
   import LoadingState from '$lib/components/LoadingState.svelte';
 
-  type Part = { text: string; code?: boolean };
-  type Block = { kind: string; level?: number; text?: string; parts?: Part[]; items?: Part[][] };
+  type Part = { text: string; code?: boolean; bold?: boolean; italic?: boolean };
+  type ListItem = { parts: Part[]; children?: Part[][] };
+  type Block = { kind: string; level?: number; text?: string; parts?: Part[]; items?: ListItem[] };
 
   let blocks = $state.raw<Block[] | null>(null);
   let failed = $state(false);
@@ -41,13 +42,24 @@
   {:else}
     {#each blocks as block, index (index)}
       {#if block.kind === 'heading'}
-        <svelte:element this={`h${level(block.level)}`} class="mt-4 {SIZES[level(block.level) - 1]}">{block.text ?? ''}</svelte:element>
+        <svelte:element this={`h${level(block.level)}`} class="mt-4 {SIZES[level(block.level) - 1]}"
+          >{#if block.parts}{@render runs(block.parts)}{:else}{block.text ?? ''}{/if}</svelte:element
+        >
       {:else if block.kind === 'paragraph'}
         <p>{@render runs(block.parts ?? [])}</p>
       {:else if block.kind === 'list'}
         <ul class="list-disc space-y-1 pl-6">
           {#each block.items ?? [] as item, itemIndex (itemIndex)}
-            <li>{@render runs(item)}</li>
+            <li>
+              {@render runs(item.parts)}
+              {#if item.children?.length}
+                <ul class="mt-1 list-disc space-y-1 pl-6">
+                  {#each item.children as child, childIndex (childIndex)}
+                    <li>{@render runs(child)}</li>
+                  {/each}
+                </ul>
+              {/if}
+            </li>
           {/each}
         </ul>
       {:else if block.kind === 'code'}
@@ -59,4 +71,4 @@
   {/if}
 </article>
 
-{#snippet runs(parts: Part[])}{#each parts as part, partIndex (partIndex)}{#if part.code}<code class="code">{part.text}</code>{:else}{part.text}{/if}{/each}{/snippet}
+{#snippet runs(parts: Part[])}{#each parts as part, partIndex (partIndex)}{#if part.code}<code class="code">{part.text}</code>{:else if part.bold}<strong>{part.text}</strong>{:else if part.italic}<em>{part.text}</em>{:else}{part.text}{/if}{/each}{/snippet}
