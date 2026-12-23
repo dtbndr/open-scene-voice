@@ -15,9 +15,11 @@ from scenevoice.markup import (
     CompiledMarkup,
     CompiledSpokenMap,
     LiteralSegment,
+    MarkupCapabilities,
     MarkupError,
     compile_markup,
     compile_with_spoken_map,
+    model_markup_capabilities,
     normalize_segments,
     parse_markup,
     strip_markup,
@@ -549,3 +551,64 @@ def test_p0_observed_2026_12_23_fish_s3_pro_fixture_matches_compiled_and_spoken_
     result = compile_with_spoken_map(_SAMPLE_2026_12_23, "fish-audio/s3-pro")
     assert doc["request"]["input"] == result.compiled_text
     assert [w["text"] for w in doc["response"]["words"]] == ["Hello", "Watch", "closely", "Done"]
+
+
+# ---------------------------------------------------------------------------
+# model_markup_capabilities (P0)
+# ---------------------------------------------------------------------------
+
+_ALL_CUES = ("breath", "sigh", "gasp", "laugh", "chuckle", "cough", "clear-throat")
+_ALL_SPANS = ("whisper", "soft", "slow", "fast", "emphasis")
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        pytest.param(
+            "google/gemini-3.8-flash-tts",
+            MarkupCapabilities(native_pauses=True, cues=_ALL_CUES, spans=()),
+            id="P0-caps-gemini-flash",
+        ),
+        pytest.param(
+            "google/gemini-3.8-flash-lite-tts",
+            MarkupCapabilities(native_pauses=True, cues=_ALL_CUES, spans=()),
+            id="P0-caps-gemini-lite",
+        ),
+        pytest.param(
+            "eleven_flash_v2_5",
+            MarkupCapabilities(native_pauses=True, cues=(), spans=()),
+            id="P0-caps-eleven-flash",
+        ),
+        pytest.param(
+            "eleven_v4",
+            MarkupCapabilities(native_pauses=True, cues=_ALL_CUES, spans=_ALL_SPANS),
+            id="P0-caps-eleven-v4",
+        ),
+        pytest.param(
+            "fish-audio/s3-pro",
+            MarkupCapabilities(native_pauses=True, cues=_ALL_CUES, spans=_ALL_SPANS),
+            id="P0-caps-fish-s3-pro",
+        ),
+        pytest.param(
+            "deepgram-aura-2",
+            MarkupCapabilities(native_pauses=False, cues=(), spans=()),
+            id="P0-caps-strip-all-deepgram",
+        ),
+        pytest.param(
+            "local-kokoro",
+            MarkupCapabilities(native_pauses=False, cues=(), spans=()),
+            id="P0-caps-strip-all-local",
+        ),
+        pytest.param(
+            "acme/unmapped-tts",
+            MarkupCapabilities(native_pauses=False, cues=(), spans=()),
+            id="P0-caps-strip-all-unmapped",
+        ),
+    ],
+)
+def test_p0_model_markup_capabilities_reports_dialect_support(
+    model: str,
+    expected: MarkupCapabilities,
+):
+    """P0: model_markup_capabilities exposes native pause, cue, and span support per model."""
+    assert model_markup_capabilities(model) == expected

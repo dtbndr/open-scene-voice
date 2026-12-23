@@ -3,8 +3,10 @@
 from .compile import (
     CompiledMarkup,
     CompiledSpokenMap,
+    MarkupCapabilities,
     compile_markup,
     compile_with_spoken_map,
+    model_markup_capabilities,
 )
 from .parse import (
     DEFAULT_PAUSE_MS,
@@ -24,10 +26,12 @@ from .parse import (
 )
 from .segments import (
     CompiledSegments,
+    MarkupSummary,
     PauseSegment,
     SpokenSegment,
     SynthSegment,
     compile_segments,
+    summarize_markup,
     supports_native_pauses,
 )
 from .strip import (
@@ -51,8 +55,10 @@ __all__ = [
     "LiteralSegment",
     "MAX_PAUSE_MS",
     "MIN_PAUSE_MS",
+    "MarkupCapabilities",
     "MarkupError",
     "MarkupNode",
+    "MarkupSummary",
     "PAUSE_PRESETS",
     "PauseNode",
     "PauseSegment",
@@ -67,9 +73,11 @@ __all__ = [
     "compile_markup",
     "compile_segments",
     "compile_with_spoken_map",
+    "model_markup_capabilities",
     "normalize_segments",
     "parse_markup",
     "strip_markup",
     "strip_nodes",
+    "summarize_markup",
     "supports_native_pauses",
 ]

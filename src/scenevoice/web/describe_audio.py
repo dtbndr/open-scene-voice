@@ -2,6 +2,7 @@ from .audio_scan import AudioScan
 from .common_settings import common_settings
 from .planned_scene import PlannedScene
 from .record_read import RecordRead
+from .scene_markup import stripped_scene_text
 from .text_witness import text_witness
 from .timings_read import TimingsRead
 
@@ -28,7 +29,7 @@ def describe_audio(scenes: tuple[PlannedScene, ...], audio: AudioScan, record: R
                 "recorded": item is not None,
                 "wav_matches_record": item.sha256 == audio.hashes[ordinal] if voiced and item is not None else None,
                 "text_matches": verdict,
-                "voiced_text": (text if text is not None else scene.body) if voiced else None,
+                "voiced_text": (text if text is not None else stripped_scene_text(scene.body)) if voiced else None,
             }
         )
     planned = {scene.ordinal for scene in scenes}

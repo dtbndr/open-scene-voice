@@ -2,6 +2,7 @@ from collections.abc import Mapping
 
 from .planned_scene import PlannedScene
 from .record_read import RecordRead
+from .scene_markup import expected_record_text
 
 
 def listen_scenes(scenes: tuple[PlannedScene, ...], record: RecordRead, hashes: Mapping[int, str]) -> int:
@@ -35,6 +36,7 @@ def listen_scenes(scenes: tuple[PlannedScene, ...], record: RecordRead, hashes: 
             continue
         if scene.ordinal in hashes and entry.sha256 != hashes[scene.ordinal]:
             return total
-        if entry.characters != scene.body or scene.ordinal not in hashes:
+        expected = expected_record_text(scene.body, entry.model)
+        if expected is None or entry.characters != expected or scene.ordinal not in hashes:
             listened += 1
     return listened

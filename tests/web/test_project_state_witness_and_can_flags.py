@@ -12,7 +12,9 @@ from scenevoice.web import (
     TimingsRead,
     can_flags,
     collapse_text,
+    describe_audio,
     job_availability,
+    listen_scenes,
     text_witness,
 )
 
@@ -189,3 +191,105 @@ def test_a_single_scene_needs_the_audio_folder_even_with_a_record():
     assert job_availability(voiced, "synth-scene", None, {}) is None
     assert job_availability(gone, "synth-scene", None, {}) == NOTHING
     assert can_flags(gone)["synth_scene"] is False
+
+
+# ---------------------------------------------------------------------------
+# Markup-aware Review & Align parity (P0/P1)
+# ---------------------------------------------------------------------------
+
+_MARKUP_BODY = "{{sigh}} Hello.\n{{pause:800ms}} {{whisper}}Watch closely.{{/whisper}}"
+_MARKUP_STRIPPED = "Hello.\nWatch closely."
+_MARKUP_COLLAPSED = "Hello. Watch closely."
+_MARKUP_V4_COMPILED = "[sighs] Hello.\n[long pause] [whispers] Watch closely."
+_MARKUP_SCENE = PlannedScene(1, "T", _MARKUP_BODY)
+
+
+@pytest.mark.parametrize(
+    ("model", "characters", "expected_listened"),
+    [
+        pytest.param("eleven_v4", _MARKUP_V4_COMPILED, 0, id="P0-native-pause-compiled-reuses-free-record"),
+        pytest.param("deepgram-aura-2", _MARKUP_STRIPPED, 0, id="P0-silence-stitched-stripped-reuses-free-record"),
+        pytest.param("eleven_v4", _MARKUP_BODY, 1, id="P0-native-pause-raw-markup-mismatch-listens"),
+    ],
+)
+def test_p0_paid_call_without_confirm_listen_scenes_matches_markup_by_model(
+    model: str,
+    characters: str,
+    expected_listened: int,
+):
+    """P0 (security: paid call without confirm): listen_scenes compares record characters against model-aware expected text."""
+    record = RecordRead("ok", (RecordItem(1, SHA, "v", model, None, characters),))
+    assert listen_scenes((_MARKUP_SCENE,), record, {1: SHA}) == expected_listened
+
+
+def test_p0_paid_call_without_confirm_listen_scenes_counts_markup_error_as_listened():
+    """P0 (security: paid call without confirm): invalid markup in scene body counts as listened (safe upper bound)."""
+    bad_body = "Hello {{unknown}}"
+    bad_scene = PlannedScene(1, "T", bad_body)
+    record = RecordRead("ok", (RecordItem(1, SHA, "v", "eleven_v4", None, bad_body),))
+    assert listen_scenes((bad_scene,), record, {1: SHA}) == 1
+
+
+@pytest.mark.parametrize(
+    ("model", "characters", "expected"),
+    [
+        pytest.param(
+            "eleven_v4",
+            _MARKUP_V4_COMPILED,
+            (True, _MARKUP_STRIPPED),
+            id="P0-record-native-match-returns-stripped-display",
+        ),
+        pytest.param(
+            "deepgram-aura-2",
+            _MARKUP_STRIPPED,
+            (True, _MARKUP_STRIPPED),
+            id="P0-record-stitched-match-returns-stripped-display",
+        ),
+        pytest.param(
+            "eleven_v4",
+            "[sighs] Different.",
+            (False, "[sighs] Different."),
+            id="P0-record-mismatch-returns-raw-characters",
+        ),
+    ],
+)
+def test_p0_text_witness_record_markup_matching_and_clean_display(
+    model: str,
+    characters: str,
+    expected: tuple[bool, str],
+):
+    """P0: text_witness matches synth_record by model dialect and returns stripped spoken text only on match."""
+    rec = RecordItem(1, SHA, "v", model, None, characters)
+    assert text_witness(_MARKUP_SCENE, rec, SHA, TimingsRead("none")) == expected
+
+
+def test_p0_text_witness_fresh_line_timings_matches_collapsed_stripped_markup_verbatim():
+    """P0: fresh line_timings witness compares against collapsed stripped markup and returns entry[1] verbatim."""
+    rec = RecordItem(1, SHA, "v", "google/gemini-3.8-flash-tts", None, None)
+    assert text_witness(_MARKUP_SCENE, rec, SHA, timings(text=_MARKUP_COLLAPSED)) == (True, _MARKUP_COLLAPSED)
+    assert text_witness(_MARKUP_SCENE, rec, SHA, timings(text="Other text.")) == (False, "Other text.")
+
+
+def test_p0_describe_audio_unaligned_fallback_strips_markup():
+    """P0: describe_audio returns stripped spoken text for voiced scenes with no witness."""
+    audio = AudioScan((1,), {1: SHA}, {1: 1.5})
+    record = RecordRead("ok", (RecordItem(1, SHA, "v", "google/gemini-3.8-flash-tts", None, None),))
+    described = describe_audio((_MARKUP_SCENE,), audio, record, TimingsRead("none"))
+    row = described["scenes"][0]
+    assert row["text_matches"] is None
+    assert row["voiced_text"] == _MARKUP_STRIPPED
+
+
+def test_p1_text_witness_and_describe_audio_fall_back_on_markup_error_without_raising():
+    """P1: MarkupError in scene.body never raises in text_witness or describe_audio; falls back to raw body."""
+    bad_body = "Hello  {{unknown}}"
+    bad_scene = PlannedScene(1, "T", bad_body)
+    rec = RecordItem(1, SHA, "v", "eleven_v4", None, bad_body)
+    assert text_witness(bad_scene, rec, SHA, TimingsRead("none")) == (True, bad_body)
+    assert text_witness(bad_scene, RecordItem(1, SHA, "v", "google/gemini-3.8-flash-tts", None, None), SHA, timings(text="Hello {{unknown}}")) == (
+        True,
+        "Hello {{unknown}}",
+    )
+    audio = AudioScan((1,), {1: SHA}, {1: 1.0})
+    described = describe_audio((bad_scene,), audio, RecordRead("ok", ()), TimingsRead("none"))
+    assert described["scenes"][0]["voiced_text"] == bad_body

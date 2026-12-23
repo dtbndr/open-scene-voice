@@ -9,12 +9,16 @@ import pytest
 
 from scenevoice.markup import (
     CompiledSegments,
+    CueNode,
     MarkupError,
+    MarkupSummary,
+    PauseNode,
     PauseSegment,
     SpokenSegment,
     compile_markup,
     compile_segments,
     parse_markup,
+    summarize_markup,
     supports_native_pauses,
 )
 
@@ -188,3 +192,49 @@ def test_p1_compile_segments_rejects_invalid_markup_str_with_line_prefix():
     """P1: compile_segments raises ValueError formatted as 'line <rel_line>: <message>' on MarkupError."""
     with pytest.raises(ValueError, match=r"^line 1: Unknown or malformed markup tag '\{\{unknown\}\}'$"):
         compile_segments("First line\nSecond {{unknown}}", "local-kokoro")
+
+
+# ---------------------------------------------------------------------------
+# summarize_markup (P0/P1)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text_or_nodes", "expected"),
+    [
+        pytest.param(
+            "Plain spoken text.",
+            MarkupSummary(tags=(), pause_requests=1),
+            id="P0-summary-plain-str",
+        ),
+        pytest.param(
+            "{{pause:500ms}} Hello. {{pause:1s}}",
+            MarkupSummary(tags=(), pause_requests=1),
+            id="P0-summary-leading-trailing-pause-single-span",
+        ),
+        pytest.param(
+            "{{pause:300ms}} Wait {{sigh}} {{pause:1s}} {{whisper}}now {{sigh}}{{/whisper}}.",
+            MarkupSummary(tags=("sigh", "whisper"), pause_requests=2),
+            id="P0-summary-split-first-seen-dedup-excludes-pause",
+        ),
+        pytest.param(
+            (CueNode("sigh"),),
+            MarkupSummary(tags=("sigh",), pause_requests=0),
+            id="P0-summary-zero-spoken-nodes-without-pause",
+        ),
+        pytest.param(
+            (PauseNode(500),),
+            MarkupSummary(tags=(), pause_requests=0),
+            id="P0-summary-zero-spoken-nodes-with-pause",
+        ),
+    ],
+)
+def test_p0_summarize_markup_tags_and_pause_requests(text_or_nodes, expected: MarkupSummary):
+    """P0: summarize_markup lists unique non-pause tags in first-seen order and counts non-blank SpokenSegments."""
+    assert summarize_markup(text_or_nodes) == expected
+
+
+def test_p1_summarize_markup_rejects_invalid_str():
+    """P1: summarize_markup raises ValueError with line prefix on invalid markup string."""
+    with pytest.raises(ValueError, match=r"^line 1: Unknown or malformed markup tag '\{\{unknown\}\}'$"):
+        summarize_markup("First line\nSecond {{unknown}}")

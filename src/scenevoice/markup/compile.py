@@ -45,6 +45,23 @@ class CompiledSpokenMap:
 
 
 @dataclass(frozen=True)
+class MarkupCapabilities:
+    native_pauses: bool
+    cues: tuple[str, ...]
+    spans: tuple[str, ...]
+
+
+def model_markup_capabilities(model: str) -> MarkupCapabilities:
+    """Return the markup capabilities supported natively by model."""
+    dialect = _MODEL_DIALECTS.get(model, _STRIP_ALL_DIALECT)
+    return MarkupCapabilities(
+        native_pauses=dialect.pause_mode != "strip",
+        cues=tuple(dialect.cues.keys()),
+        spans=tuple(dialect.spans.keys()) if dialect.span_mode != "strip" else (),
+    )
+
+
+@dataclass(frozen=True)
 class _Dialect:
     pause_mode: Literal["coarse", "break_ms", "strip"]
     short_pause: str = ""

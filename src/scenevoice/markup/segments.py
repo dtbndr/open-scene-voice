@@ -43,6 +43,21 @@ class CompiledSegments:
     unsupported_tags: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class MarkupSummary:
+    tags: tuple[str, ...]
+    pause_requests: int
+
+
+def summarize_markup(text_or_nodes: str | Sequence[MarkupNode]) -> MarkupSummary:
+    """Summarize unique non-pause tags and pause-split spoken request count."""
+    compiled = compile_segments(text_or_nodes, "")
+    pause_requests = sum(
+        1 for seg in compiled.segments if isinstance(seg, SpokenSegment) and seg.text.strip()
+    )
+    return MarkupSummary(tags=compiled.unsupported_tags, pause_requests=pause_requests)
+
+
 def supports_native_pauses(model: str) -> bool:
     """Return True when the model compiles pause tags natively."""
     return _MODEL_DIALECTS.get(model, _STRIP_ALL_DIALECT).pause_mode != "strip"
