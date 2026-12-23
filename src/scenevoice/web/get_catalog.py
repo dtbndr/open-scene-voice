@@ -5,6 +5,7 @@ import threading
 from collections.abc import Mapping
 from typing import Any
 
+from scenevoice.markup import model_markup_capabilities
 from scenevoice.synth import PROVIDERS, ProviderSpec
 from scenevoice.voices import VoiceRecord, list_voices
 
@@ -111,12 +112,25 @@ def _voices(spec: ProviderSpec, environ: Mapping[str, str], tools_cache: ToolsCa
     return None
 
 
+def _markup_by_model(spec: ProviderSpec) -> dict[str, dict[str, Any]]:
+    result: dict[str, dict[str, Any]] = {}
+    for model in spec.models:
+        caps = model_markup_capabilities(model)
+        result[model] = {
+            "native_pauses": caps.native_pauses,
+            "cues": list(caps.cues),
+            "spans": list(caps.spans),
+        }
+    return result
+
+
 def _provider_entry(
     spec: ProviderSpec,
     env: Mapping[str, str],
     tools_cache: ToolsCache | None,
     custom_voice_ids: list[str],
 ) -> dict[str, Any]:
+    markup_by_model = _markup_by_model(spec)
     if spec.id == "local":
         installed, voices_by_model, default_voices_by_model, model_labels, cloning_by_model = _local_starter_fields(
             spec, tools_cache, custom_voice_ids
@@ -134,6 +148,7 @@ def _provider_entry(
             "default_voices_by_model": default_voices_by_model,
             "model_labels": model_labels,
             "cloning_by_model": cloning_by_model,
+            "markup_by_model": markup_by_model,
         }
     entry: dict[str, Any] = {
         "id": spec.id,
@@ -144,6 +159,7 @@ def _provider_entry(
         "accepts_instruction": spec.accepts_instruction,
         "installed": _installed(spec, env, tools_cache),
         "checking": _checking(spec, tools_cache),
+        "markup_by_model": markup_by_model,
     }
     if spec.cloning_by_model is not None:
         entry["cloning_by_model"] = dict(spec.cloning_by_model)

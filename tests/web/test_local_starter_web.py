@@ -198,6 +198,10 @@ def test_p1_catalog_local_starter_per_model_readiness_voices_labels_and_zero_sub
         "default_voices_by_model": {},
         "model_labels": {},
         "cloning_by_model": {"local-pocket": "only"},
+        "markup_by_model": {
+            m: {"native_pauses": False, "cues": [], "spans": []}
+            for m in ("local-kokoro", "local-kitten", "local-piper", "local-pocket", "local-custom")
+        },
     }
 
     # 2. tools_cache supplied: test espeak_ready gating, per-model maps, custom label, and dual checking flags.

@@ -282,6 +282,7 @@ def test_the_project_routes_get_the_runners_job_active_so_the_detail_hides_kept_
 
 
 def test_p1_catalog_route_is_merged_by_run_web_and_equals_the_registry_voices(recorder, tmp_path):
+    from scenevoice.markup import model_markup_capabilities
     from scenevoice.synth import PROVIDERS
 
     serve, results = probe(recorder, [("GET", "/api/catalog", None)])
@@ -307,6 +308,14 @@ def test_p1_catalog_route_is_merged_by_run_web_and_equals_the_registry_voices(re
             "accepts_instruction": spec.accepts_instruction,
             "installed": {m: False for m in spec.models} if spec.check_ready is not None else None,
             "checking": body["providers"][name]["checking"] if spec.check_ready is not None else False,
+            "markup_by_model": {
+                m: {
+                    "native_pauses": (caps := model_markup_capabilities(m)).native_pauses,
+                    "cues": list(caps.cues),
+                    "spans": list(caps.spans),
+                }
+                for m in spec.models
+            },
             **(
                 {
                     "voices_by_model": {},

@@ -84,6 +84,9 @@ def test_p1_catalog_lists_local_http_capabilities_and_follows_tools_cache(tmp_pa
         "installed": {"local-http": False},
         "checking": False,
         "cloning_by_model": {"local-http": "both"},
+        "markup_by_model": {
+            "local-http": {"native_pauses": False, "cues": [], "spans": []},
+        },
     }
 
     with cache._lock:

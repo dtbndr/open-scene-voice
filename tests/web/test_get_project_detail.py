@@ -446,3 +446,21 @@ def test_names_outside_the_fixed_list_are_never_read(detail, project, monkeypatc
     detail()
     seen = [name for name in seen if not name.startswith("plan-")]  # the server's own temp file for the plan
     assert seen and set(seen) <= {"script.md", "synth_record.json", "line_timings.json", "beats.json", "001.wav", "002.wav"}
+
+
+def test_p1_project_detail_attaches_scene_markup_summary_and_preserves_body_characters(detail, project):
+    # P1: GET /api/projects/{id} attaches markup {tags, pause_requests} per scene (with safe fallback on unparseable body)
+    # while keeping characters == len(scene.body) and total_characters unchanged for the J1 confirmation echo.
+    bodies = [
+        "Hello {{sigh}} {{pause:600ms}} {{whisper}}world{{/whisper}}.",
+        "Broken {{unclosed tag",
+    ]
+    (project / "script.md").write_bytes(SCRIPT)
+    _, body = detail(passing(bodies))
+    scenes = body["script"]["scenes"]
+    assert [s.get("markup") for s in scenes] == [
+        {"tags": ["sigh", "whisper"], "pause_requests": 2},
+        {"tags": [], "pause_requests": 1},
+    ]
+    assert [s["characters"] for s in scenes] == [len(bodies[0]), len(bodies[1])]
+    assert body["script"]["total_characters"] == len(bodies[0]) + len(bodies[1])

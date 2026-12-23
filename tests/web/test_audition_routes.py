@@ -505,3 +505,141 @@ def test_p1_run_web_wires_audition_routes_end_to_end(
     assert responses[1].body == wav
     assert responses[2].status == 200
     assert json.loads(responses[2].body)["state"] == "idle"
+
+
+def _post_check(routes: Any, body: object) -> tuple[int, dict[str, Any]]:
+    import io
+
+    from scenevoice.web.dispatch import dispatch
+
+    raw_body = json.dumps(body).encode("utf-8")
+    req = Request(
+        "POST",
+        "/api/audition/check",
+        headers=(
+            ("host", "127.0.0.1:8000"),
+            ("origin", "http://127.0.0.1:8000"),
+            ("content-type", "application/json"),
+            ("content-length", str(len(raw_body))),
+        ),
+        read_body=io.BytesIO(raw_body).read,
+    )
+    response = dispatch(req, routes, lambda _r: None, 8000)
+    return response.status, json.loads(response.body)
+
+
+@pytest.mark.parametrize(
+    "bad_body",
+    [
+        pytest.param("not-a-dict", id="non-dict"),
+        pytest.param({"text": "hi"}, id="missing-model"),
+        pytest.param({"text": "hi", "model": "m", "extra": 1}, id="unknown-key"),
+        pytest.param({"text": "   ", "model": "m"}, id="blank-text"),
+        pytest.param({"text": "a" * (AUDITION_MAX_CHARS + 1), "model": "m"}, id="text-over-max-chars"),
+        pytest.param({"text": "hi\x00there", "model": "m"}, id="nul-in-text"),
+        pytest.param({"text": "hi", "model": ""}, id="empty-model"),
+    ],
+)
+def test_p0_post_audition_check_schema_rejects_malformed_requests(
+    stub_cli: Any, tmp_path: Path, bad_body: object
+) -> None:
+    # P0: Strict POST /api/audition/check schema ({text, model}) rejects malformed bodies with 400 bad_request
+    # without spawning a child process.
+    stub = stub_cli(write_out_hex=_make_wav().hex())
+    routes, runner, _, _, _ = _make_env(tmp_path, stub)
+    try:
+        status, data = _post_check(routes, bad_body)
+        assert status == 400
+        assert data["error"]["kind"] == "bad_request"
+        assert stub.calls() == []
+    finally:
+        runner.shutdown()
+
+
+def test_p1_post_audition_check_evaluates_markup_in_memory_for_error_native_and_split_models(
+    stub_cli: Any, tmp_path: Path
+) -> None:
+    # P1: POST /api/audition/check returns 200 {ok: False, message} on MarkupError and
+    # 200 {ok: True, unsupported_tags, pause_requests} (1 for native-pause models, SpokenSegment count otherwise)
+    # purely in-memory without spawning, touching disk, or acquiring the audition slot.
+    stub = stub_cli(write_out_hex=_make_wav().hex())
+    routes, runner, launch_dir, workspace, _ = _make_env(tmp_path, stub)
+    # Hold the job slot to prove /api/audition/check does not contend with jobs or audition slots.
+    handle = runner.reserve("synth", "proj-a")
+    assert handle is not None
+    try:
+        # 1. Invalid markup -> 200 {ok: False, message}
+        s_err, d_err = _post_check(routes, {"text": "Hello {{badtag}}", "model": "eleven_flash_v2_5"})
+        assert s_err == 200
+        assert d_err["ok"] is False
+        assert isinstance(d_err["message"], str) and d_err["message"]
+
+        # 2. Native-pause model -> pause_requests == 1, unsupported tags reported
+        text = "Hello {{sigh}} {{pause:600ms}} {{whisper}}world{{/whisper}}."
+        s_nat, d_nat = _post_check(routes, {"text": text, "model": "google/gemini-3.8-flash-tts"})
+        assert s_nat == 200
+        assert d_nat == {"ok": True, "unsupported_tags": ["whisper"], "pause_requests": 1}
+
+        # 3. Non-native pause model -> pause_requests == SpokenSegment count (2), 'pause' omitted from unsupported_tags
+        s_split, d_split = _post_check(routes, {"text": text, "model": "aura-2-thalia-en"})
+        assert s_split == 200
+        assert d_split == {"ok": True, "unsupported_tags": ["sigh", "whisper"], "pause_requests": 2}
+
+        assert stub.calls() == []
+        assert list(launch_dir.iterdir()) == []
+        assert list(workspace.iterdir()) == []
+    finally:
+        runner.release(handle)
+        runner.shutdown()
+
+
+def test_security_post_audition_check_enforces_cross_origin_and_cookie_gate(
+    recorder: Any, stub_cli: Any, tmp_path: Path
+) -> None:
+    # Security (cross-origin request): run_web gates POST /api/audition/check behind Origin and session cookie auth.
+    stub = stub_cli(write_out_hex=_make_wav().hex())
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "SCENEVOICE_WORKSPACE": str(workspace),
+        "SCENEVOICE_KEYS_FILE": str(tmp_path / "keys.env"),
+        "SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env"),
+    }
+    responses: dict[str, Any] = {}
+
+    def serve(server: Any) -> None:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            recorder.out += recorder.capsys.readouterr().out
+            token = recorder.link().split("token=")[1]
+            host = f"127.0.0.1:{server.port}"
+            cookie = f"{cookie_name(server.port)}={token}"
+            payload = json.dumps({"text": "Hello {{pause:500ms}} world", "model": "aura-2-thalia-en"}).encode("utf-8")
+
+            def send(origin: str, cookie_header: str | None) -> Any:
+                lines = [
+                    "POST /api/audition/check HTTP/1.0",
+                    f"Host: {host}",
+                    f"Origin: {origin}",
+                    "Content-Type: application/json",
+                    f"Content-Length: {len(payload)}",
+                ]
+                if cookie_header is not None:
+                    lines.append(f"Cookie: {cookie_header}")
+                raw = ("\r\n".join(lines) + "\r\n\r\n").encode() + payload
+                return parse_response(raw_exchange(server.port, raw))
+
+            responses["cross_origin"] = send("http://evil.example", cookie)
+            responses["no_cookie"] = send(f"http://{host}", None)
+            responses["valid"] = send(f"http://{host}", cookie)
+        finally:
+            server.shutdown()
+            thread.join(5)
+
+    assert recorder.run(serve=serve, no_open=True, environ=env, prefix=stub.prefix) == 0
+    assert responses["cross_origin"].status == 403
+    assert responses["no_cookie"].status == 401
+    assert responses["valid"].status == 200
+    assert json.loads(responses["valid"].body) == {"ok": True, "unsupported_tags": [], "pause_requests": 2}

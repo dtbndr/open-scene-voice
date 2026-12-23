@@ -60,6 +60,10 @@ def test_p1_catalog_exposes_deepgram_schema_after_openrouter(tmp_path):
         "accepts_instruction": False,
         "installed": None,
         "checking": False,
+        "markup_by_model": {
+            "deepgram-aura-2": {"native_pauses": False, "cues": [], "spans": []},
+            "deepgram-flux": {"native_pauses": False, "cues": [], "spans": []},
+        },
     }
     assert providers["deepgram"]["models"] == list(DEEPGRAM.models)
 

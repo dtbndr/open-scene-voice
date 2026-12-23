@@ -6,6 +6,14 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from scenevoice.markup import (
+    MarkupError,
+    SpokenSegment,
+    compile_segments,
+    parse_markup,
+    supports_native_pauses,
+)
+
 from .busy_message import busy_message
 from .drain_pipes import drain_pipes
 from .error_envelope import error_envelope
@@ -32,6 +40,7 @@ _AUDITION_ID = re.compile(r"[0-9a-f]{32}", re.ASCII)
 _REQUIRED_KEYS = frozenset({"text", "model", "voice", "confirm"})
 _ALLOWED_KEYS = frozenset({"text", "model", "voice", "confirm", "instruction"})
 _CONFIRM_KEYS = frozenset({"characters", "model"})
+_CHECK_KEYS = frozenset({"text", "model"})
 _PIPE_GRACE = 30.0
 _BAD_REQUEST = "Send a valid audition request."
 _CHANGED = "The audition text or model changed before it started. Try again."
@@ -233,6 +242,44 @@ def _post_audition(
     return handle
 
 
+def _parse_audition_check_request(body: object) -> tuple[str, str] | None:
+    if not isinstance(body, dict) or set(body) != _CHECK_KEYS:
+        return None
+    text, model = body["text"], body["model"]
+    if not valid_text(text) or not isinstance(text, str) or not text.strip() or len(text) > AUDITION_MAX_CHARS:
+        return None
+    if not valid_text(model) or not isinstance(model, str):
+        return None
+    return text, model
+
+
+def _post_audition_check() -> Handler:
+    def handle(request: Request) -> Response:
+        checked = _parse_audition_check_request(request.json_body)
+        if checked is None:
+            return error_envelope("bad_request", _BAD_REQUEST)
+        text, model = checked
+        parsed = parse_markup(text)
+        if isinstance(parsed, MarkupError):
+            return json_response(200, {"ok": False, "message": parsed.message})
+        compiled = compile_segments(parsed, model)
+        pause_requests = (
+            1
+            if supports_native_pauses(model)
+            else sum(1 for seg in compiled.segments if isinstance(seg, SpokenSegment) and seg.text.strip())
+        )
+        return json_response(
+            200,
+            {
+                "ok": True,
+                "unsupported_tags": list(compiled.unsupported_tags),
+                "pause_requests": pause_requests,
+            },
+        )
+
+    return handle
+
+
 def _get_audition_wav(launch_dir: Path, audition_id: str, key_file: Path | None) -> Handler:
     def handle(request: Request) -> Response:
         if _AUDITION_ID.fullmatch(audition_id) is None:  # refused before any filesystem call
@@ -246,7 +293,7 @@ def _get_audition_wav(launch_dir: Path, audition_id: str, key_file: Path | None)
 
 
 class AuditionRoutes(Mapping[str, Mapping[str, Handler]]):
-    """Route table for `/api/audition` and `/api/audition/{id}.wav`."""
+    """Route table for `/api/audition`, `/api/audition/check`, and `/api/audition/{id}.wav`."""
 
     def __init__(
         self,
@@ -266,6 +313,8 @@ class AuditionRoutes(Mapping[str, Mapping[str, Handler]]):
     def __getitem__(self, path: str) -> Mapping[str, Handler]:
         if path == "/api/audition":
             return {"POST": _post_audition(self._runner, self._launch_dir, self._workspace, self._key_file, self._timeout)}
+        if path == "/api/audition/check":
+            return {"POST": _post_audition_check()}
         found = _AUDITION_WAV.fullmatch(path)
         if found:
             return {"GET": _get_audition_wav(self._launch_dir, found.group("id"), self._key_file)}

@@ -288,3 +288,20 @@ def test_a_symlinked_project_is_a_404_and_nothing_is_launched(project):
     launch = Recorder()
     assert kind(ask(project, launch, "linked"))[:2] == (404, "not_found")
     assert launch.calls == []
+
+
+def test_p1_check_script_real_plan_reports_invalid_markup_line_and_message(launch, workspace):
+    # P1: POST /api/projects/{id}/check running the real `plan` CLI returns HTTP 200
+    # {"ok": False, "problems": [{"line": N, "message": "..."}]} (no `kind`) with the exact 1-based line for invalid markup.
+    run = bind_runner(launch, dict(os.environ), [sys.executable, "-m", "scenevoice"])
+    handler = check_script(lambda: workspace, "p", run, launch, threading.Lock(), timeout=10.0)
+    script_text = "## Scene 1\nValid line.\nBroken {{badtag}} here.\n"
+    response = handler(replace(make_request("POST", "/api/projects/p/check"), json_body={"text": script_text}))
+    body = json.loads(response.body)
+    assert response.status == 200
+    assert body["ok"] is False
+    assert len(body["problems"]) == 1
+    problem = body["problems"][0]
+    assert set(problem) == {"line", "message"}
+    assert problem["line"] == 3
+    assert "badtag" in problem["message"]

@@ -51,6 +51,8 @@ def test_p1_catalog_exposes_openrouter_schema_and_accepts_custom_model_flag(tmp_
     providers = json.loads(response.body)["providers"]
     assert list(providers) == ["openrouter", "deepgram", "elevenlabs", "local", "local_http"]
 
+    from scenevoice.markup import model_markup_capabilities
+
     gemini_models = ["google/gemini-3.8-flash-tts", "google/gemini-3.8-flash-lite-tts"]
     models = [*gemini_models, "fish-audio/s3-pro"]
     assert providers["openrouter"] == {
@@ -66,6 +68,14 @@ def test_p1_catalog_exposes_openrouter_schema_and_accepts_custom_model_flag(tmp_
         "accepts_instruction": True,
         "installed": None,
         "checking": False,
+        "markup_by_model": {
+            m: {
+                "native_pauses": (caps := model_markup_capabilities(m)).native_pauses,
+                "cues": list(caps.cues),
+                "spans": list(caps.spans),
+            }
+            for m in models
+        },
     }
     for other_id in ("deepgram", "elevenlabs", "local", "local_http"):
         assert providers[other_id]["accepts_custom_model"] is False

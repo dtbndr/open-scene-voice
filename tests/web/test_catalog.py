@@ -269,3 +269,29 @@ def test_p1_catalog_emits_elevenlabs_cloning_and_custom_voice_link_state(tmp_pat
         "ref_sha256": "0" * 64,
         "stale": True,
     }
+
+
+def test_p1_catalog_emits_markup_by_model_for_every_provider_including_local(tmp_path: Path):
+    # P1: GET /api/catalog attaches markup_by_model for every model in spec.models across all providers
+    # (both the local return branch and non-local providers), matching model_markup_capabilities(model).
+    from scenevoice.markup import model_markup_capabilities
+    from scenevoice.synth import PROVIDERS
+
+    env = {
+        "SCENEVOICE_TOOLS_FILE": str(tmp_path / "tools.env"),
+        "SCENEVOICE_VOICES_DIR": str(tmp_path / "voices"),
+    }
+    body = json.loads(
+        get_catalog(env, tools_cache=None)["/api/catalog"]["GET"](Request("GET", "/api/catalog")).body
+    )
+    providers = body["providers"]
+    for spec in PROVIDERS:
+        expected = {
+            model: {
+                "native_pauses": (caps := model_markup_capabilities(model)).native_pauses,
+                "cues": list(caps.cues),
+                "spans": list(caps.spans),
+            }
+            for model in spec.models
+        }
+        assert providers[spec.id].get("markup_by_model") == expected
