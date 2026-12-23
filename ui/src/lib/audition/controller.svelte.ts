@@ -49,10 +49,11 @@ export class AuditionController {
   confirmSnapshot = $state.raw<AuditionSnapshot | null>(null);
   failure = $state.raw<AuditionFailure | null>(null);
   failedModel = $state('');
-  notice = $state<string | null>(null);
   lastDurationS = $state<number | null>(null);
   checkingKeys = $state(false);
 
+  #notice = $state<string | null>(null);
+  #noticeSignature = $state<string | null>(null);
   #lastAudioUrl = $state<string | null>(null);
   #lastSignature = $state<string | null>(null);
   #visit = 0;
@@ -129,6 +130,9 @@ export class AuditionController {
   readonly currentSignature = $derived(
     JSON.stringify([this.text, this.activeModel, this.activeVoice, this.activeInstruction ?? ''])
   );
+  get notice(): string | null {
+    return this.#notice !== null && this.#noticeSignature === this.currentSignature ? this.#notice : null;
+  }
   get lastAudioUrl(): string | null {
     return this.#lastAudioUrl !== null && this.#lastSignature === this.currentSignature ? this.#lastAudioUrl : null;
   }
@@ -151,6 +155,14 @@ export class AuditionController {
     this.#lastSignature = null;
     this.lastDurationS = null;
   }
+  #setNotice(message: string): void {
+    this.#notice = message;
+    this.#noticeSignature = this.currentSignature;
+  }
+  #clearNotice(): void {
+    this.#notice = null;
+    this.#noticeSignature = null;
+  }
   #buildSnapshot(unsupportedTags: readonly string[] = [], pauseRequests = 1): AuditionSnapshot {
     const snap: AuditionSnapshot = {
       text: this.text,
@@ -169,6 +181,7 @@ export class AuditionController {
     if (next !== this.text) {
       this.text = next;
       this.#clearClip();
+      this.#clearNotice();
     }
   }
 
@@ -177,6 +190,7 @@ export class AuditionController {
     if (this.#dirty || next === this.text) return;
     this.text = next;
     this.#clearClip();
+    this.#clearNotice();
   }
 
   /** Reset state for a new project visit (IC2): invalidates in-flight responses and stops ordinal 0 only. */
@@ -188,16 +202,17 @@ export class AuditionController {
     this.confirmSnapshot = null;
     this.failure = null;
     this.failedModel = '';
-    this.notice = null;
+    this.#clearNotice();
     this.checkingKeys = false;
     this.#clearClip();
     this.text = nextText;
     if (this.#player.ordinal === AUDITION_ORDINAL) this.#player.stop();
   }
 
-  /** Clear cached clip whenever text, model, voice, or style diverges from the synthesized signature. */
+  /** Clear cached clip and stale notice whenever text, model, voice, or style diverges from their signature. */
   syncSignature(): void {
     if (this.#lastSignature !== null && this.#lastSignature !== this.currentSignature) this.#clearClip();
+    if (this.#noticeSignature !== null && this.#noticeSignature !== this.currentSignature) this.#clearNotice();
   }
 
   /** Lifecycle mount: returns teardown that invalidates in-flight responses, clears transient UI state, and stops ordinal 0 only. */
@@ -227,7 +242,7 @@ export class AuditionController {
       return;
     }
 
-    this.notice = null;
+    this.#clearNotice();
     this.failure = null;
     if (this.local) {
       await this.#synthesize(this.#buildSnapshot());
@@ -250,7 +265,7 @@ export class AuditionController {
       missing = missingKeys(neededKeys(this.activeSpec), keys);
       check = checkResult;
     } catch (error) {
-      if (!this.#stale(visit)) this.notice = errorWords(error);
+      if (!this.#stale(visit)) this.#setNotice(errorWords(error));
       return;
     } finally {
       if (!this.#stale(visit)) this.checkingKeys = false;
@@ -265,7 +280,7 @@ export class AuditionController {
       return;
     }
     if (!check.ok) {
-      this.notice = check.message;
+      this.#setNotice(check.message);
       return;
     }
     if (missing.length > 0) {
@@ -286,13 +301,13 @@ export class AuditionController {
     const visit = ++this.#visit;
     const checkedText = this.text;
     const checkedModel = this.activeModel;
-    this.notice = null;
+    this.#clearNotice();
     this.checkingKeys = true;
     let check: AuditionCheckResponse;
     try {
       check = await api.checkAudition({ text: checkedText, model: checkedModel });
     } catch (error) {
-      if (!this.#stale(visit)) this.notice = errorWords(error);
+      if (!this.#stale(visit)) this.#setNotice(errorWords(error));
       return;
     } finally {
       if (!this.#stale(visit)) this.checkingKeys = false;
@@ -307,7 +322,7 @@ export class AuditionController {
       return;
     }
     if (!check.ok) {
-      this.notice = check.message;
+      this.#setNotice(check.message);
       return;
     }
     this.confirmSnapshot = this.#buildSnapshot(check.unsupported_tags, check.pause_requests);
@@ -337,7 +352,7 @@ export class AuditionController {
   async #synthesize(snap: AuditionSnapshot): Promise<void> {
     const visit = ++this.#visit;
     this.phase = 'synthesizing';
-    this.notice = null;
+    this.#clearNotice();
     this.failure = null;
     this.failedModel = snap.model;
 
@@ -355,7 +370,7 @@ export class AuditionController {
     } catch (error) {
       if (this.#stale(visit)) return;
       this.phase = 'idle';
-      this.notice = errorWords(error);
+      this.#setNotice(errorWords(error));
       return;
     }
 

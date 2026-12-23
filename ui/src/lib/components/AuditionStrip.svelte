@@ -87,7 +87,7 @@
   </div>
 
   {#if ctl.notice}
-    <p class="text-error-950-50" role="alert">{ctl.notice}</p>
+    <p class="preset-tonal-error rounded-base px-3 py-2 text-sm" role="alert">{ctl.notice}</p>
   {/if}
 
   {#if ctl.phase === 'failed' && ctl.failureView}

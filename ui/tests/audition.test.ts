@@ -914,6 +914,39 @@ describe('Hosted audition check-before-confirm and markup warnings (M22 WS4 C2)'
     }).body;
     expect(clean).not.toContain('preset-tonal-warning');
   });
+
+  it('P1 AuditionStrip renders notice with preset-tonal-error and clears notice on model or text change', async () => {
+    const { ctl, catalog, voice } = setup('google/gemini-3.8-flash-tts');
+    ctl.setText('{{unknown}} hello');
+    vi.spyOn(api, 'keys').mockResolvedValue(keysView({ OPENROUTER_API_KEY: true }));
+    vi.spyOn(api, 'checkAudition').mockResolvedValue({
+      ok: false,
+      message: "Unknown or malformed markup tag '{{unknown}}'"
+    });
+
+    await ctl.play();
+    expect(ctl.notice).toBe("Unknown or malformed markup tag '{{unknown}}'");
+
+    const rendered = render(AuditionStrip, { props: { ctl, catalog } }).body;
+    expect(rendered).toContain('preset-tonal-error');
+    expect(rendered).toContain('role="alert"');
+    expect(rendered).toContain("Unknown or malformed markup tag '{{unknown}}'");
+
+    // Switching model immediately clears notice; syncSignature permanently clears it.
+    voice.chooseModel(catalog!, 'local-kokoro');
+    expect(ctl.notice).toBeNull();
+    ctl.syncSignature();
+    voice.chooseModel(catalog!, 'google/gemini-3.8-flash-tts');
+    expect(ctl.notice).toBeNull();
+
+    // Triggering error again and editing text permanently clears notice even if reverted.
+    await ctl.play();
+    expect(ctl.notice).toBe("Unknown or malformed markup tag '{{unknown}}'");
+    ctl.setText('Fixed text.');
+    expect(ctl.notice).toBeNull();
+    ctl.setText('{{unknown}} hello');
+    expect(ctl.notice).toBeNull();
+  });
 });
 
 describe('Markup-safe Scene 1 audition sampling (M22 WS4 C2)', () => {
