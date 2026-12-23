@@ -2,7 +2,7 @@
 
 Changes that users of the `scenevoice` command will notice. Backward compatibility is not kept between releases; anything that changes how you run a command is listed here.
 
-## Unreleased
+## 0.9.0 (2026-12-23)
 
 ### New
 

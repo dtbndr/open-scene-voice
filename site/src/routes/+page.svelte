@@ -205,7 +205,7 @@
       </aside>
     </section>
 
-    <!-- Verbatim 4-step v0.8.0 install -->
+    <!-- Verbatim 4-step v0.9.0 install -->
     <InstallSection />
 
     <!-- Skeleton Accordion FAQ -->
