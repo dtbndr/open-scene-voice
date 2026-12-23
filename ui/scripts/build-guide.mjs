@@ -73,8 +73,8 @@ function slugify(text) {
 export function parseGuide(markdown) {
   /** @type {GuideBlock[]} */
   const blocks = [];
-  /** @type {Map<string, number>} */
-  const slugCounts = new Map();
+  /** @type {Set<string>} */
+  const usedIds = new Set();
   /** @type {string[]} */
   let paragraph = [];
   /** @type {{ text: string; children: string[] }[] | null} */
@@ -118,9 +118,14 @@ export function parseGuide(markdown) {
       const block = { kind: 'heading', level, text, parts: inline(text) };
       if (level === 2) {
         const base = slugify(text);
-        const count = (slugCounts.get(base) ?? 0) + 1;
-        slugCounts.set(base, count);
-        block.id = count === 1 ? base : `${base}-${count}`;
+        let id = base;
+        let suffix = 2;
+        while (usedIds.has(id)) {
+          id = `${base}-${suffix}`;
+          suffix += 1;
+        }
+        usedIds.add(id);
+        block.id = id;
       }
       blocks.push(block);
     } else if (/^[-*] /.test(line)) {

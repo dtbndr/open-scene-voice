@@ -82,7 +82,7 @@
       {/if}
 
       {#if grouped.sections.length > 0}
-        <nav aria-label="On this page" class="{PANEL} space-y-2 py-4">
+        <nav aria-label="On this page" class="{PANEL} py-4">
           <p class="text-xs font-semibold uppercase tracking-wider opacity-70">On this page</p>
           <div class="flex flex-wrap gap-2">
             {#each grouped.sections as section (section.id)}
@@ -132,7 +132,7 @@
       {/each}
     </ul>
   {:else if block.kind === 'code'}
-    <pre class="pre overflow-x-auto rounded-base border border-surface-200-800 bg-surface-100-900/60 p-3.5 text-sm leading-relaxed"><code>{block.text ?? ''}</code></pre>
+    <pre class="overflow-x-auto rounded-base border border-surface-200-800 bg-white/75 p-3.5 font-mono text-sm leading-relaxed text-surface-950-50 dark:bg-surface-950/80"><code>{block.text ?? ''}</code></pre>
   {:else}
     <p class="leading-relaxed">{block.text ?? ''}</p>
   {/if}

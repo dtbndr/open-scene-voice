@@ -68,16 +68,24 @@
           <SegmentedControl.Indicator class="rounded-base bg-primary-500" />
           <SegmentedControl.Item
             value="unix"
-            class="px-3.5 py-1.5 text-sm font-medium text-surface-800 data-[state=checked]:text-surface-950 dark:text-surface-300 dark:data-[state=checked]:text-surface-950"
+            class="px-3.5 py-1.5 text-sm font-medium"
           >
-            <SegmentedControl.ItemText>Mac / Linux</SegmentedControl.ItemText>
+            <SegmentedControl.ItemText
+              class="text-surface-800 data-[state=checked]:text-surface-950 dark:text-surface-300 dark:data-[state=checked]:text-surface-950"
+            >
+              Mac / Linux
+            </SegmentedControl.ItemText>
             <SegmentedControl.ItemHiddenInput />
           </SegmentedControl.Item>
           <SegmentedControl.Item
             value="windows"
-            class="px-3.5 py-1.5 text-sm font-medium text-surface-800 data-[state=checked]:text-surface-950 dark:text-surface-300 dark:data-[state=checked]:text-surface-950"
+            class="px-3.5 py-1.5 text-sm font-medium"
           >
-            <SegmentedControl.ItemText>Windows (PowerShell)</SegmentedControl.ItemText>
+            <SegmentedControl.ItemText
+              class="text-surface-800 data-[state=checked]:text-surface-950 dark:text-surface-300 dark:data-[state=checked]:text-surface-950"
+            >
+              Windows (PowerShell)
+            </SegmentedControl.ItemText>
             <SegmentedControl.ItemHiddenInput />
           </SegmentedControl.Item>
         </SegmentedControl.Control>
