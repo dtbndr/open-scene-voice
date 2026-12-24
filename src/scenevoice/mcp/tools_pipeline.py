@@ -48,14 +48,17 @@ def register_pipeline_tools(server: MCPServer, deps: McpDeps) -> None:
                 parts, _ = validate_relative_path(
                     deps.workspace.root_handle, out_plan_path, protected_files=deps.protected_files
                 )
-            except WorkspaceError as exc:
+            except (WorkspaceError, OSError) as exc:
                 fail_tool(deps, str(exc))
             if Path(parts[-1]).suffix.lower() != ".json":
                 fail_tool(deps, "out_plan_path must end with .json")
 
-        with stage_dir(deps) as sdir:
-            staged = write_staged_file(sdir, Path(rel_script).name or "script.md", script_bytes)
-            result = await deps.runner.run(["plan", "--progress", "json", str(staged)], mutating=False)
+        try:
+            with stage_dir(deps) as sdir:
+                staged = write_staged_file(sdir, Path(rel_script).name or "script.md", script_bytes)
+                result = await deps.runner.run(["plan", "--progress", "json", str(staged)], mutating=False)
+        except OSError as exc:
+            fail_tool(deps, str(exc))
         parsed = parse_json_stdout(deps, result, "plan failed")
         if out_plan_path is not None:
             try:
@@ -106,15 +109,15 @@ def register_pipeline_tools(server: MCPServer, deps: McpDeps) -> None:
             out_parts, logical_out = validate_relative_path(
                 deps.workspace.root_handle, out_path, protected_files=deps.protected_files
             )
-        except WorkspaceError as exc:
+            rel_out = "/".join(out_parts)
+            try:
+                os.lstat(logical_out)
+            except FileNotFoundError:
+                pass
+            else:
+                fail_tool(deps, f"Output file already exists: {rel_out}")
+        except (WorkspaceError, OSError) as exc:
             fail_tool(deps, str(exc))
-        rel_out = "/".join(out_parts)
-        try:
-            os.lstat(logical_out)
-        except FileNotFoundError:
-            pass
-        else:
-            fail_tool(deps, f"Output file already exists: {rel_out}")
 
         await check_key_present(deps, "OPENROUTER_API_KEY")
         script_hash = sha256_bytes(script_bytes)
@@ -135,26 +138,28 @@ def register_pipeline_tools(server: MCPServer, deps: McpDeps) -> None:
                 os.lstat(logical_out)
             except FileNotFoundError:
                 pass
+            except OSError as exc:
+                fail_tool(deps, str(exc))
             else:
                 fail_tool(deps, f"Output file already exists: {rel_out}")
             _, cur_bytes = read_workspace_bytes_or_fail(deps, rel_script)
             if sha256_bytes(cur_bytes) != script_hash:
                 fail_tool(deps, "beats aborted: script changed after confirmation")
-            with stage_dir(deps) as sdir:
-                staged_script = write_staged_file(sdir, Path(rel_script).name or "script.md", script_bytes)
-                staged_out = sdir / "beats.json"
-                res = await deps.runner.run(
-                    ["beats", "--progress", "json", f"--model={model}", "--out", str(staged_out), str(staged_script)],
-                    mutating=False,
-                )
-                if staged_out.is_file():
-                    try:
+            try:
+                with stage_dir(deps) as sdir:
+                    staged_script = write_staged_file(sdir, Path(rel_script).name or "script.md", script_bytes)
+                    staged_out = sdir / "beats.json"
+                    res = await deps.runner.run(
+                        ["beats", "--progress", "json", f"--model={model}", "--out", str(staged_out), str(staged_script)],
+                        mutating=False,
+                    )
+                    if staged_out.is_file():
                         write_file_atomic_safe(
                             deps.workspace.root_handle, rel_out, staged_out.read_bytes(),
                             protected_files=deps.protected_files, create_parents=True, exclusive=True,
                         )
-                    except (WorkspaceError, OSError) as exc:
-                        fail_tool(deps, str(exc))
+            except (WorkspaceError, OSError) as exc:
+                fail_tool(deps, str(exc))
             if res.returncode != 0:
                 fail_cli(deps, res, "beats failed")
             return build_envelope(deps, "beats", res.stderr, target_key="out_path", target_rel=rel_out)

@@ -141,6 +141,8 @@ def validate_relative_path(
             st = os.lstat(cur)
         except FileNotFoundError:
             break
+        except OSError as exc:
+            raise WorkspaceError(f"Invalid path component: {part}") from exc
         if stat.S_ISLNK(st.st_mode):
             raise WorkspaceError(f"Refused symlink path component: {part}")
 

@@ -23,6 +23,7 @@ from .tools_common import (
     optional_file_sha256,
     parse_json_stdout,
     read_workspace_bytes_or_fail,
+    scrub_dry_run_payload,
     sha256_bytes,
     stage_dir,
     verify_dir_for_cli,
@@ -127,7 +128,7 @@ def register_synth_align_tools(server: MCPServer, deps: McpDeps) -> None:
         dry_argv = _synth_argv(logical_out, voice=voice, model=model, instruction=instruction, scene=scene, strict_markup=strict_markup, dry_run=True)
         real_argv = _synth_argv(logical_out, voice=voice, model=model, instruction=instruction, scene=scene, strict_markup=strict_markup, dry_run=False)
 
-        dry = parse_json_stdout(deps, await deps.runner.run(dry_argv, mutating=False, stdin_bytes=plan_bytes), "synth dry-run failed")
+        dry = scrub_dry_run_payload(deps, parse_json_stdout(deps, await deps.runner.run(dry_argv, mutating=False, stdin_bytes=plan_bytes), "synth dry-run failed"))
         dry["out_dir"] = rel_out
         if dry_run:
             return dry
@@ -135,7 +136,7 @@ def register_synth_align_tools(server: MCPServer, deps: McpDeps) -> None:
         if _dry_run_is_free(dry) and confirm_token is None:
             async with deps.runner.mutating_lock:
                 verify_dir_for_cli(deps, rel_out, must_exist=False)
-                re_dry = parse_json_stdout(deps, await deps.runner.run(dry_argv, mutating=False, stdin_bytes=plan_bytes), "synth dry-run failed")
+                re_dry = scrub_dry_run_payload(deps, parse_json_stdout(deps, await deps.runner.run(dry_argv, mutating=False, stdin_bytes=plan_bytes), "synth dry-run failed"))
                 re_dry["out_dir"] = rel_out
                 if _dry_run_is_free(re_dry):
                     res = await deps.runner.run(real_argv, mutating=False, stdin_bytes=plan_bytes)
@@ -194,7 +195,7 @@ def register_synth_align_tools(server: MCPServer, deps: McpDeps) -> None:
     ) -> dict[str, Any]:
         try:
             parts, _ = validate_relative_path(deps.workspace.root_handle, out_path, protected_files=deps.protected_files)
-        except WorkspaceError as exc:
+        except (WorkspaceError, OSError) as exc:
             fail_tool(deps, str(exc))
         rel_out = "/".join(parts)
         text_bytes = text.encode("utf-8")
@@ -202,7 +203,7 @@ def register_synth_align_tools(server: MCPServer, deps: McpDeps) -> None:
         async def run_speak_dry() -> dict[str, Any]:
             with stage_dir(deps) as sdir:
                 argv = _speak_argv(sdir / "clip.wav", voice=voice, model=model, instruction=instruction, strict_markup=strict_markup, dry_run=True)
-                payload = parse_json_stdout(deps, await deps.runner.run(argv, mutating=False, stdin_bytes=text_bytes), "speak dry-run failed")
+                payload = scrub_dry_run_payload(deps, parse_json_stdout(deps, await deps.runner.run(argv, mutating=False, stdin_bytes=text_bytes), "speak dry-run failed"))
             payload["out_path"] = rel_out
             return payload
 
@@ -271,7 +272,7 @@ def register_synth_align_tools(server: MCPServer, deps: McpDeps) -> None:
         dry_argv = ["align", "--dry-run", *(["--aligner", aligner] if aligner else []), str(logical_dir)]
         real_argv = ["align", "--progress", "json", *(["--aligner", aligner] if aligner else []), str(logical_dir)]
 
-        dry = parse_json_stdout(deps, await deps.runner.run(dry_argv, mutating=False, stdin_bytes=plan_bytes), "align dry-run failed")
+        dry = scrub_dry_run_payload(deps, parse_json_stdout(deps, await deps.runner.run(dry_argv, mutating=False, stdin_bytes=plan_bytes), "align dry-run failed"))
         dry["dir"] = rel_dir
         if dry_run:
             return dry
@@ -279,7 +280,7 @@ def register_synth_align_tools(server: MCPServer, deps: McpDeps) -> None:
         if _dry_run_is_free(dry) and confirm_token is None:
             async with deps.runner.mutating_lock:
                 verify_dir_for_cli(deps, rel_dir, must_exist=True)
-                re_dry = parse_json_stdout(deps, await deps.runner.run(dry_argv, mutating=False, stdin_bytes=plan_bytes), "align dry-run failed")
+                re_dry = scrub_dry_run_payload(deps, parse_json_stdout(deps, await deps.runner.run(dry_argv, mutating=False, stdin_bytes=plan_bytes), "align dry-run failed"))
                 re_dry["dir"] = rel_dir
                 if _dry_run_is_free(re_dry):
                     res = await deps.runner.run(real_argv, mutating=False, stdin_bytes=plan_bytes)

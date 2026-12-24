@@ -23,6 +23,7 @@ from .tools_common import (
     read_workspace_bytes_or_fail,
     sha256_bytes,
     stage_dir,
+    validate_slug,
     verify_dir_for_cli,
     write_staged_file,
 )
@@ -52,6 +53,7 @@ def _read_design_pick(deps: McpDeps, design_rel: str, pick: int) -> tuple[bytes,
         or "/" in fname
         or "\\" in fname
         or fname in (".", "..")
+        or fname.lower() == "design.json"
         or Path(fname).name != fname
     ):
         fail_tool(deps, f"Invalid preview filename in design.json for pick {pick}")
@@ -87,6 +89,8 @@ def register_voices_design_tools(server: MCPServer, deps: McpDeps) -> None:
     ) -> dict[str, Any]:
         if provider not in ("local-http", "elevenlabs"):
             fail_tool(deps, f"Unsupported provider: {provider}")
+        if slug is not None:
+            validate_slug(deps, slug)
 
         def common_flags() -> list[str]:
             flags = ["--provider", provider, f"--prompt={prompt}", "--progress", "json"]
@@ -101,6 +105,18 @@ def register_voices_design_tools(server: MCPServer, deps: McpDeps) -> None:
             return flags
 
         if provider == "local-http":
+            if out_dir is not None:
+                fail_tool(deps, "out_dir cannot be used with provider='local-http'")
+            if save_remote:
+                fail_tool(deps, "save_remote cannot be used with provider='local-http'")
+            if slug is not None and out_path is not None:
+                fail_tool(deps, "specify either slug or out_path, not both")
+            if slug is None and out_path is None:
+                fail_tool(deps, "specify either slug or out_path")
+            if out_path is not None and name is not None:
+                fail_tool(deps, "name cannot be used with out_path")
+            if out_path is not None and force:
+                fail_tool(deps, "force cannot be used with out_path")
             argv = ["voices", "design"]
             if slug is not None:
                 argv.append(slug)
@@ -109,7 +125,7 @@ def register_voices_design_tools(server: MCPServer, deps: McpDeps) -> None:
                     parts, _ = validate_relative_path(
                         deps.workspace.root_handle, out_path, protected_files=deps.protected_files
                     )
-                except WorkspaceError as exc:
+                except (WorkspaceError, OSError) as exc:
                     fail_tool(deps, str(exc))
                 rel_out = "/".join(parts)
                 with stage_dir(deps) as sdir:
@@ -136,11 +152,20 @@ def register_voices_design_tools(server: MCPServer, deps: McpDeps) -> None:
                 fail_tool(deps, "voices design returned unexpected payload")
             return payload
 
+        if out_path is not None:
+            fail_tool(deps, "out_path cannot be used with provider='elevenlabs' (use out_dir)")
+        if slug is not None and out_dir is not None:
+            fail_tool(deps, "specify either slug or out_dir, not both")
+        if slug is None and out_dir is None:
+            fail_tool(deps, "specify either slug or out_dir")
+        if out_dir is not None and save_remote:
+            fail_tool(deps, "save_remote cannot be used with out_dir")
+
         await check_key_present(deps, "ELEVENLABS_API_KEY")
         rel_out_dir: str | None = None
         logical_out_dir: Path | None = None
         if out_dir is not None:
-            rel_out_dir, logical_out_dir = verify_dir_for_cli(deps, out_dir, must_exist=False)
+            rel_out_dir, logical_out_dir = verify_dir_for_cli(deps, out_dir, must_exist=True)
 
         args_map = {
             "provider": provider, "prompt": prompt, "slug": slug, "text": text,
@@ -159,7 +184,7 @@ def register_voices_design_tools(server: MCPServer, deps: McpDeps) -> None:
 
         async with deps.runner.mutating_lock:
             if rel_out_dir is not None:
-                _, logical_out_dir = verify_dir_for_cli(deps, rel_out_dir, must_exist=False)
+                _, logical_out_dir = verify_dir_for_cli(deps, rel_out_dir, must_exist=True)
             argv = ["voices", "design"]
             if slug is not None:
                 argv.append(slug)
@@ -191,6 +216,7 @@ def register_voices_design_tools(server: MCPServer, deps: McpDeps) -> None:
         force: bool = False,
         confirm_token: str | None = None,
     ) -> dict[str, Any]:
+        validate_slug(deps, slug)
         rel_dir, _ = verify_dir_for_cli(deps, design_dir, must_exist=True)
         manifest_bytes, fname, wav_bytes, toctou_hash = _read_design_pick(deps, rel_dir, pick)
         await check_key_present(deps, "ELEVENLABS_API_KEY")
@@ -212,15 +238,18 @@ def register_voices_design_tools(server: MCPServer, deps: McpDeps) -> None:
             _, _, _, cur_hash = _read_design_pick(deps, rel_dir, pick)
             if cur_hash != toctou_hash:
                 fail_tool(deps, "voices_save_design aborted: design files changed after confirmation")
-            with stage_dir(deps) as sdir:
-                write_staged_file(sdir, "design.json", manifest_bytes)
-                write_staged_file(sdir, fname, wav_bytes)
-                argv = ["voices", "save-design", slug, str(sdir), "--pick", str(pick), "--provider", provider, "--progress", "json"]
-                if name is not None:
-                    argv.append(f"--name={name}")
-                if force:
-                    argv.append("--force")
-                res = await deps.runner.run(argv, mutating=False)
+            try:
+                with stage_dir(deps) as sdir:
+                    write_staged_file(sdir, "design.json", manifest_bytes)
+                    write_staged_file(sdir, fname, wav_bytes)
+                    argv = ["voices", "save-design", slug, str(sdir), "--pick", str(pick), "--provider", provider, "--progress", "json"]
+                    if name is not None:
+                        argv.append(f"--name={name}")
+                    if force:
+                        argv.append("--force")
+                    res = await deps.runner.run(argv, mutating=False)
+            except OSError as exc:
+                fail_tool(deps, str(exc))
         payload = parse_json_stdout(deps, res, "voices save-design failed")
         if not isinstance(payload, dict):
             fail_tool(deps, "voices save-design returned unexpected payload")

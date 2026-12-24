@@ -20,6 +20,7 @@ from .tools_common import (
     parse_json_stdout,
     read_workspace_bytes_or_fail,
     stage_dir,
+    validate_slug,
     write_staged_file,
 )
 
@@ -45,19 +46,23 @@ def register_voices_tools(server: MCPServer, deps: McpDeps) -> None:
         design_prompt: str | None = None,
         force: bool = False,
     ) -> dict[str, Any]:
+        validate_slug(deps, slug)
         rel_wav, wav_bytes = read_workspace_bytes_or_fail(deps, wav_path, max_bytes=MAX_AUDIO_HASH_BYTES)
-        with stage_dir(deps) as sdir:
-            staged_wav = write_staged_file(sdir, Path(rel_wav).name or "ref.wav", wav_bytes)
-            argv = ["voices", "add", slug, str(staged_wav), "--source", source]
-            if name is not None:
-                argv.append(f"--name={name}")
-            if transcript is not None:
-                argv.append(f"--transcript={transcript}")
-            if design_prompt is not None:
-                argv.append(f"--design-prompt={design_prompt}")
-            if force:
-                argv.append("--force")
-            result = await deps.runner.run(argv, mutating=True)
+        try:
+            with stage_dir(deps) as sdir:
+                staged_wav = write_staged_file(sdir, Path(rel_wav).name or "ref.wav", wav_bytes)
+                argv = ["voices", "add", slug, str(staged_wav), "--source", source]
+                if name is not None:
+                    argv.append(f"--name={name}")
+                if transcript is not None:
+                    argv.append(f"--transcript={transcript}")
+                if design_prompt is not None:
+                    argv.append(f"--design-prompt={design_prompt}")
+                if force:
+                    argv.append("--force")
+                result = await deps.runner.run(argv, mutating=True)
+        except OSError as exc:
+            fail_tool(deps, str(exc))
         payload = parse_json_stdout(deps, result, "voices add failed")
         if not isinstance(payload, dict):
             fail_tool(deps, "voices add returned unexpected payload")
@@ -76,6 +81,7 @@ def register_voices_tools(server: MCPServer, deps: McpDeps) -> None:
         remove_background_noise: bool = False,
         confirm_token: str | None = None,
     ) -> dict[str, Any]:
+        validate_slug(deps, slug)
         await check_key_present(deps, "ELEVENLABS_API_KEY")
         doc, voice_hash = await fetch_voice_show_json(deps, slug)
         if doc.get("elevenlabs") is not None:
@@ -120,6 +126,7 @@ def register_voices_tools(server: MCPServer, deps: McpDeps) -> None:
         delete_remote: bool = False,
         confirm_token: str | None = None,
     ) -> dict[str, Any]:
+        validate_slug(deps, slug)
         if not delete_remote:
             res = await deps.runner.run(
                 ["voices", "unlink", slug, "--provider", provider, "--progress", "json"], mutating=True
@@ -170,6 +177,7 @@ def register_voices_tools(server: MCPServer, deps: McpDeps) -> None:
         delete_remote: bool = False,
         confirm_token: str | None = None,
     ) -> dict[str, Any]:
+        validate_slug(deps, slug)
         if not delete_remote:
             res = await deps.runner.run(["voices", "remove", slug, "--progress", "json"], mutating=True)
             if res.returncode != 0:

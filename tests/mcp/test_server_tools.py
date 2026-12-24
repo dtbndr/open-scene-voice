@@ -200,7 +200,9 @@ _FAKE_CLI_SOURCE = textwrap.dedent(
                 sys.exit(0)
             if provider == "elevenlabs" and out_dir:
                 d = Path(out_dir)
-                d.mkdir(parents=True, exist_ok=True)
+                if not d.is_dir():
+                    sys.stderr.write(f"scenevoice voices: FAIL --out-dir does not exist: {d}\\n")
+                    sys.exit(1)
                 wav_bytes = b"RIFF-EL-PREVIEW-1"
                 (d / "preview-1.wav").write_bytes(wav_bytes)
                 manifest = {
@@ -247,6 +249,9 @@ _FAKE_CLI_SOURCE = textwrap.dedent(
             print(json.dumps({"slug": slug, "elevenlabs": None}))
             sys.exit(0)
         if sub == "remove":
+            if "--help" in argv:
+                print("usage: scenevoice voices remove [-h] slug")
+                sys.exit(0)
             slug = argv[2]
             emit_progress("voices", f"removed {slug}")
             sys.exit(0)
@@ -929,6 +934,7 @@ def test_p0_voices_design_elevenlabs_and_save_design_verified_staging(tmp_path: 
 
     async def run() -> None:
         h = _Harness(tmp_path)
+        (h.ws / "designs" / "d1").mkdir(parents=True)
         try:
             async with Client(h.bundle.server) as client:
                 d_args = {"provider": "elevenlabs", "prompt": "warm baritone narrator", "out_dir": "designs/d1"}
@@ -985,6 +991,249 @@ def test_p0_beats_raw_error_preserved_and_workspace_escapes_rejected(tmp_path: P
                     assert r_esc.is_error is True
                     r_w = await client.call_tool("workspace_write_script", {"rel_path": bad_path, "content": "x"})
                     assert r_w.is_error is True
+        finally:
+            await h.shutdown()
+
+    asyncio.run(run())
+
+
+# ---------------------------------------------------------------------------
+# 11. Fix Round 1: P1 #1 — Scrub --dry-run notes across synth, speak, align
+# ---------------------------------------------------------------------------
+
+
+def test_p1_dry_run_and_confirmation_summary_scrub_host_paths_in_notes(tmp_path: Path) -> None:
+    """P1 (key leak / host path leak): --dry-run and confirmation_required.summary scrub key_file/workspace paths from notes on synth, speak, align."""
+
+    async def run() -> None:
+        h = _Harness(tmp_path)
+        (h.ws / "plan.json").write_text('{"scenes":[{"ordinal":1,"body":"hi"}]}', encoding="utf-8")
+        (h.ws / "pack1").mkdir()
+        raw_note = f"key file {h.key_file} can be read by other users; run chmod 600 {h.key_file}"
+        h.state["synth_dry_run"]["notes"] = [raw_note]
+        h.state["speak_dry_run"]["notes"] = [raw_note]
+        h.state["align_dry_run"]["notes"] = [raw_note]
+        h.save_state()
+
+        try:
+            async with Client(h.bundle.server) as client:
+                s_dry = _parse_result(
+                    await client.call_tool(
+                        "synth",
+                        {
+                            "plan_path": "plan.json",
+                            "out_dir": "out",
+                            "voice": "Leda",
+                            "model": "google/gemini-3.8-flash-tts",
+                            "dry_run": True,
+                        },
+                    )
+                )
+                assert str(h.key_file) not in json.dumps(s_dry["notes"])
+
+                s_conf = _parse_result(
+                    await client.call_tool(
+                        "synth",
+                        {
+                            "plan_path": "plan.json",
+                            "out_dir": "out",
+                            "voice": "Leda",
+                            "model": "google/gemini-3.8-flash-tts",
+                        },
+                    )
+                )
+                assert s_conf["status"] == "confirmation_required"
+                assert str(h.key_file) not in json.dumps(s_conf["summary"]["notes"])
+
+                sp_dry = _parse_result(
+                    await client.call_tool(
+                        "speak",
+                        {
+                            "text": "hello",
+                            "out_path": "c.wav",
+                            "voice": "af_heart",
+                            "model": "local-kokoro",
+                            "dry_run": True,
+                        },
+                    )
+                )
+                assert str(h.key_file) not in json.dumps(sp_dry["notes"])
+
+                al_dry = _parse_result(
+                    await client.call_tool(
+                        "align",
+                        {"plan_path": "plan.json", "pack_dir": "pack1", "dry_run": True},
+                    )
+                )
+                assert str(h.key_file) not in json.dumps(al_dry["notes"])
+        finally:
+            await h.shutdown()
+
+    asyncio.run(run())
+
+
+# ---------------------------------------------------------------------------
+# 12. Fix Round 1: P1 #2 — Uncaught OSError scrubbing (NotADirectoryError / design.json collision)
+# ---------------------------------------------------------------------------
+
+
+def test_p1_oserror_paths_and_design_json_collision_scrubbed(tmp_path: Path) -> None:
+    """P1 (host path leak): regular-file ancestor paths and design.json preview filename collision raise scrubbed ToolError with zero host path leakage."""
+
+    async def run() -> None:
+        h = _Harness(tmp_path)
+        (h.ws / "ep1.md").write_text("# Scene 1\nHi.\n", encoding="utf-8")
+        (h.ws / "plan.json").write_text('{"scenes":[{"ordinal":1,"body":"hi"}]}', encoding="utf-8")
+        bad_design = h.ws / "bad_design"
+        bad_design.mkdir()
+        (bad_design / "design.json").write_text(
+            json.dumps(
+                {
+                    "provider": "elevenlabs",
+                    "design_prompt": "warm narrator voice",
+                    "transcript": "hello",
+                    "previews": [
+                        {
+                            "index": 1,
+                            "file": "design.json",
+                            "generated_voice_id": "gen-1",
+                            "duration_s": 2.0,
+                            "sha256": "a" * 64,
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        try:
+            async with Client(h.bundle.server) as client:
+                r_synth = await client.call_tool(
+                    "synth",
+                    {
+                        "plan_path": "plan.json",
+                        "out_dir": "ep1.md/sub",
+                        "voice": "Leda",
+                        "model": "google/gemini-3.8-flash-tts",
+                        "dry_run": True,
+                    },
+                )
+                assert r_synth.is_error is True
+                s_msg = _error_text(r_synth)
+                assert str(h.ws) not in s_msg and "unexpected" not in s_msg.lower()
+                assert "error executing tool synth:" in s_msg.lower()
+
+                r_beats = await client.call_tool(
+                    "beats",
+                    {
+                        "script_path": "ep1.md",
+                        "out_path": "ep1.md/beats.json",
+                        "model": "openai/gpt-4o-mini",
+                    },
+                )
+                assert r_beats.is_error is True
+                b_msg = _error_text(r_beats)
+                assert str(h.ws) not in b_msg and "error executing tool beats:" in b_msg.lower()
+
+                r_sd = await client.call_tool(
+                    "voices_save_design",
+                    {"slug": "host", "design_dir": "bad_design", "pick": 1},
+                )
+                assert r_sd.is_error is True
+                sd_msg = _error_text(r_sd)
+                assert str(h.ws) not in sd_msg
+                assert str(h.bundle.runner.launch_dir) not in sd_msg
+                assert "invalid preview filename" in sd_msg.lower()
+        finally:
+            await h.shutdown()
+
+    asyncio.run(run())
+
+
+# ---------------------------------------------------------------------------
+# 13. Fix Round 1: P1 #3 — voices_design real CLI contract alignment
+# ---------------------------------------------------------------------------
+
+
+def test_p1_voices_design_contract_rejects_missing_out_dir_and_incompatible_flags(tmp_path: Path) -> None:
+    """P1 (CLI contract / paid call without confirm): voices_design rejects absent elevenlabs out_dir before confirmation and rejects incompatible flags with 0 spawns."""
+
+    async def run() -> None:
+        h = _Harness(tmp_path)
+        elicit_count = 0
+
+        async def elicit_cb(_ctx: Any, _params: Any) -> types.ElicitResult:
+            nonlocal elicit_count
+            elicit_count += 1
+            return types.ElicitResult(action="accept", content={"confirm": True})
+
+        try:
+            async with Client(h.bundle.server, mode="legacy", elicitation_callback=elicit_cb) as client:
+                # Absent out_dir under elevenlabs rejected before confirmation
+                r_absent = await client.call_tool(
+                    "voices_design",
+                    {"provider": "elevenlabs", "prompt": "warm narrator", "out_dir": "designs/missing"},
+                )
+                assert r_absent.is_error is True
+                assert "does not exist" in _error_text(r_absent).lower()
+                assert elicit_count == 0
+
+                # Incompatible options under local-http -> 0 spawns
+                for bad_args in (
+                    {"provider": "local-http", "prompt": "warm", "out_dir": "d1"},
+                    {"provider": "local-http", "prompt": "warm", "slug": "s1", "save_remote": True},
+                    {"provider": "local-http", "prompt": "warm", "slug": "s1", "out_path": "p.wav"},
+                    {"provider": "local-http", "prompt": "warm"},
+                    {"provider": "local-http", "prompt": "warm", "out_path": "p.wav", "name": "N"},
+                    {"provider": "local-http", "prompt": "warm", "out_path": "p.wav", "force": True},
+                ):
+                    r = await client.call_tool("voices_design", bad_args)
+                    assert r.is_error is True, bad_args
+
+                # Incompatible options under elevenlabs -> 0 spawns, 0 elicitations
+                (h.ws / "d_ok").mkdir()
+                for bad_args in (
+                    {"provider": "elevenlabs", "prompt": "warm", "out_path": "p.wav"},
+                    {"provider": "elevenlabs", "prompt": "warm", "slug": "s1", "out_dir": "d_ok"},
+                    {"provider": "elevenlabs", "prompt": "warm"},
+                    {"provider": "elevenlabs", "prompt": "warm", "out_dir": "d_ok", "save_remote": True},
+                ):
+                    r = await client.call_tool("voices_design", bad_args)
+                    assert r.is_error is True, bad_args
+
+                assert elicit_count == 0
+                assert [c for c in h.calls() if c["argv"][:2] == ["voices", "design"]] == []
+        finally:
+            await h.shutdown()
+
+    asyncio.run(run())
+
+
+# ---------------------------------------------------------------------------
+# 14. Fix Round 1: P1 #4 — Reject leading-"-" / blank positional slug
+# ---------------------------------------------------------------------------
+
+
+def test_p1_voices_tools_reject_leading_dash_and_blank_slug(tmp_path: Path) -> None:
+    """P1 (CLI option injection): voices_remove(slug='--help') and voices_show(slug='--help') fail cleanly with ToolError and 0 CLI spawns."""
+
+    async def run() -> None:
+        h = _Harness(tmp_path)
+        try:
+            async with Client(h.bundle.server) as client:
+                r_rem = await client.call_tool("voices_remove", {"slug": "--help", "delete_remote": False})
+                assert r_rem.is_error is True
+                assert "slug" in _error_text(r_rem).lower()
+
+                r_show = await client.call_tool("voices_show", {"slug": "--help"})
+                assert r_show.is_error is True
+                assert "slug" in _error_text(r_show).lower()
+
+                r_blank = await client.call_tool("voices_show", {"slug": "   "})
+                assert r_blank.is_error is True
+                assert "slug" in _error_text(r_blank).lower()
+
+                assert h.calls() == []
         finally:
             await h.shutdown()
 

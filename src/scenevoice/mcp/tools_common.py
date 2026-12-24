@@ -112,6 +112,21 @@ def scrub_keys_status(payload: Mapping[str, Any]) -> dict[str, Any]:
     return {"keys": dict(payload.get("keys", {}))}
 
 
+def scrub_dry_run_payload(deps: McpDeps, payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Scrub host paths from `notes` in a `--dry-run` JSON payload."""
+    cleaned = dict(payload)
+    notes = cleaned.get("notes")
+    if isinstance(notes, list):
+        cleaned["notes"] = [deps.runner.scrub(n) if isinstance(n, str) else n for n in notes]
+    return cleaned
+
+
+def validate_slug(deps: McpDeps, slug: str) -> None:
+    """Reject blank or leading-'-' voice slugs before CLI dispatch."""
+    if not slug.strip() or slug.startswith("-"):
+        fail_tool(deps, "Invalid voice slug: must be non-blank and must not start with '-'")
+
+
 def _is_loopback_url(value: Any) -> bool:
     return isinstance(value, str) and value.startswith(_LOOPBACK_PREFIXES)
 
@@ -220,7 +235,7 @@ def verify_dir_for_cli(deps: McpDeps, rel_dir: str, *, must_exist: bool) -> tupl
             return rel, logical
         verify_workspace_tree(deps.workspace.root_handle, rel, protected_files=deps.protected_files)
         return rel, logical
-    except WorkspaceError as exc:
+    except (WorkspaceError, OSError) as exc:
         fail_tool(deps, str(exc))
 
 

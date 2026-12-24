@@ -15,6 +15,7 @@ from .tools_common import (
     parse_json_stdout,
     scrub_keys_status,
     scrub_tools_payload,
+    validate_slug,
 )
 from .workspace import (
     validate_relative_path,
@@ -87,6 +88,7 @@ def register_inspect_tools(server: MCPServer, deps: McpDeps) -> None:
         annotations=_READ_ONLY,
     )
     async def voices_show(slug: str) -> dict[str, Any]:
+        validate_slug(deps, slug)
         result = await deps.runner.run(["voices", "show", slug], mutating=False)
         payload = parse_json_stdout(deps, result, f"voices show {slug} failed")
         if not isinstance(payload, dict):
