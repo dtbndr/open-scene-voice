@@ -1,4 +1,5 @@
-from ._win_open import win_create_exclusive, win_open_readonly
+from ._win_file_io import win_assert_contained
+from ._win_open import win_create_exclusive, win_is_reparse_point, win_open_readonly
 from .env import absolute_keys_file, absolute_tools_file, absolute_voices_dir, child_env
 from .file_io import (
     RootHandle,
@@ -57,7 +58,9 @@ __all__ = [
     "spawn_run",
     "stop_process_group",
     "verify_dir_tree_safe",
+    "win_assert_contained",
     "win_create_exclusive",
+    "win_is_reparse_point",
     "win_open_readonly",
     "write_file_atomic_safe",
 ]

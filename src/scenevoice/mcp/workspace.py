@@ -22,6 +22,9 @@ from scenevoice.runtime import (
     read_regular_bytes_safe,
     real_root,
     verify_dir_tree_safe,
+    win_assert_contained,
+    win_is_reparse_point,
+    win_open_readonly,
     write_file_atomic_safe,
 )
 
@@ -132,6 +135,8 @@ def validate_relative_path(
     cur = root_handle.root
     for part in parts:
         cur = cur / part
+        if sys.platform == "win32" and win_is_reparse_point(cur):
+            raise WorkspaceError(f"Refused symlink path component: {part}")
         try:
             st = os.lstat(cur)
         except FileNotFoundError:
@@ -214,21 +219,38 @@ def _walk_list_posix(
 
 
 def _walk_list_win32(
+    root_handle: RootHandle,
     directory: Path,
     prefix: tuple[str, ...],
     protected_files: Sequence[Path | None],
     out: list[str],
 ) -> None:
     for entry in sorted(os.scandir(directory), key=lambda e: e.name):
-        if entry.is_symlink():
-            continue
         entry_path = Path(entry.path)
+        if win_is_reparse_point(entry_path) or entry.is_symlink():
+            continue
         if entry.is_dir(follow_symlinks=False):
-            _walk_list_win32(entry_path, (*prefix, entry.name), protected_files, out)
+            _walk_list_win32(root_handle, entry_path, (*prefix, entry.name), protected_files, out)
         elif entry.is_file(follow_symlinks=False):
             st = entry.stat(follow_symlinks=False)
             if st.st_nlink != 1 or _is_protected_path(entry_path, protected_files):
                 continue
+            try:
+                fd = win_open_readonly(entry_path)
+            except OSError:
+                continue
+            try:
+                try:
+                    win_assert_contained(root_handle, entry_path, fd=fd)
+                except WorkspaceError:
+                    continue
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    continue
+                if any(is_key_file(entry_path, pf, fd=fd) for pf in protected_files if pf is not None):
+                    continue
+            finally:
+                os.close(fd)
             out.append("/".join((*prefix, entry.name)))
 
 
@@ -247,9 +269,10 @@ def workspace_list(
 
     entries: list[str] = []
     if sys.platform == "win32":
+        win_assert_contained(root_handle, target, check_target=bool(parts))
         if not target.is_dir():
             raise FileNotFoundError(errno.ENOENT, "Directory does not exist", str(target))
-        _walk_list_win32(target, parts, protected_files, entries)
+        _walk_list_win32(root_handle, target, parts, protected_files, entries)
         return sorted(entries)
 
     base_fd = root_handle.root_fd

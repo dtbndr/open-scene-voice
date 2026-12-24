@@ -320,3 +320,109 @@ def test_workspace_sha256_files_is_deterministic_and_content_sensitive(tmp_path:
         (ws / "a.md").write_text("alpha-edited", encoding="utf-8")
         d3 = workspace_sha256_files(handle, ["a.md", "b.json"])
         assert d3 != d1
+
+
+# ---------------------------------------------------------------------------
+# P0 (read outside workspace): Windows reparse-point & handle containment
+# ---------------------------------------------------------------------------
+
+
+def test_validate_relative_path_rejects_win32_reparse_point_component(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P0 (read outside workspace): validate_relative_path rejects Windows directory reparse points (NTFS junctions)."""
+    import scenevoice.mcp.workspace as mcp_ws
+    import scenevoice.runtime.root_handle as rh_mod
+
+    ws = Path(os.path.realpath(tmp_path / "ws"))
+    junction = ws / "junction"
+    junction.mkdir(parents=True)
+    (junction / "secret.md").write_text("secret", encoding="utf-8")
+    (ws / "safe.md").write_text("safe", encoding="utf-8")
+
+    def fake_is_reparse(path: Path) -> bool:
+        return os.path.normcase(str(path)) == os.path.normcase(str(junction))
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(rh_mod, "win_is_reparse_point", fake_is_reparse)
+    monkeypatch.setattr(mcp_ws, "win_is_reparse_point", fake_is_reparse, raising=False)
+
+    with RootHandle.open(ws) as handle:
+        parts, _ = validate_relative_path(handle, "safe.md")
+        assert parts == ("safe.md",)
+        with pytest.raises(WorkspaceError):
+            validate_relative_path(handle, "junction/secret.md")
+
+
+def test_workspace_list_win32_rejects_reparse_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P0 (read outside workspace): win32 workspace_list rejects rel_dir when it is a Windows reparse point."""
+    import scenevoice.mcp.workspace as mcp_ws
+    import scenevoice.runtime._win_file_io as wio_mod
+    import scenevoice.runtime.root_handle as rh_mod
+
+    ws = Path(os.path.realpath(tmp_path / "ws"))
+    junction = ws / "junction"
+    junction.mkdir(parents=True)
+    (junction / "secret.md").write_text("secret", encoding="utf-8")
+
+    def fake_is_reparse(path: Path) -> bool:
+        return os.path.normcase(str(path)) == os.path.normcase(str(junction))
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(rh_mod, "win_is_reparse_point", fake_is_reparse)
+    monkeypatch.setattr(wio_mod, "win_is_reparse_point", fake_is_reparse)
+    monkeypatch.setattr(mcp_ws, "win_is_reparse_point", fake_is_reparse, raising=False)
+    monkeypatch.setattr(mcp_ws, "win_assert_contained", wio_mod.win_assert_contained, raising=False)
+
+    with RootHandle.open(ws) as handle:
+        with pytest.raises(WorkspaceError):
+            workspace_list(handle, "junction")
+
+
+def test_workspace_list_win32_skips_junction_and_escaped_handle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P0 (read outside workspace): win32 workspace_list skips child directory junctions and files resolving outside workspace."""
+    import scenevoice.mcp.workspace as mcp_ws
+    import scenevoice.runtime._win_file_io as wio_mod
+    import scenevoice.runtime.root_handle as rh_mod
+
+    ws = Path(os.path.realpath(tmp_path / "ws"))
+    outside = Path(os.path.realpath(tmp_path / "outside"))
+    junction = ws / "junction"
+    junction.mkdir(parents=True)
+    outside.mkdir()
+    (junction / "secret.md").write_text("secret", encoding="utf-8")
+    safe_file = ws / "safe.md"
+    safe_file.write_text("safe", encoding="utf-8")
+    escaped_file = ws / "escaped.md"
+    escaped_file.write_text("escaped", encoding="utf-8")
+
+    def fake_is_reparse(path: Path) -> bool:
+        return os.path.normcase(str(path)) == os.path.normcase(str(junction))
+
+    fd_to_path: dict[int, Path] = {}
+
+    def fake_open_readonly(path: Path) -> int:
+        fd = os.open(path, os.O_RDONLY)
+        fd_to_path[fd] = path
+        return fd
+
+    def fake_final_path(fd: int) -> Path:
+        opened = fd_to_path[fd]
+        if opened == escaped_file:
+            return outside / "escaped.md"
+        return opened
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(rh_mod, "win_is_reparse_point", fake_is_reparse)
+    monkeypatch.setattr(wio_mod, "win_is_reparse_point", fake_is_reparse)
+    monkeypatch.setattr(wio_mod, "win_final_path_by_handle", fake_final_path)
+    monkeypatch.setattr(mcp_ws, "win_is_reparse_point", fake_is_reparse, raising=False)
+    monkeypatch.setattr(mcp_ws, "win_open_readonly", fake_open_readonly, raising=False)
+    monkeypatch.setattr(mcp_ws, "win_assert_contained", wio_mod.win_assert_contained, raising=False)
+
+    with RootHandle.open(ws) as handle:
+        assert workspace_list(handle) == ["safe.md"]
