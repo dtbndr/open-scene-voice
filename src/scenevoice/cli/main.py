@@ -13,7 +13,6 @@ from scenevoice.cli.check_synth_args import check_synth_args
 from scenevoice.cli.keys import run_keys_command
 from scenevoice.cli.keys_args import add_keys_parser
 from scenevoice.cli.keys_usage_error import keys_usage_error
-from scenevoice.cli.mcp import run_mcp_command
 from scenevoice.cli.mcp_args import add_mcp_parser
 from scenevoice.cli.pack import run_pack_command
 from scenevoice.cli.pack_args import add_pack_parser
@@ -101,5 +100,7 @@ def main(
     if args.command == "web":
         return run_web_command(args, browser_opener if browser_opener is not None else webbrowser.open)
     if args.command == "mcp":
+        from scenevoice.cli.mcp import run_mcp_command
+
         return run_mcp_command(args)
     return run_plan(args.file_path, progress_mode=args.progress)

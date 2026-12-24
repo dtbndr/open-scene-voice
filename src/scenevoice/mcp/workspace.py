@@ -133,7 +133,7 @@ def validate_relative_path(
         raise WorkspaceError("Path must name a file inside workspace")
 
     cur = root_handle.root
-    for part in parts:
+    for idx, part in enumerate(parts):
         cur = cur / part
         if sys.platform == "win32" and win_is_reparse_point(cur):
             raise WorkspaceError(f"Refused symlink path component: {part}")
@@ -145,6 +145,8 @@ def validate_relative_path(
             raise WorkspaceError(f"Invalid path component: {part}") from exc
         if stat.S_ISLNK(st.st_mode):
             raise WorkspaceError(f"Refused symlink path component: {part}")
+        if idx < len(parts) - 1 and not stat.S_ISDIR(st.st_mode):
+            raise WorkspaceError(f"Invalid path component: {part}")
 
     logical = root_handle.root.joinpath(*parts)
     real_base = os.path.realpath(root_handle.root)

@@ -268,10 +268,10 @@ def test_workspace_read_text_enforces_allowlist_and_cap(tmp_path: Path) -> None:
     """P1 (workspace read guard): allows .md/.json/.csv up to 512 KiB; rejects other extensions and oversized files."""
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "script.md").write_text("# hello\n", encoding="utf-8")
-    (ws / "plan.json").write_text('{"ok":true}', encoding="utf-8")
-    (ws / "marks.csv").write_text("a,b\n", encoding="utf-8")
-    (ws / "secret.env").write_text("KEY=1\n", encoding="utf-8")
+    (ws / "script.md").write_text("# hello\n", encoding="utf-8", newline="\n")
+    (ws / "plan.json").write_text('{"ok":true}', encoding="utf-8", newline="\n")
+    (ws / "marks.csv").write_text("a,b\n", encoding="utf-8", newline="\n")
+    (ws / "secret.env").write_text("KEY=1\n", encoding="utf-8", newline="\n")
     (ws / "huge.md").write_bytes(b"a" * (MAX_TEXT_BYTES + 1))
 
     with _open_root(ws) as handle:
@@ -282,6 +282,27 @@ def test_workspace_read_text_enforces_allowlist_and_cap(tmp_path: Path) -> None:
             workspace_read_text(handle, "secret.env")
         with pytest.raises(WorkspaceFileTooLargeError):
             workspace_read_text(handle, "huge.md")
+
+
+def test_validate_relative_path_rejects_non_directory_ancestor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P1 (workspace path guard): rejects paths traversing through an existing regular file, including Windows FileNotFoundError."""
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "file.md").write_text("# x\n", encoding="utf-8", newline="\n")
+
+    real_lstat = os.lstat
+
+    def _win_like_lstat(path: object, *args: object, **kwargs: object) -> os.stat_result:
+        if os.fspath(path).endswith("child"):  # type: ignore[arg-type]
+            raise FileNotFoundError("simulated Windows ERROR_PATH_NOT_FOUND")
+        return real_lstat(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "lstat", _win_like_lstat)
+    with _open_root(ws) as handle:
+        with pytest.raises(WorkspaceError, match="Invalid path component"):
+            validate_relative_path(handle, "file.md/child")
 
 
 def test_workspace_write_script_and_json_create_parents_and_enforce_extensions(tmp_path: Path) -> None:
