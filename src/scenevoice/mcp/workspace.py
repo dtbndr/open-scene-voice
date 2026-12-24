@@ -232,8 +232,7 @@ def _walk_list_win32(
         if entry.is_dir(follow_symlinks=False):
             _walk_list_win32(root_handle, entry_path, (*prefix, entry.name), protected_files, out)
         elif entry.is_file(follow_symlinks=False):
-            st = entry.stat(follow_symlinks=False)
-            if st.st_nlink != 1 or _is_protected_path(entry_path, protected_files):
+            if _is_protected_path(entry_path, protected_files):
                 continue
             try:
                 fd = win_open_readonly(entry_path)

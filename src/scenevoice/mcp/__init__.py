@@ -8,6 +8,7 @@ from .confirm import (
     confirm_hosted_call,
 )
 from .runner import McpRunner
+from .server import McpServerBundle, create_mcp_server
 from .workspace import (
     MAX_TEXT_BYTES,
     PLAN_ALLOWED_EXTENSIONS,
@@ -29,12 +30,14 @@ __all__ = [
     "ConfirmStore",
     "MAX_TEXT_BYTES",
     "McpRunner",
+    "McpServerBundle",
     "McpWorkspace",
     "PLAN_ALLOWED_EXTENSIONS",
     "READ_ALLOWED_EXTENSIONS",
     "SCRIPT_ALLOWED_EXTENSIONS",
     "canonical_args_digest",
     "confirm_hosted_call",
+    "create_mcp_server",
     "validate_relative_path",
     "verify_workspace_tree",
     "workspace_list",

@@ -238,3 +238,59 @@ def test_p0_runtime_leaf_checker_flags_forbidden_imports():
         )
     }
     assert runtime_leaf_leaks(ok) == []
+
+
+MCP_ALLOWED_PREFIXES = (
+    "mcp",
+    "pydantic",
+    "scenevoice.runtime",
+    "scenevoice.mcp",
+)
+
+
+def mcp_leaf_leaks(imports: dict[str, set[str]]) -> list[str]:
+    """Return any forbidden imports inside scenevoice.mcp."""
+    bad = []
+    for name, modules in sorted(imports.items()):
+        for m in sorted(modules):
+            top = m.split(".", 1)[0]
+            if top in sys.stdlib_module_names:
+                continue
+            if any(m == prefix or m.startswith(prefix + ".") for prefix in MCP_ALLOWED_PREFIXES):
+                continue
+            bad.append(f"{name} imports {m}")
+    return bad
+
+
+def test_p0_mcp_import_direction():
+    """P0: src/scenevoice/mcp/ imports only stdlib, mcp.*, pydantic, scenevoice.runtime.*, and scenevoice.mcp.*."""
+    imports = package_imports(SRC, "mcp")
+    assert len(imports) >= 5
+    assert mcp_leaf_leaks(imports) == []
+
+
+def test_p0_mcp_import_direction_checker_flags_forbidden_imports():
+    """P0: Positive control proving mcp_leaf_leaks catches web, synth, align, pack, beats, openrouter, plan, cli, keys, tools."""
+    bad = {
+        "web.py": imported_modules("from scenevoice.web import run_web\n", "scenevoice.mcp"),
+        "synth.py": imported_modules("from scenevoice.synth import run_synth\n", "scenevoice.mcp"),
+        "align.py": imported_modules("from scenevoice.align import run_align\n", "scenevoice.mcp"),
+        "pack.py": imported_modules("from scenevoice.pack import run_pack\n", "scenevoice.mcp"),
+        "beats.py": imported_modules("from scenevoice.beats import run_beats\n", "scenevoice.mcp"),
+        "openrouter.py": imported_modules("import scenevoice.openrouter\n", "scenevoice.mcp"),
+        "plan.py": imported_modules("from scenevoice.plan import serialize_plan\n", "scenevoice.mcp"),
+        "cli.py": imported_modules("from scenevoice.cli import main\n", "scenevoice.mcp"),
+        "keys.py": imported_modules("from scenevoice.keys import key_file_path\n", "scenevoice.mcp"),
+        "tools.py": imported_modules("from scenevoice.tools import settings\n", "scenevoice.mcp"),
+        "third_party.py": imported_modules("import httpx\n", "scenevoice.mcp"),
+    }
+    for key, mods in bad.items():
+        assert mcp_leaf_leaks({key: mods}) != [], key
+    ok = {
+        "ok.py": imported_modules(
+            "import asyncio\nimport mcp.types as types\nfrom pydantic import BaseModel\n"
+            "from scenevoice.runtime import RootHandle\nfrom .runner import McpRunner\n",
+            "scenevoice.mcp",
+        )
+    }
+    assert mcp_leaf_leaks(ok) == []

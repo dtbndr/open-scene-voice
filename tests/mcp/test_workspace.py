@@ -426,3 +426,64 @@ def test_workspace_list_win32_skips_junction_and_escaped_handle(
 
     with RootHandle.open(ws) as handle:
         assert workspace_list(handle) == ["safe.md"]
+
+
+def test_workspace_list_win32_lists_files_when_scandir_stat_reports_nlink_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P0 (read outside workspace / Windows parity): win32 workspace_list uses fstat(fd).st_nlink, not scandir WIN32_FIND_DATA st_nlink==0."""
+    import scenevoice.mcp.workspace as mcp_ws
+    import scenevoice.runtime._win_file_io as wio_mod
+    import scenevoice.runtime.root_handle as rh_mod
+
+    ws = Path(os.path.realpath(tmp_path / "ws"))
+    ws.mkdir(parents=True)
+    safe_file = ws / "safe.md"
+    safe_file.write_text("safe", encoding="utf-8")
+
+    real_scandir = os.scandir
+
+    class _WinDirEntry:
+        def __init__(self, inner: os.DirEntry[str]) -> None:
+            self._inner = inner
+            self.name = inner.name
+            self.path = inner.path
+
+        def is_symlink(self) -> bool:
+            return self._inner.is_symlink()
+
+        def is_dir(self, *, follow_symlinks: bool = True) -> bool:
+            return self._inner.is_dir(follow_symlinks=follow_symlinks)
+
+        def is_file(self, *, follow_symlinks: bool = True) -> bool:
+            return self._inner.is_file(follow_symlinks=follow_symlinks)
+
+        def stat(self, *, follow_symlinks: bool = True) -> object:
+            st = self._inner.stat(follow_symlinks=follow_symlinks)
+            return os.stat_result((st.st_mode, st.st_ino, st.st_dev, 0, st.st_uid, st.st_gid, st.st_size, st.st_atime, st.st_mtime, st.st_ctime))
+
+    class _FakeScandir:
+        def __init__(self, path: os.PathLike[str] | str) -> None:
+            self._it = real_scandir(path)
+
+        def __iter__(self):
+            return (_WinDirEntry(e) for e in self._it)
+
+    fd_to_path: dict[int, Path] = {}
+
+    def fake_open_readonly(path: Path) -> int:
+        fd = os.open(path, os.O_RDONLY)
+        fd_to_path[fd] = path
+        return fd
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(os, "scandir", lambda p: _FakeScandir(p))
+    monkeypatch.setattr(rh_mod, "win_is_reparse_point", lambda _p: False)
+    monkeypatch.setattr(wio_mod, "win_is_reparse_point", lambda _p: False)
+    monkeypatch.setattr(wio_mod, "win_final_path_by_handle", lambda fd: fd_to_path[fd])
+    monkeypatch.setattr(mcp_ws, "win_is_reparse_point", lambda _p: False, raising=False)
+    monkeypatch.setattr(mcp_ws, "win_open_readonly", fake_open_readonly, raising=False)
+    monkeypatch.setattr(mcp_ws, "win_assert_contained", wio_mod.win_assert_contained, raising=False)
+
+    with RootHandle.open(ws) as handle:
+        assert workspace_list(handle) == ["safe.md"]
