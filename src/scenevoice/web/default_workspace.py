@@ -1,6 +1,3 @@
-from pathlib import Path
+from scenevoice.runtime.workspace import default_workspace
 
-
-def default_workspace(home: Path) -> Path:
-    """The folder SceneVoice uses when `SCENEVOICE_WORKSPACE` is unset."""
-    return home / "Documents" / "SceneVoice"
+__all__ = ["default_workspace"]

@@ -137,7 +137,7 @@ def killpgs(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
     """Record every `os.killpg` made through the runner's child handle; the real call still happens."""
     if sys.platform == "win32":
         pytest.skip("os.killpg is POSIX-only")
-    module = sys.modules["scenevoice.web.running_child"]
+    module = sys.modules["scenevoice.runtime.subprocess"]
     calls: list[tuple[int, int]] = []
     real = module.os.killpg
 

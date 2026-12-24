@@ -137,7 +137,7 @@ def test_open_descriptor_compares_device_and_inode_without_samefile(tmp_path, mo
     key = _key(tmp_path)
     other = tmp_path / "other"
     other.write_text("x")
-    module = sys.modules["scenevoice.web.is_key_file"]
+    module = sys.modules["scenevoice.runtime.file_io"]
     calls: list[str] = []
 
     def boom(*a, **k):
@@ -182,7 +182,7 @@ def test_root_workspace_contains_everything():
 
 def test_makes_no_filesystem_call(monkeypatch):
     calls: list[str] = []
-    module = sys.modules["scenevoice.web.key_file_overlap"]
+    module = sys.modules["scenevoice.runtime.workspace"]
     monkeypatch.setattr(module.os.path, "realpath", lambda p, **k: calls.append("realpath") or p)
     monkeypatch.setattr(module.os, "lstat", lambda p, **k: calls.append("lstat") or None)
     monkeypatch.setattr(module.os.path, "exists", lambda p: calls.append("exists") or True)

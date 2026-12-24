@@ -150,7 +150,7 @@ def test_no_stdin_is_devnull_at_the_call(monkeypatch, tmp_path):
         seen.append(kwargs)
         return subprocess.CompletedProcess(args, 0, b"", b"")
 
-    monkeypatch.setattr(sys.modules["scenevoice.web.run_cli"].subprocess, "run", fake_run)
+    monkeypatch.setattr(sys.modules["scenevoice.runtime.subprocess"].subprocess, "run", fake_run)
     run_cli(["x"], cwd=tmp_path, env={}, prefix=["p"])
     assert len(seen) == 1
     assert seen[0]["stdin"] is subprocess.DEVNULL

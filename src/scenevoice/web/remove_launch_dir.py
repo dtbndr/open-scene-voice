@@ -1,7 +1,3 @@
-import shutil
-from pathlib import Path
+from scenevoice.runtime.workspace import remove_launch_dir
 
-
-def remove_launch_dir(path: Path) -> None:
-    """Delete a launch directory; an already-missing directory is fine."""
-    shutil.rmtree(path, ignore_errors=True)
+__all__ = ["remove_launch_dir"]

@@ -428,7 +428,7 @@ def test_names_outside_the_fixed_list_are_never_read(detail, project, monkeypatc
     (project / "notes.txt").write_text("garbage")
     seen = []
     if sys.platform == "win32":
-        win_open_mod = sys.modules["scenevoice.web._win_open"]
+        win_open_mod = sys.modules["scenevoice.runtime._win_open"]
         real_win_open = win_open_mod.win_open_readonly
 
         def spy_win_open(path):

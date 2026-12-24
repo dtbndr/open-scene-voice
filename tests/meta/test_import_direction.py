@@ -126,7 +126,7 @@ def test_keys_never_imports_synth():
 WEB_FORBIDDEN = [
     *(
         f"scenevoice.{name}"
-        for name in ("openrouter", "align", "pack", "beats", "cli", "plan", "progress", "validation")
+        for name in ("openrouter", "align", "pack", "beats", "cli", "plan", "progress", "validation", "mcp")
     ),
     *(
         f"scenevoice.keys.{path.stem}"
@@ -189,3 +189,52 @@ def test_p0_markup_leaf_checker_flags_external_and_sibling_imports():
         )
     }
     assert markup_leaf_leaks(ok) == []
+
+
+RUNTIME_ALLOWED_PREFIXES = (
+    "scenevoice.runtime",
+    "scenevoice.keys.key_names",
+    "scenevoice.tools.win_job",
+)
+
+
+def runtime_leaf_leaks(imports: dict[str, set[str]]) -> list[str]:
+    """Return any forbidden imports inside scenevoice.runtime."""
+    bad = []
+    for name, modules in sorted(imports.items()):
+        for m in sorted(modules):
+            top = m.split(".", 1)[0]
+            if top in sys.stdlib_module_names:
+                continue
+            if any(m == prefix or m.startswith(prefix + ".") for prefix in RUNTIME_ALLOWED_PREFIXES):
+                continue
+            bad.append(f"{name} imports {m}")
+    return bad
+
+
+def test_p0_runtime_is_leaf_package():
+    """P0: src/scenevoice/runtime/ imports only stdlib, keys.key_names, tools.win_job, and internal runtime.*."""
+    imports = package_imports(SRC, "runtime")
+    assert len(imports) >= 5
+    assert runtime_leaf_leaks(imports) == []
+
+
+def test_p0_runtime_leaf_checker_flags_forbidden_imports():
+    """P0: Positive control proving runtime_leaf_leaks catches web, mcp, cli, keys, and third-party imports."""
+    bad = {
+        "a.py": imported_modules("from scenevoice.web import run_web\n", "scenevoice.runtime"),
+        "b.py": imported_modules("from scenevoice.mcp import server\n", "scenevoice.runtime"),
+        "c.py": imported_modules("from scenevoice.cli import main\n", "scenevoice.runtime"),
+        "d.py": imported_modules("from scenevoice.keys import key_file_path\n", "scenevoice.runtime"),
+        "e.py": imported_modules("import httpx\n", "scenevoice.runtime"),
+    }
+    for key, mods in bad.items():
+        assert runtime_leaf_leaks({key: mods}) != [], key
+    ok = {
+        "ok.py": imported_modules(
+            "import os\nfrom scenevoice.keys.key_names import KEY_NAMES\n"
+            "from scenevoice.tools.win_job import close_handle\nfrom .workspace import WorkspaceError\n",
+            "scenevoice.runtime",
+        )
+    }
+    assert runtime_leaf_leaks(ok) == []

@@ -1,7 +1,3 @@
-import tempfile
-from pathlib import Path
+from scenevoice.runtime.workspace import make_launch_dir
 
-
-def make_launch_dir() -> Path:
-    """Create an empty private (0700) working directory for one child process."""
-    return Path(tempfile.mkdtemp(prefix="scenevoice-web-"))
+__all__ = ["make_launch_dir"]

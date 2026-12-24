@@ -1,16 +1,12 @@
-class WorkspaceError(Exception):
-    """A workspace problem with a plain-words message."""
-
-
-class WorkspaceKeyFileError(WorkspaceError):
-    """The workspace folder holds the key file."""
+from scenevoice.runtime.workspace import (
+    KEY_FILE_MESSAGE,
+    WorkspaceError,
+    WorkspaceKeyFileError,
+)
 
 
 class FileTooLargeError(Exception):
     """A project file holds more bytes than the caller's cap."""
-
-
-KEY_FILE_MESSAGE = "The workspace folder holds your key file. Choose another folder."
 
 
 class NothingPackedError(Exception):
@@ -19,3 +15,13 @@ class NothingPackedError(Exception):
 
 class PackTooLargeError(Exception):
     """The files to zip add up to more than the cap."""
+
+
+__all__ = [
+    "FileTooLargeError",
+    "KEY_FILE_MESSAGE",
+    "NothingPackedError",
+    "PackTooLargeError",
+    "WorkspaceError",
+    "WorkspaceKeyFileError",
+]

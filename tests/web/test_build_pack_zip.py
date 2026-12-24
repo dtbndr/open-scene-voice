@@ -187,7 +187,7 @@ def descriptors(monkeypatch, project):
         real_close(fd)
 
     if sys.platform == "win32":
-        win_open_mod = sys.modules["scenevoice.web._win_open"]
+        win_open_mod = sys.modules["scenevoice.runtime._win_open"]
         real_win_open = win_open_mod.win_open_readonly
 
         def tracked_win_open(path):

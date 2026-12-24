@@ -35,7 +35,7 @@ def test_p0_win32_spawn_assigns_job_before_resuming_and_fails_cleanly_on_assign_
     # P0: Windows child process tree must be assigned to a Job Object while suspended before resuming;
     # if assignment fails, kill child, close job handle, and raise OSError (never fall back to leader-only).
     events: list[str] = []
-    spawn_mod = sys.modules["scenevoice.web.spawn_run"]
+    spawn_mod = sys.modules["scenevoice.runtime.subprocess"]
 
     class FakePopen:
         def __init__(self, argv, **kwargs):
@@ -77,8 +77,8 @@ def test_p0_win32_spawn_assigns_job_before_resuming_and_fails_cleanly_on_assign_
 def test_p0_win32_running_child_signals_ctrl_break_and_terminates_job_once(monkeypatch):
     # P0: Windows RunningChild sends CTRL_BREAK_EVENT on interrupt, terminates Job Object on kill/sweep,
     # and closes job_handle at most once without requiring SIGKILL.
-    rc_mod = sys.modules["scenevoice.web.running_child"]
-    spg_mod = sys.modules["scenevoice.web.stop_process_group"]
+    rc_mod = sys.modules["scenevoice.runtime.subprocess"]
+    spg_mod = sys.modules["scenevoice.runtime.subprocess"]
     events: list[str] = []
 
     class FakeProc:
@@ -181,7 +181,7 @@ def test_p1_win_open_uses_windll_use_last_error_and_reads_get_last_error(monkeyp
     # and read ctypes.get_last_error() directly for CreateFileW ERROR_FILE_EXISTS and GetFileInformationByHandle errors.
     import ctypes
 
-    mod = sys.modules["scenevoice.web._win_open"]
+    mod = sys.modules["scenevoice.runtime._win_open"]
     dll_calls: list[tuple[str, bool]] = []
     winerror_codes: list[int] = []
     closed: list[object] = []

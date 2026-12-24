@@ -1,6 +1,3 @@
-from collections.abc import Callable, Sequence
+from scenevoice.runtime.subprocess import CliRunner
 
-from .cli_result import CliResult
-
-# (CLI arguments, stdin bytes or None) -> result; the cwd, environment and prefix are already bound.
-CliRunner = Callable[[Sequence[str], bytes | None], CliResult]
+__all__ = ["CliRunner"]
