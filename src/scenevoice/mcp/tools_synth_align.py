@@ -28,7 +28,7 @@ from .tools_common import (
     stage_dir,
     verify_dir_for_cli,
 )
-from .workspace import validate_relative_path
+from .workspace import validate_writable_file_target
 
 _OPEN_WORLD_DESTRUCTIVE = ToolAnnotations(read_only_hint=False, open_world_hint=True, destructive_hint=True)
 
@@ -194,7 +194,9 @@ def register_synth_align_tools(server: MCPServer, deps: McpDeps) -> None:
         confirm_token: str | None = None,
     ) -> dict[str, Any]:
         try:
-            parts, _ = validate_relative_path(deps.workspace.root_handle, out_path, protected_files=deps.protected_files)
+            parts, _ = validate_writable_file_target(
+                deps.workspace.root_handle, out_path, protected_files=deps.protected_files
+            )
         except (WorkspaceError, OSError) as exc:
             fail_tool(deps, str(exc))
         rel_out = "/".join(parts)
@@ -231,6 +233,12 @@ def register_synth_align_tools(server: MCPServer, deps: McpDeps) -> None:
             async with deps.runner.mutating_lock:
                 re_dry = await run_speak_dry()
                 if _dry_run_is_free(re_dry):
+                    try:
+                        validate_writable_file_target(
+                            deps.workspace.root_handle, rel_out, protected_files=deps.protected_files
+                        )
+                    except (WorkspaceError, OSError) as exc:
+                        fail_tool(deps, str(exc))
                     return await run_speak_real()
                 dry = re_dry
 
@@ -252,6 +260,12 @@ def register_synth_align_tools(server: MCPServer, deps: McpDeps) -> None:
             re_dry = await run_speak_dry()
             if int(re_dry.get("hosted_requests", 0)) > int(dry.get("hosted_requests", 0)) or re_dry.get("provider") != dry.get("provider"):
                 fail_tool(deps, "speak aborted: dry-run scope expanded after confirmation")
+            try:
+                validate_writable_file_target(
+                    deps.workspace.root_handle, rel_out, protected_files=deps.protected_files
+                )
+            except (WorkspaceError, OSError) as exc:
+                fail_tool(deps, str(exc))
             return await run_speak_real()
 
     @server.tool(

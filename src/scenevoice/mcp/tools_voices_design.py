@@ -27,7 +27,7 @@ from .tools_common import (
     verify_dir_for_cli,
     write_staged_file,
 )
-from .workspace import validate_relative_path
+from .workspace import validate_writable_file_target
 
 _OPEN_WORLD_DESTRUCTIVE = ToolAnnotations(read_only_hint=False, open_world_hint=True, destructive_hint=True)
 
@@ -122,7 +122,7 @@ def register_voices_design_tools(server: MCPServer, deps: McpDeps) -> None:
                 argv.append(slug)
             if out_path is not None:
                 try:
-                    parts, _ = validate_relative_path(
+                    parts, _ = validate_writable_file_target(
                         deps.workspace.root_handle, out_path, protected_files=deps.protected_files
                     )
                 except (WorkspaceError, OSError) as exc:
@@ -132,6 +132,12 @@ def register_voices_design_tools(server: MCPServer, deps: McpDeps) -> None:
                     staged_out = sdir / "preview.wav"
                     argv.extend(["--out", str(staged_out), *common_flags()])
                     async with deps.runner.mutating_lock:
+                        try:
+                            validate_writable_file_target(
+                                deps.workspace.root_handle, rel_out, protected_files=deps.protected_files
+                            )
+                        except (WorkspaceError, OSError) as exc:
+                            fail_tool(deps, str(exc))
                         res = await deps.runner.run(argv, mutating=False)
                         payload = parse_json_stdout(deps, res, "voices design failed")
                         try:

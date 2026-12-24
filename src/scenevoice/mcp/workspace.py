@@ -161,6 +161,74 @@ def validate_relative_path(
     return parts, logical
 
 
+def validate_writable_file_target(
+    root_handle: RootHandle,
+    rel_path: str | Path,
+    *,
+    protected_files: Sequence[Path | None] = (),
+) -> tuple[tuple[str, ...], Path]:
+    """Validate a workspace-relative file target is safe to write (no symlink/non-regular/hard-link leaf or unsafe ancestor)."""
+    parts, logical = validate_relative_path(root_handle, rel_path, protected_files=protected_files)
+    if sys.platform == "win32":
+        if not root_handle.exists:
+            return parts, logical
+        cur = root_handle.root
+        for part in parts[:-1]:
+            cur = cur / part
+            if win_is_reparse_point(cur):
+                raise WorkspaceError(f"Refused symlink path component: {part}")
+            try:
+                st = os.lstat(cur)
+            except FileNotFoundError:
+                return parts, logical
+            if stat.S_ISLNK(st.st_mode):
+                raise WorkspaceError(f"Refused symlink path component: {part}")
+            if not stat.S_ISDIR(st.st_mode):
+                raise WorkspaceError(f"Refused unsafe directory component: {part}")
+        if win_is_reparse_point(logical):
+            raise WorkspaceError("Refused symlink target")
+        try:
+            st = os.lstat(logical)
+        except FileNotFoundError:
+            return parts, logical
+        if stat.S_ISLNK(st.st_mode):
+            raise WorkspaceError("Refused symlink target")
+        if not stat.S_ISREG(st.st_mode):
+            raise WorkspaceError("Refused overwriting non-regular target")
+        if st.st_nlink != 1:
+            raise WorkspaceError("Refused overwriting hard-linked target")
+        return parts, logical
+
+    base_fd = root_handle.root_fd
+    if base_fd is None:
+        return parts, logical
+
+    cur_fd = base_fd
+    try:
+        for part in parts[:-1]:
+            try:
+                nxt_fd = _open_dir_nofollow(part, dir_fd=cur_fd)
+            except FileNotFoundError:
+                return parts, logical
+            if cur_fd != base_fd:
+                os.close(cur_fd)
+            cur_fd = nxt_fd
+        try:
+            st = os.lstat(parts[-1], dir_fd=cur_fd)
+        except FileNotFoundError:
+            return parts, logical
+        if stat.S_ISLNK(st.st_mode):
+            raise WorkspaceError("Refused symlink target")
+        if not stat.S_ISREG(st.st_mode):
+            raise WorkspaceError("Refused overwriting non-regular target")
+        if st.st_nlink != 1:
+            raise WorkspaceError("Refused overwriting hard-linked target")
+    finally:
+        if cur_fd != base_fd:
+            os.close(cur_fd)
+    return parts, logical
+
+
 def verify_workspace_tree(
     root_handle: RootHandle,
     rel_dir: str | Path = ".",

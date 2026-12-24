@@ -1238,3 +1238,102 @@ def test_p1_voices_tools_reject_leading_dash_and_blank_slug(tmp_path: Path) -> N
             await h.shutdown()
 
     asyncio.run(run())
+
+
+# ---------------------------------------------------------------------------
+# 15. Final Review Fix Wave: P1 — Reject non-regular/hard-linked out_path before spawn
+# ---------------------------------------------------------------------------
+
+
+def test_p1_speak_and_local_design_reject_non_regular_out_path_before_spawn(tmp_path: Path) -> None:
+    """P1 (quota waste / non-regular target): speak and voices_design(local-http) reject existing directory or hard-linked out_path offline before dry-run, confirmation, or spawn."""
+
+    async def run() -> None:
+        h = _Harness(
+            tmp_path,
+            state_overrides={
+                "speak_dry_run": {
+                    "command": "speak",
+                    "dry_run": True,
+                    "provider": "openrouter",
+                    "model": "google/gemini-3.8-flash-tts",
+                    "voice": "Leda",
+                    "hosted": True,
+                    "requests": 1,
+                    "hosted_requests": 1,
+                    "characters": 5,
+                    "unsupported_markup": [],
+                    "notes": [],
+                },
+            },
+        )
+        (h.ws / "existing_dir").mkdir()
+        orig = h.ws / "orig.wav"
+        orig.write_bytes(b"RIFF-ORIG")
+        os.link(orig, h.ws / "hardlink.wav")
+
+        elicit_count = 0
+
+        async def elicit_cb(_ctx: Any, _params: Any) -> types.ElicitResult:
+            nonlocal elicit_count
+            elicit_count += 1
+            return types.ElicitResult(action="accept", content={"confirm": True})
+
+        try:
+            async with Client(h.bundle.server, mode="legacy", elicitation_callback=elicit_cb) as client:
+                r_dry = await client.call_tool(
+                    "speak",
+                    {
+                        "text": "hello",
+                        "out_path": "existing_dir",
+                        "voice": "Leda",
+                        "model": "google/gemini-3.8-flash-tts",
+                        "dry_run": True,
+                    },
+                )
+                assert r_dry.is_error is True
+                assert h.calls() == []
+
+                r_dir = await client.call_tool(
+                    "speak",
+                    {
+                        "text": "hello",
+                        "out_path": "existing_dir",
+                        "voice": "Leda",
+                        "model": "google/gemini-3.8-flash-tts",
+                        "dry_run": False,
+                    },
+                )
+                assert r_dir.is_error is True
+                assert elicit_count == 0
+                assert h.calls() == []
+
+                r_link = await client.call_tool(
+                    "speak",
+                    {
+                        "text": "hello",
+                        "out_path": "hardlink.wav",
+                        "voice": "Leda",
+                        "model": "google/gemini-3.8-flash-tts",
+                        "dry_run": False,
+                    },
+                )
+                assert r_link.is_error is True
+                assert elicit_count == 0
+                assert h.calls() == []
+
+                r_design = await client.call_tool(
+                    "voices_design",
+                    {
+                        "provider": "local-http",
+                        "prompt": "warm narrator",
+                        "out_path": "existing_dir",
+                    },
+                )
+                assert r_design.is_error is True
+                assert elicit_count == 0
+                assert h.calls() == []
+        finally:
+            await h.shutdown()
+
+    asyncio.run(run())
