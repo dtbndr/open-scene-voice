@@ -110,6 +110,23 @@ This repository ships two skills:
 - [`skills/scenevoice-script/SKILL.md`](../skills/scenevoice-script/SKILL.md) — drafting, editing, and validating scene-marked scripts with `scenevoice plan`
 - [`skills/scenevoice-produce/SKILL.md`](../skills/scenevoice-produce/SKILL.md) — inspecting local tools, running `--dry-run` preflight, and producing packs or clips with the CLI
 
+## Optional: connect a local MCP client (Claude Desktop, Cursor)
+
+After installing SceneVoice, you can connect any local stdio MCP client (such as Claude Desktop or Cursor) directly to `scenevoice mcp`. Add an entry to your client's MCP configuration file pointing `--workspace` at an absolute folder path for your projects:
+
+```json
+{
+  "mcpServers": {
+    "scenevoice": {
+      "command": "scenevoice",
+      "args": ["mcp", "--workspace", "/absolute/path/to/workspace"]
+    }
+  }
+}
+```
+
+Replace `/absolute/path/to/workspace` with the absolute path to your SceneVoice workspace folder (if omitted, SceneVoice uses `SCENEVOICE_WORKSPACE` or the default `SceneVoice` folder in Documents). Provider keys and local tool settings are configured beforehand via `scenevoice keys` / `scenevoice tools` or `scenevoice web`; see the [CLI reference](cli.md#scenevoice-mcp) for details.
+
 ## Next
 
 Add your voice-provider keys inside SceneVoice (or skip keys if you installed `scenevoice-local`), then follow the screens. The script rules are in the [script guide](script-format.md). What changed in each release is in the [release notes](release-notes.md).

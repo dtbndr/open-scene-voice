@@ -33,6 +33,7 @@ A quick lookup for every command. `scenevoice <command> --help` is the source of
 | [`scenevoice voices upload`](#scenevoice-voices-upload) | Upload a saved local voice to ElevenLabs Instant Voice Cloning and link it. |
 | [`scenevoice voices unlink`](#scenevoice-voices-unlink) | Remove the ElevenLabs voice link from a saved voice. |
 | [`scenevoice web`](#scenevoice-web) | Open SceneVoice in your browser (this computer only). |
+| [`scenevoice mcp`](#scenevoice-mcp) | Run the local MCP server over stdio for MCP clients on this computer. |
 
 ## Pipeline order
 
@@ -47,7 +48,7 @@ scenevoice pack plan.json out --editor resolve
 
 ## Keys
 
-Hosted commands need provider keys. Each key is taken from the environment first, then the per-user key file, then `./.env`. Run `scenevoice keys status` to see which keys the key file holds (it never prints a value), and `scenevoice keys set NAME` to add one. `scenevoice web` uses only the key file.
+Hosted commands need provider keys. Each key is taken from the environment first, then the per-user key file, then `./.env`. Run `scenevoice keys status` to see which keys the key file holds (it never prints a value), and `scenevoice keys set NAME` to add one. `scenevoice web` and `scenevoice mcp` use only the key file.
 
 ## scenevoice plan
 
@@ -851,4 +852,27 @@ options:
   --port N    port to listen on, 1024 to 65535 (default 47615); the same port keeps old browser
               tabs useful
   --no-open   print the link but do not open the browser
+```
+
+## scenevoice mcp
+
+Starts a local-only Model Context Protocol (MCP) server over standard input and output (pure JSON-RPC on stdout; diagnostics on stderr only; no HTTP/SSE listener). All file reads, writes, and CLI paths are confined to `--workspace` (or `SCENEVOICE_WORKSPACE`, or the default SceneVoice workspace folder) via a workspace-anchored directory handle, rejecting symlinks, hard links, FIFOs, and any overlap with the key or tools file. Subcommands run as isolated CLI subprocesses using only the per-user key file (never environment variables or `./.env`). `keys_status`, `tools_status`, and `tools_check` are strictly read-only (secret and tool-config mutation are not exposed). Local and free operations run in one step; hosted paid calls (`synth`, `speak`, `align`, `beats`, and hosted `voices` operations) are gated by MCP elicitation when the client supports it, or a single-use 5-minute `confirm_token` bound to canonical arguments and input SHA-256 with under-lock `--dry-run` scope re-verification before spending quota.
+
+Example:
+
+```bash
+scenevoice mcp --workspace /path/to/workspace
+```
+
+Options, copied from `--help`:
+
+```text
+usage: scenevoice mcp [-h] [--workspace DIR]
+
+Starts SceneVoice's local MCP server over standard input and output for MCP clients on this
+computer. Uses --workspace, SCENEVOICE_WORKSPACE, or the default SceneVoice workspace folder.
+
+options:
+  -h, --help       show this help message and exit
+  --workspace DIR  absolute path to the workspace folder (overrides SCENEVOICE_WORKSPACE)
 ```

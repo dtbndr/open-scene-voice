@@ -19,7 +19,7 @@ scenevoice pack plan.json out --editor resolve
 
 This writes `out/resolve_timeline.otio` (ready to import into DaVinci Resolve with linked audio, scene markers, and line markers) alongside `out/scene_manifest.csv`.
 
-- **Web Studio and other commands:** `web`, `speak`, `beats`, `voices`, `tools`, and `keys` are documented in the [CLI reference](docs/cli.md) (or run `scenevoice <command> --help`).
+- **Web Studio, MCP server, and other commands:** `web`, `mcp`, `speak`, `beats`, `voices`, `tools`, and `keys` are documented in the [CLI reference](docs/cli.md) (or run `scenevoice <command> --help`). For local MCP client setup, see [Install](docs/install.md#optional-connect-a-local-mcp-client-claude-desktop-cursor).
 - **Single-scene revisions:** Use `synth --scene` (see the [CLI reference](docs/cli.md)).
 - **Credentials and quota:** Hosted `synth`, `align`, and `beats` calls require provider credentials (such as `OPENROUTER_API_KEY`) and use provider quota; local models and `local-http` send no saved keys and make no direct hosted calls.
 
@@ -36,7 +36,7 @@ This writes `out/resolve_timeline.otio` (ready to import into DaVinci Resolve wi
 **For contributors**
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — development setup, checks, and pull request workflow
 - [`SPEC.md`](SPEC.md) — product boundary and manifest specification
-- [`docs/architecture.md`](docs/architecture.md) — how the CLI stages, web server, and UI fit together
+- [`docs/architecture.md`](docs/architecture.md) — how the CLI stages, web server, MCP server, and UI fit together
 - [`AGENTS.md`](AGENTS.md) — setup, lint/typecheck, and contributor guidelines
 - [`SECURITY.md`](SECURITY.md) — security scope and vulnerability reporting
 

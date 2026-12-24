@@ -1,8 +1,8 @@
 # SceneVoice product boundary
 
-SceneVoice is an open-source local CLI and Web Studio for video creators and editors. Everything runs on the user's machine: users bring their own provider keys (BYOK) and any optional local voice or line-timing tools they choose to install (BYOLI; SceneVoice bundles no ML dependencies or local infrastructure).
+SceneVoice is an open-source local CLI, Web Studio, and local MCP server for video creators and editors. Everything runs on the user's machine: users bring their own provider keys (BYOK) and any optional local voice or line-timing tools they choose to install (BYOLI; SceneVoice bundles no ML dependencies or local infrastructure).
 
-The CLI is the contract: new capabilities arrive as CLI commands first, and the local web client (`scenevoice web`) drives the CLI as isolated subprocesses. Exact commands, models, and flags live in [`docs/cli.md`](docs/cli.md), [`docs/local-tools.md`](docs/local-tools.md), and the test suite.
+The CLI is the contract: new capabilities arrive as CLI commands first, and both the local web client (`scenevoice web`) and the local stdio MCP server (`scenevoice mcp`) drive the CLI as isolated subprocesses. Exact commands, models, and flags live in [`docs/cli.md`](docs/cli.md), [`docs/local-tools.md`](docs/local-tools.md), and the test suite.
 
 ## Output
 
@@ -37,8 +37,8 @@ Line rows record the placed marker position (rounded to the nearest 1/24 s frame
 ## Core invariants
 
 - **One provider per script:** The TTS provider is inferred from `--model` (no `--provider` flag, no default model), and single-scene regeneration (`synth --scene N`) stays on the same provider; mixed-provider packs are unsupported.
-- **Keys and network boundary:** Provider keys are stored per user and never served to the browser. Local starter (`scenevoice-local`) and loopback `local-http` paths send no saved keys, make no direct hosted calls, and never silently fall back to hosted providers.
-- **Explicit confirmation before paid calls:** In the web client, every hosted synthesis, alignment, audition, beat-planning, and remote voice operation confirms scope before calling a provider.
+- **Keys, tools, and workspace boundary:** Provider keys are stored per user and never served to the browser or MCP clients. Both `scenevoice web` and `scenevoice mcp` use only the per-user key file (ignoring provider key environment variables and `./.env`). `scenevoice mcp` exposes only read-only `keys_status`, `tools_status`, and `tools_check` (never `keys set`/`remove` or `tools set`/`remove`), confines all workspace file access and CLI paths to `--workspace` via a `dir_fd`-anchored handle, and refuses to start if the key file or tools file overlaps the workspace. Local starter (`scenevoice-local`) and loopback `local-http` paths send no saved keys, make no direct hosted calls, and never silently fall back to hosted providers.
+- **Explicit confirmation before paid calls:** In the web client, every hosted synthesis, alignment, audition, beat-planning, and remote voice operation confirms scope before calling a provider. In `scenevoice mcp`, local and free operations run in one step while every hosted paid operation (`synth`, `speak`, `align`, `beats`, and hosted `voices` operations) requires explicit confirmation: via MCP elicitation when the client supports it, or via a single-use 5-minute `confirm_token` bound to canonical arguments and input SHA-256, with under-lock `--dry-run`/SHA-256 scope re-verification before spending quota. When an MCP host client lacks elicitation, the `confirm_token` two-step protocol enforces scope binding, single use, and freshness on the server, while human-in-the-loop approval of the second tool call relies on the host client's own tool-approval gate.
 - **Deterministic snapshot:** `synth` works from the saved `plan` JSON alone (which keeps raw marked-up text verbatim) and never silently rewrites creator prose; explicit SceneVoice markup (`{{...}}`) is compiled deterministically for the target model at `synth`/`speak` time (see `docs/script-format.md`).
 
 ## Out of scope
