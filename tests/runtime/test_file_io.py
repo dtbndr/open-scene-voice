@@ -277,3 +277,103 @@ def test_security_read_outside_workspace_verify_dir_tree_rejects_unsafe_descenda
     with RootHandle.open(ws) as handle:
         with pytest.raises(WorkspaceError):
             verify_dir_tree_safe(handle, "proj", protected_files=protected)
+
+
+@_POSIX_ONLY
+def test_security_read_write_outside_workspace_absent_root_verify_identity_detects_pending_symlink(
+    tmp_path: Path,
+) -> None:
+    """P0 (security: read/write outside workspace): verify_identity on absent RootHandle detects pre-planted symlink along pending_parts."""
+    base = tmp_path.resolve()
+    outside = base / "outside"
+    (outside / "SceneVoice").mkdir(parents=True)
+    ws = base / "nested" / "SceneVoice"
+
+    with RootHandle.open(ws) as handle:
+        assert handle.root_identity is None
+        os.symlink(outside, base / "nested")
+        with pytest.raises(WorkspaceError):
+            handle.verify_identity()
+
+
+def test_security_write_outside_workspace_win32_write_refuses_parent_reparse_before_mkdir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P0 (security: write outside workspace): Windows write_file_atomic_safe refuses parent reparse point (incl. dangling) before mkdir."""
+    import scenevoice.runtime._win_file_io as win_io_mod
+    import scenevoice.runtime.file_io as file_io_mod
+    import scenevoice.runtime.root_handle as rh_mod
+
+    base = tmp_path.resolve()
+    ws = base / "ws"
+    ws.mkdir()
+    outside = base / "outside"
+    outside.mkdir()
+    proj_junction = ws / "proj"
+    os.symlink(outside, proj_junction)
+
+    monkeypatch.setattr(rh_mod.sys, "platform", "win32")
+    monkeypatch.setattr(file_io_mod.sys, "platform", "win32")
+    monkeypatch.setattr(rh_mod, "win_is_reparse_point", lambda p: Path(p) == proj_junction)
+    monkeypatch.setattr(win_io_mod, "win_is_reparse_point", lambda p: Path(p) == proj_junction)
+
+    with RootHandle.open(ws) as handle:
+        with pytest.raises(WorkspaceError):
+            write_file_atomic_safe(handle, "proj/sub/script.md", b"escape", create_parents=True)
+    assert not (outside / "sub").exists()
+
+
+def test_security_read_outside_workspace_win32_verify_dir_tree_checks_ancestor_reparse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P0 (security: read outside workspace): Windows verify_dir_tree_safe rejects reparse point on ancestor of rel_dir."""
+    import scenevoice.runtime._win_file_io as win_io_mod
+    import scenevoice.runtime.file_io as file_io_mod
+    import scenevoice.runtime.root_handle as rh_mod
+
+    base = tmp_path.resolve()
+    ws = base / "ws"
+    ws.mkdir()
+    outside_audio = base / "outside" / "audio"
+    outside_audio.mkdir(parents=True)
+    proj_junction = ws / "proj"
+    os.symlink(base / "outside", proj_junction)
+
+    monkeypatch.setattr(rh_mod.sys, "platform", "win32")
+    monkeypatch.setattr(file_io_mod.sys, "platform", "win32")
+    monkeypatch.setattr(rh_mod, "win_is_reparse_point", lambda p: Path(p) == proj_junction)
+    monkeypatch.setattr(win_io_mod, "win_is_reparse_point", lambda p: Path(p) == proj_junction)
+
+    with RootHandle.open(ws) as handle:
+        with pytest.raises(WorkspaceError):
+            verify_dir_tree_safe(handle, "proj/audio")
+
+
+def test_security_read_outside_workspace_win32_containment_uses_pinned_canonical_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P1 (security: read outside workspace): Windows win_assert_contained compares handle final path against pinned canonical root, not live realpath."""
+    import scenevoice.runtime._win_file_io as win_io_mod
+    import scenevoice.runtime.file_io as file_io_mod
+    import scenevoice.runtime.root_handle as rh_mod
+
+    base = tmp_path.resolve()
+    ws = base / "ws"
+    ws.mkdir()
+    outside = base / "outside"
+    outside.mkdir()
+    secret = outside / "secret.txt"
+    secret.write_bytes(b"top-secret")
+
+    monkeypatch.setattr(rh_mod.sys, "platform", "win32")
+    monkeypatch.setattr(file_io_mod.sys, "platform", "win32")
+    monkeypatch.setattr(rh_mod, "win_is_reparse_point", lambda p: False)
+    monkeypatch.setattr(win_io_mod, "win_is_reparse_point", lambda p: False)
+
+    with RootHandle.open(ws) as handle:
+        # Simulate ws being swapped to outside after RootHandle.open(ws)
+        monkeypatch.setattr(file_io_mod, "win_open_readonly", lambda p: os.open(secret, os.O_RDONLY))
+        monkeypatch.setattr(win_io_mod, "win_final_path_by_handle", lambda fd: secret)
+        monkeypatch.setattr(win_io_mod.os.path, "realpath", lambda p: str(outside))
+        with pytest.raises(WorkspaceError):
+            read_regular_bytes_safe(handle, "secret.txt", cap=1024)

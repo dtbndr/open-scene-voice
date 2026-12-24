@@ -64,12 +64,14 @@ class RootHandle:
         root_identity: tuple[int, int] | None = None,
         anchor_fd: int | None = None,
         pending_parts: tuple[str, ...] = (),
+        canonical_root: str | None = None,
     ) -> None:
         self._root = root
         self._root_fd = root_fd
         self._root_identity = root_identity
         self._anchor_fd = anchor_fd
         self._pending_parts = pending_parts
+        self._canonical_root = canonical_root
 
     @classmethod
     def open(cls, root: Path) -> RootHandle:
@@ -86,16 +88,27 @@ class RootHandle:
         missing = False
         for part in root.parts[1:]:
             cur = cur / part
-            if missing or not cur.exists():
+            if missing:
+                pending.append(part)
+                continue
+            if win_is_reparse_point(cur):
+                raise WorkspaceError(f"Refused unsafe workspace path component: {part}")
+            try:
+                st = os.lstat(cur)
+            except FileNotFoundError:
                 missing = True
                 pending.append(part)
                 continue
-            if win_is_reparse_point(cur) or not cur.is_dir():
+            if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
                 raise WorkspaceError(f"Refused unsafe workspace path component: {part}")
         if missing:
             return cls(root, pending_parts=tuple(pending))
         st = os.lstat(root)
-        return cls(root, root_identity=(st.st_dev, st.st_ino))
+        return cls(
+            root,
+            root_identity=(st.st_dev, st.st_ino),
+            canonical_root=os.path.normcase(os.path.realpath(root)),
+        )
 
     @classmethod
     def _open_posix(cls, root: Path) -> RootHandle:
@@ -118,6 +131,10 @@ class RootHandle:
     @property
     def root(self) -> Path:
         return self._root
+
+    @property
+    def canonical_root(self) -> str | None:
+        return self._canonical_root
 
     @property
     def exists(self) -> bool:
@@ -147,12 +164,18 @@ class RootHandle:
             cur = Path(self._root.anchor)
             for part in self._root.parts[1:]:
                 cur = cur / part
-                if not cur.exists():
+                if win_is_reparse_point(cur):
+                    raise WorkspaceError(f"Refused unsafe workspace path component: {part}")
+                try:
+                    st = os.lstat(cur)
+                except FileNotFoundError:
                     cur.mkdir(mode=0o755)
-                if win_is_reparse_point(cur) or not cur.is_dir():
+                    st = os.lstat(cur)
+                if win_is_reparse_point(cur) or stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
                     raise WorkspaceError(f"Refused unsafe workspace path component: {part}")
             st = os.lstat(self._root)
             self._root_identity = (st.st_dev, st.st_ino)
+            self._canonical_root = os.path.normcase(os.path.realpath(self._root))
             self._pending_parts = ()
             return None
 
@@ -172,23 +195,46 @@ class RootHandle:
         return self._root_fd
 
     def verify_identity(self) -> None:
-        """Verify os.lstat(root) is not a symlink/reparse point and matches pinned (st_dev, st_ino)."""
+        """Verify workspace root (or absent root's pending segments) has no symlinks/reparse points and matches pinned identity."""
         if self._root_identity is None:
-            try:
-                st = os.lstat(self._root)
-            except FileNotFoundError:
+            if sys.platform == "win32":
+                cur = Path(self._root.anchor)
+                for part in self._root.parts[1:]:
+                    cur = cur / part
+                    if win_is_reparse_point(cur):
+                        raise WorkspaceError(f"Workspace path component is a reparse point: {part}")
+                    try:
+                        st = os.lstat(cur)
+                    except FileNotFoundError:
+                        return
+                    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+                        raise WorkspaceError("Workspace root was replaced by an unsafe entry")
                 return
-            if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
-                raise WorkspaceError("Workspace root was replaced by an unsafe entry")
+            if self._anchor_fd is None:
+                raise WorkspaceError("Workspace handle is closed")
+            cur_fd = self._anchor_fd
+            try:
+                for part in self._pending_parts:
+                    try:
+                        nxt_fd = open_dir_nofollow(part, dir_fd=cur_fd)
+                    except FileNotFoundError:
+                        return
+                    if cur_fd != self._anchor_fd:
+                        os.close(cur_fd)
+                    cur_fd = nxt_fd
+            finally:
+                if cur_fd != self._anchor_fd:
+                    os.close(cur_fd)
             return
+
+        if sys.platform == "win32" and win_is_reparse_point(self._root):
+            raise WorkspaceError("Workspace root is a reparse point")
         try:
             st = os.lstat(self._root)
         except OSError as exc:
             raise WorkspaceError("Workspace root is no longer accessible") from exc
         if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
             raise WorkspaceError("Workspace root is not a real directory")
-        if sys.platform == "win32" and win_is_reparse_point(self._root):
-            raise WorkspaceError("Workspace root is a reparse point")
         if (st.st_dev, st.st_ino) != self._root_identity:
             raise WorkspaceError("Workspace root identity changed")
 

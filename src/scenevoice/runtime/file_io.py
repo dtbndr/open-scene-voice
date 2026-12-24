@@ -90,7 +90,7 @@ def read_regular_bytes_safe(
     if sys.platform == "win32":
         if not root_handle.exists:
             raise FileNotFoundError(errno.ENOENT, "Workspace does not exist", str(logical_path))
-        win_assert_contained(root_handle.root, logical_path)
+        win_assert_contained(root_handle, logical_path)
         try:
             fd = win_open_readonly(logical_path)
         except FileNotFoundError:
@@ -100,7 +100,7 @@ def read_regular_bytes_safe(
                 raise WorkspaceError("Refused symlink or reparse point") from exc
             raise
         try:
-            win_assert_contained(root_handle.root, logical_path, fd=fd)
+            win_assert_contained(root_handle, logical_path, fd=fd)
             return _read_verified_fd(fd, logical_path, cap, protected_files)
         finally:
             os.close(fd)
@@ -268,9 +268,11 @@ def verify_dir_tree_safe(
     target_path = root_handle.root.joinpath(*parts)
 
     if sys.platform == "win32":
-        if not root_handle.exists or not target_path.exists():
+        if not root_handle.exists:
             raise FileNotFoundError(errno.ENOENT, "Directory does not exist", str(target_path))
-        verify_tree_win32(root_handle.root, target_path, protected_files, is_protected=_is_protected)
+        win_assert_contained(root_handle, target_path, check_target=True)
+        os.lstat(target_path)
+        verify_tree_win32(root_handle, target_path, protected_files, is_protected=_is_protected)
         return
 
     base_fd = root_handle.root_fd
