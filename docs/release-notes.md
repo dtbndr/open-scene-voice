@@ -2,6 +2,13 @@
 
 Changes that users of the `scenevoice` command will notice. Backward compatibility is not kept between releases; anything that changes how you run a command is listed here.
 
+## Unreleased
+
+### New
+
+- Added zero-side-effect `--dry-run` JSON preflight to `scenevoice synth`, `scenevoice align`, and `scenevoice speak`: runs read-only offline validation (script/plan parsing, portable markup compilation and warnings, voice/model and local-tool checks, and alignment plan routing) and prints a structured JSON summary to standard output without creating or writing files, reading API keys, or calling providers or aligners (output directory creation and writability remain checked during real execution).
+- Added two public CLI agent skills: [`skills/scenevoice-script/SKILL.md`](../skills/scenevoice-script/SKILL.md) for authoring and validating scene-marked scripts with `scenevoice plan`, and [`skills/scenevoice-produce/SKILL.md`](../skills/scenevoice-produce/SKILL.md) for live environment inspection, mandatory `--dry-run` preflight, and hosted-call confirmation. See [Install agent skills](install.md#optional-install-agent-skills) for installation instructions.
+
 ## 0.9.0 (2026-12-23)
 
 ### New

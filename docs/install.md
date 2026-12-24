@@ -97,6 +97,19 @@ For advanced setups with your own loopback OpenAI-compatible server:
 
 For all voice packs (`kokoro`, `kitten`, `piper`, `pocket`, custom ONNX) and OS notes, see the [local tools setup guide](local-tools.md) (also available inside **Local tools** in the web app). See the [CLI reference](cli.md) for all options.
 
+## Optional: install agent skills
+
+If you use a coding or writing agent that supports the Agent Skills CLI, you can install SceneVoice's public skills:
+
+```bash
+npx skills add dtbndr/open-scene-voice
+```
+
+This repository ships two skills:
+
+- [`skills/scenevoice-script/SKILL.md`](../skills/scenevoice-script/SKILL.md) — drafting, editing, and validating scene-marked scripts with `scenevoice plan`
+- [`skills/scenevoice-produce/SKILL.md`](../skills/scenevoice-produce/SKILL.md) — inspecting local tools, running `--dry-run` preflight, and producing packs or clips with the CLI
+
 ## Next
 
 Add your voice-provider keys inside SceneVoice (or skip keys if you installed `scenevoice-local`), then follow the screens. The script rules are in the [script guide](script-format.md). What changed in each release is in the [release notes](release-notes.md).

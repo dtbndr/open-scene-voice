@@ -30,6 +30,7 @@ This writes `out/resolve_timeline.otio` (ready to import into DaVinci Resolve wi
 - [Script format guide](docs/script-format.md) — how to mark scenes and portable markup in a script
 - [Local voices and line timing](docs/local-tools.md) — optional offline setup (BYOLI)
 - [CLI reference](docs/cli.md) — every command, flag, and output
+- [Agent skills](docs/install.md#optional-install-agent-skills) — optional CLI skills ([`scenevoice-script`](skills/scenevoice-script/SKILL.md), [`scenevoice-produce`](skills/scenevoice-produce/SKILL.md))
 - [Release notes](docs/release-notes.md) — user-facing changes by version
 
 **For contributors**
