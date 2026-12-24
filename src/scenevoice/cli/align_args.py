@@ -5,7 +5,7 @@ from scenevoice.cli.progress_arg import add_progress_argument
 def add_align_parser(subparsers) -> None:
     align = subparsers.add_parser(
         "align",
-        usage="%(prog)s [-h] [--progress {text,json}] [--aligner {openrouter,local,local-http}] [PLAN] DIR",
+        usage="%(prog)s [-h] [--progress {text,json}] [--aligner {openrouter,local,local-http}] [--dry-run] [PLAN] DIR",
         allow_abbrev=False,
         help="write line_timings.json in DIR from DIR/synth_record.json, local ASR, or hosted transcription",
         description="Writes DIR/line_timings.json. Start times come from DIR/synth_record.json "
@@ -34,6 +34,10 @@ def add_align_parser(subparsers) -> None:
         "(SCENEVOICE_LOCAL_HTTP_ASR_URL or SCENEVOICE_LOCAL_HTTP_URL). "
         "Without the flag, scenes of a local-voice pack route to that pack's local aligner, and an ElevenLabs scene "
         "whose recorded text differs from the plan stops the run.",
+    )
+    align.add_argument(
+        "--dry-run", action="store_true", default=False,
+        help="run preflight validation and print a JSON summary to stdout without writing files or calling aligners",
     )
     align.add_argument(
         "paths", nargs="+", action=_PlanAndDir, metavar="[PLAN] DIR",

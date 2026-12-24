@@ -1,5 +1,8 @@
-from collections.abc import Mapping
+import json
+import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from scenevoice.align.align_scene import align_scene
 from scenevoice.align.check_timings_path import check_timings_path
@@ -9,6 +12,7 @@ from scenevoice.align.local_aligner import (
     AlignerUnavailable,
     LocalAligner,
     LocalAlignerFactory,
+    check_local_aligner_ready,
     make_local_http_aligner,
     make_local_starter_aligner,
 )
@@ -31,6 +35,7 @@ from scenevoice.synth import (
     load_record,
     load_scene_wavs,
     provider_for_model,
+    redact_secret,
     resolve_env,
 )
 from scenevoice.tools.stop_signals import StopSignals
@@ -82,6 +87,8 @@ def run_align(
     progress_mode: str = "text",
     aligner: str | None = None,
     local_aligner_factory: LocalAlignerFactory | None = None,
+    dry_run: bool = False,
+    stdout=None,
 ) -> int:
     """Checks 2 to 8 in contract order; stdout stays empty; returns 0 or 1."""
     secrets = [process_env.get(_KEY)]
@@ -136,6 +143,76 @@ def run_align(
         route is None and scene.ordinal not in local_scenes
         for scene, route in zip(scenes, routing.routes, strict=True)
     )
+    if dry_run:
+        record_scenes = [
+            scene.ordinal
+            for scene, route in zip(scenes, routing.routes, strict=True)
+            if route is not None
+        ]
+        local_scene_ordinals = [
+            scene.ordinal
+            for scene, route in zip(scenes, routing.routes, strict=True)
+            if route is None and (use_local or scene.ordinal in local_scenes)
+        ]
+        hosted_scenes = [
+            scene.ordinal
+            for scene, route in zip(scenes, routing.routes, strict=True)
+            if route is None and not use_local and scene.ordinal not in local_scenes
+        ]
+        local_aligner_kind: str | None = (
+            None
+            if not local_scene_ordinals
+            else (
+                "local"
+                if aligner == "local" or (aligner is None and local_provider_id == "local")
+                else "local-http"
+            )
+        )
+        if local_aligner_kind is not None:
+            problem = check_local_aligner_ready(local_aligner_kind, process_env)
+            if problem is not None:
+                text = (
+                    _LOCAL_VOICE_NOT_READY.format(name=local_name, problem=problem)
+                    if aligner is None and local_scenes
+                    else problem
+                )
+                return fail(Failure(text, kind="other"), "other")
+        buffered_notes: list[str] = []
+        if hosted_scenes:
+            env = resolve_env(
+                process_env,
+                dotenv_path,
+                ALIGN_ENV_NAMES,
+                key_file=key_file_path,
+                warn=buffered_notes.append,
+            )
+            if isinstance(env, Violation):
+                return fail(env.message, "invalid_input")
+            if isinstance(env, list):
+                return fail(missing_key_message(env, key_file_path), "missing_key")
+            secrets.append(env[_KEY])
+        word = "aligned locally" if use_local else "transcribed"
+        if routing.no_file:
+            buffered_notes.append(f"no synth_record.json, all scenes {word}")
+        for scene in scenes:
+            if scene.ordinal in routing.mismatched:
+                buffered_notes.append(f"scene {scene.ordinal}: alignment text differs from plan body, {word}")
+        payload = {
+            "command": "align",
+            "dry_run": True,
+            "aligner": aligner,
+            "hosted": len(hosted_scenes) > 0,
+            "hosted_requests": len(hosted_scenes),
+            "total_scenes": len(scenes),
+            "record_scenes": record_scenes,
+            "local_scenes": local_scene_ordinals,
+            "hosted_scenes": hosted_scenes,
+            "local_aligner": local_aligner_kind,
+            "dir": str(directory),
+            "notes": [_redact_all(note, secrets) for note in buffered_notes],
+        }
+        _write_json_stdout(stdout if stdout is not None else sys.stdout, payload)
+        return 0
     signals = StopSignals()
     signals.install()
     try:
@@ -205,3 +282,19 @@ def run_align(
         return fail(problem, "other")
     say(format_ok(results, routing, local=use_local, local_voice_scenes=len(local_scenes)))
     return 0
+
+
+def _redact_all(text: str, secrets: Sequence[str | None]) -> str:
+    for secret in secrets:
+        text = redact_secret(text, secret)
+    return text
+
+
+def _write_json_stdout(stream, payload: dict[str, Any]) -> None:
+    json_line = json.dumps(payload, ensure_ascii=False) + "\n"
+    buf = getattr(stream, "buffer", None)
+    if buf is not None:
+        buf.write(json_line.encode("utf-8"))
+        buf.flush()
+    else:
+        stream.write(json_line)

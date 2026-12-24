@@ -78,18 +78,27 @@ class _LocalStarterAligner:
         self._server.close()
 
 
+def check_local_aligner_ready(kind: str, environ: Mapping[str, str]) -> str | None:
+    """Read-only readiness check for `local` (`scenevoice-local` ASR) or `local-http` ASR; never spawns a server."""
+    if kind == "local":
+        probe = probe_local_starter(environ)
+        if not probe.installed:
+            return (
+                probe.message
+                or f"`{LOCAL_STARTER_TOOL}` was not found on PATH. Install `{LOCAL_STARTER_TOOL}` and run `{LOCAL_STARTER_TOOL} setup`."
+            )
+        if not probe.asr_ready:
+            return f"Local starter ASR model is not ready; run `{LOCAL_STARTER_TOOL} setup`."
+        return None
+    found = find_local_http_asr(environ)
+    return found if isinstance(found, str) else None
+
+
 def make_local_starter_aligner(environ: Mapping[str, str], directory: str | Path) -> LocalAligner:
     """On-demand `scenevoice-local serve --mode asr` aligner factory (`--aligner local`), ASR-only readiness."""
-    probe = probe_local_starter(environ)
-    if not probe.installed:
-        raise AlignerUnavailable(
-            probe.message
-            or f"`{LOCAL_STARTER_TOOL}` was not found on PATH. Install `{LOCAL_STARTER_TOOL}` and run `{LOCAL_STARTER_TOOL} setup`."
-        )
-    if not probe.asr_ready:
-        raise AlignerUnavailable(
-            f"Local starter ASR model is not ready; run `{LOCAL_STARTER_TOOL} setup`."
-        )
+    problem = check_local_aligner_ready("local", environ)
+    if problem is not None:
+        raise AlignerUnavailable(problem)
     server = LocalStarterServer(mode="asr", environ=environ)
     try:
         server.start()

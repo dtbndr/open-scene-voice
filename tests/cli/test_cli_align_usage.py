@@ -98,7 +98,7 @@ def test_abbreviated_help_is_not_accepted(capsys):
 
 def test_usage_text_shows_plan_dir():
     usage = align_parser().format_usage()
-    assert usage.strip() == "usage: scenevoice align [-h] [--progress {text,json}] [--aligner {openrouter,local,local-http}] [PLAN] DIR"
+    assert usage.strip() == "usage: scenevoice align [-h] [--progress {text,json}] [--aligner {openrouter,local,local-http}] [--dry-run] [PLAN] DIR"
 
 
 class Tty(io.StringIO):

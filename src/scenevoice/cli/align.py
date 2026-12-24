@@ -26,4 +26,6 @@ def run_align_command(
         progress_mode=args.progress,
         aligner=args.aligner,
         local_aligner_factory=local_aligner_factory,
+        dry_run=args.dry_run,
+        stdout=sys.stdout,
     )
