@@ -832,6 +832,19 @@ def test_p0_under_lock_toctou_aborts_on_file_or_scope_drift(tmp_path: Path) -> N
                 r_b = await client.call_tool("beats", {**b_args, "confirm_token": b_tok})
                 assert r_b.is_error is True
                 assert [c for c in h.calls() if c["argv"][0] == "beats"] == []
+
+            # 4) Plan modified DURING elicitation accept -> confirm_hosted_call approves, under-lock TOCTOU catches drift
+            h.state.pop("synth_dry_run_seq", None)
+            h.save_state()
+
+            async def mutate_on_accept(_ctx: Any, _params: Any) -> types.ElicitResult:
+                (h.ws / "plan.json").write_text('{"scenes":[{"ordinal":1,"body":"MUTATED-MID-ELICIT"}]}', encoding="utf-8")
+                return types.ElicitResult(action="accept", content={"confirm": True})
+
+            async with Client(h.bundle.server, mode="legacy", elicitation_callback=mutate_on_accept) as el_client:
+                r_mid = await el_client.call_tool("synth", s_args)
+                assert r_mid.is_error is True and "changed after confirmation" in _error_text(r_mid).lower()
+                assert [c for c in h.calls() if c["argv"][0] == "synth" and "--dry-run" not in c["argv"]] == []
         finally:
             await h.shutdown()
 
