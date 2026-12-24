@@ -42,6 +42,10 @@ def _base_env(tmp_path: Path, **overrides: str | None) -> dict[str, str]:
             env.pop(k, None)
         else:
             env[k] = v
+    if "HOME" in overrides and overrides["HOME"] is not None:
+        env["USERPROFILE"] = overrides["HOME"]
+        env.pop("HOMEDRIVE", None)
+        env.pop("HOMEPATH", None)
     return env
 
 
