@@ -2,6 +2,7 @@
 
 import os
 import stat
+import sys
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
@@ -44,7 +45,11 @@ from scenevoice.synth.resolved_custom_voice import (
     check_custom_voice_syntax,
     resolve_custom_voice,
 )
-from scenevoice.synth.run_synth import _keyless_factory_env
+from scenevoice.synth.run_synth import (
+    _keyless_factory_env,
+    _redact_all,
+    _write_json_stdout,
+)
 from scenevoice.synth.write_wav import _current_umask
 from scenevoice.tools.local_starter import probe_local_starter
 from scenevoice.tools.settings import LOCAL_TTS_MODEL
@@ -157,8 +162,10 @@ def run_speak(
     key_file_path: str | Path | None = None,
     progress_mode: str = "text",
     strict_markup: bool = False,
+    dry_run: bool = False,
+    stdout=None,
 ) -> int:
-    """Run the offline speak core; returns 0 on success, 1 on any failure. Never writes stdout."""
+    """Run the offline speak core; returns 0 on success, 1 on any failure. Writes stdout only under dry_run."""
     secrets: list[str | None] = []
     say = make_synth_say(stderr, secrets, progress_mode, command="speak")
 
@@ -250,8 +257,13 @@ def run_speak(
     if budget is not None:
         return fail(budget.message, "invalid_input")
 
+    buffered_notes: list[str] = []
+
     def note(message: str) -> None:
-        say("NOTE " + message)
+        if dry_run:
+            buffered_notes.append(message)
+        else:
+            say("NOTE " + message)
 
     env: dict[str, str] | list[str] | Violation = {}
     if spec.env_names:
@@ -265,18 +277,40 @@ def run_speak(
         if secret_name:
             secrets.append(env.get(secret_name))
 
+    if compiled.unsupported_tags:
+        label = "tag" if len(compiled.unsupported_tags) == 1 else "tags"
+        note(f"{model} does not support markup {label} {', '.join(compiled.unsupported_tags)}; stripped")
+    if spec.env_names:
+        split_count = spoken_segment_count(compiled.segments)
+        if split_count > 1:
+            note(f"pause synthesis splits text into {split_count} hosted requests for {model}")
+
+    if dry_run:
+        hosted = bool(spec.env_names)
+        requests = spoken_segment_count(compiled.segments)
+        redacted_notes = [_redact_all(msg, secrets) for msg in buffered_notes]
+        payload = {
+            "command": "speak",
+            "dry_run": True,
+            "provider": spec.id,
+            "model": model,
+            "voice": voice,
+            "hosted": hosted,
+            "requests": requests,
+            "hosted_requests": requests if hosted else 0,
+            "characters": len(limit_body),
+            "unsupported_markup": list(compiled.unsupported_tags),
+            "out_path": str(out_path),
+            "notes": redacted_notes,
+        }
+        _write_json_stdout(stdout if stdout is not None else sys.stdout, payload)
+        return 0
+
     factory_env = env if spec.env_names else _keyless_factory_env(process_env)
     provider: Provider | None = None
     signals = StopSignals()
     signals.install()
     try:
-        if compiled.unsupported_tags:
-            label = "tag" if len(compiled.unsupported_tags) == 1 else "tags"
-            note(f"{model} does not support markup {label} {', '.join(compiled.unsupported_tags)}; stripped")
-        if spec.env_names:
-            split_count = spoken_segment_count(compiled.segments)
-            if split_count > 1:
-                note(f"pause synthesis splits text into {split_count} hosted requests for {model}")
         try:
             factory_kwargs: dict[str, Any] = {}
             if not spec.env_names:

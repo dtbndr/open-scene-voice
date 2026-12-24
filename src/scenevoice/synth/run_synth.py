@@ -1,3 +1,5 @@
+import json
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -12,9 +14,11 @@ from scenevoice.synth.make_record_hook import make_record_hook
 from scenevoice.synth.make_scene_event import make_scene_event
 from scenevoice.synth.make_synth_say import make_synth_say
 from scenevoice.synth.models import MODELS
+from scenevoice.synth.pause_stitch import spoken_segment_count
 from scenevoice.synth.provider import Provider, ProviderError, ProviderFactory
 from scenevoice.synth.provider_registry import ELEVENLABS, provider_for_model
 from scenevoice.synth.record_settings import RecordSettings
+from scenevoice.synth.redact_secret import redact_secret
 from scenevoice.synth.resolved_custom_voice import (
     CUSTOM_VOICE_PREFIX,
     ResolvedCustomVoice,
@@ -46,8 +50,10 @@ def run_synth(
     key_file_path: str | Path | None = None,
     progress_mode: str = "text",
     strict_markup: bool = False,
+    dry_run: bool = False,
+    stdout=None,
 ) -> int:
-    """Run the offline synth core; returns 0 on success, 1 on any failure. Never writes stdout."""
+    """Run the offline synth core; returns 0 on success, 1 on any failure. Writes stdout only under dry_run."""
     secrets: list[str | None] = []
 
     say = make_synth_say(stderr, secrets, progress_mode)
@@ -130,19 +136,53 @@ def run_synth(
         ),
     )
 
+    buffered_notes: list[str] = []
+
     def note(text: str) -> None:
-        say("NOTE " + text)
+        if dry_run:
+            buffered_notes.append(text)
+        else:
+            say("NOTE " + text)
 
     prepared = run_preflight(
         plan_path, stdin, process_env, dotenv_path, out_dir, scene,
         spec=spec, body_check=body_check, settings=settings, note=note,
         key_file_path=key_file_path, model=model, check_ready=False,
-        strict_markup=strict_markup,
+        strict_markup=strict_markup, dry_run=dry_run,
     )  # fmt: skip
     if isinstance(prepared, str):
         return fail(prepared, "invalid_input")  # a Failure (missing key) keeps its own kind
     if secret_name:
         secrets.append(prepared.env.get(secret_name))
+    if dry_run:
+        hosted = bool(spec.env_names)
+        requests = sum(
+            spoken_segment_count(prepared.scene_segments[s.ordinal]) for s in prepared.scenes
+        )
+        redacted_notes = [_redact_all(text, secrets) for text in buffered_notes]
+        payload = {
+            "command": "synth",
+            "dry_run": True,
+            "provider": spec.id,
+            "model": model,
+            "voice": voice,
+            "mode": "scene" if scene is not None else "full",
+            "hosted": hosted,
+            "requests": requests,
+            "hosted_requests": requests if hosted else 0,
+            "total_scenes": prepared.total,
+            "target_scenes": [s.ordinal for s in prepared.scenes],
+            "characters": sum(len(s.body) for s in prepared.scenes),
+            "unsupported_markup": {
+                str(s.ordinal): list(tags)
+                for s in prepared.scenes
+                if (tags := prepared.unsupported_markup.get(s.ordinal))
+            },
+            "out_dir": str(out_dir),
+            "notes": redacted_notes,
+        }
+        _write_json_stdout(stdout if stdout is not None else sys.stdout, payload)
+        return 0
     record_hook = None
     if scene is None:  # full run: empty record first, then one rewrite per scene (D8, D9)
         written = write_record_file(out_dir, serialize_record([]))
@@ -226,3 +266,19 @@ def _keyless_factory_env(process_env: Mapping[str, str]) -> dict[str, str]:
         if resolved.value is not None:
             env[name] = resolved.value
     return env
+
+
+def _redact_all(text: str, secrets: Sequence[str | None]) -> str:
+    for secret in secrets:
+        text = redact_secret(text, secret)
+    return text
+
+
+def _write_json_stdout(stream, payload: dict[str, Any]) -> None:
+    json_line = json.dumps(payload, ensure_ascii=False) + "\n"
+    buf = getattr(stream, "buffer", None)
+    if buf is not None:
+        buf.write(json_line.encode("utf-8"))
+        buf.flush()
+    else:
+        stream.write(json_line)

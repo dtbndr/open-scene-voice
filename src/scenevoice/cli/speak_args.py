@@ -43,4 +43,10 @@ def add_speak_parser(subparsers) -> None:
         default=False,
         help="fail preflight if the text uses markup tags unsupported by --model",
     )
+    speak.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+        help="run preflight validation and print a JSON summary to stdout without writing files or calling providers",
+    )
     add_progress_argument(speak)

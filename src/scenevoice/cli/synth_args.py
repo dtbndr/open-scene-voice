@@ -63,5 +63,9 @@ def add_synth_parser(subparsers) -> None:
         "--strict-markup", action="store_true", default=False,
         help="fail preflight if any target scene uses markup tags unsupported by --model",
     )
+    synth.add_argument(
+        "--dry-run", action="store_true", default=False,
+        help="run preflight validation and print a JSON summary to stdout without writing files or calling providers",
+    )
     add_progress_argument(synth)
     synth.set_defaults(synth_parser=synth)

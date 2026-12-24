@@ -25,4 +25,6 @@ def run_speak_command(args, provider_factory: ProviderFactory) -> int:
         key_file_path=default_key_file_path(os.environ),
         progress_mode=args.progress,
         strict_markup=args.strict_markup,
+        dry_run=args.dry_run,
+        stdout=sys.stdout,
     )

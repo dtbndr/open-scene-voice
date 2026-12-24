@@ -1,3 +1,4 @@
+import os
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
@@ -132,6 +133,7 @@ def run_preflight(
     model: str = "",
     check_ready: bool = True,
     strict_markup: bool = False,
+    dry_run: bool = False,
 ) -> PreflightResult | str:
     """Contract steps 1-7 in order; the first failure returns its message (no prefix, no key values).
 
@@ -278,9 +280,10 @@ def run_preflight(
                     for ordinal in requested:
                         if ordinal not in by_ordinal:
                             note(missing_entry_note(ordinal))
-        unwritable = probe_out_dir(Path(out_dir) / AUDIO_DIR)
-        if unwritable is not None:
-            return _text(unwritable)
+        if not dry_run:
+            unwritable = probe_out_dir(Path(out_dir) / AUDIO_DIR)
+            if unwritable is not None:
+                return _text(unwritable)
         _emit_markup_notes(
             selected,
             effective_model,
@@ -290,6 +293,11 @@ def run_preflight(
             note,
         )
         selected_segments = {s.ordinal: segments_by_ordinal[s.ordinal] for s in selected}
+        selected_unsupported = {
+            s.ordinal: unsupported_by_ordinal[s.ordinal]
+            for s in selected
+            if unsupported_by_ordinal[s.ordinal]
+        }
         return PreflightResult(
             selected,
             env,
@@ -297,10 +305,13 @@ def run_preflight(
             entries,
             plan=stripped_plan,
             scene_segments=selected_segments,
+            unsupported_markup=selected_unsupported,
         )
     not_dir = check_out_path(out_dir)
     if not_dir is not None:
         return _text(not_dir)
+    if dry_run and not os.path.exists(out_dir) and os.path.islink(out_dir):
+        return "--out exists and is not a directory"
     bad_audio = check_audio_dir_full(out_dir)
     if bad_audio is not None:
         return _text(bad_audio)
@@ -310,9 +321,10 @@ def run_preflight(
     bad_record = check_record_path(out_dir)
     if bad_record is not None:
         return _text(bad_record)
-    prepared = prepare_out_dir(Path(out_dir) / AUDIO_DIR)
-    if prepared is not None:
-        return _text(prepared)
+    if not dry_run:
+        prepared = prepare_out_dir(Path(out_dir) / AUDIO_DIR)
+        if prepared is not None:
+            return _text(prepared)
     _emit_markup_notes(
         scenes,
         effective_model,
@@ -321,10 +333,16 @@ def run_preflight(
         bool(spec.env_names),
         note,
     )
+    all_unsupported = {
+        s.ordinal: unsupported_by_ordinal[s.ordinal]
+        for s in scenes
+        if unsupported_by_ordinal[s.ordinal]
+    }
     return PreflightResult(
         scenes,
         env,
         len(scenes),
         plan=stripped_plan,
         scene_segments=segments_by_ordinal,
+        unsupported_markup=all_unsupported,
     )

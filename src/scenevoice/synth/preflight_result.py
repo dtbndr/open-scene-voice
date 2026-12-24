@@ -14,3 +14,4 @@ class PreflightResult:
     entries: tuple[RecordEntry, ...] = ()  # scene mode: the parsed synth_record.json entries, else empty
     plan: tuple[PlanScene, ...] = ()  # every plan scene in plan order, in full and scene mode
     scene_segments: Mapping[int, tuple[SynthSegment, ...]] = field(default_factory=dict)
+    unsupported_markup: Mapping[int, tuple[str, ...]] = field(default_factory=dict)
