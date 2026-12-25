@@ -14,7 +14,7 @@
 
   const pageTitle = 'SceneVoice — Local open-source AI voiceover studio';
   const pageDescription =
-    'Open-source MIT local AI voiceover studio (Web Studio & CLI) for scripted video — portable {{...}} pauses & delivery markup, offline voices, cloning & Voice Design, BYOK cloud models, 1-scene revisions, and editor-ready WAVs, markers, and DaVinci Resolve timelines.';
+    'Open-source MIT local AI voiceover studio (Web Studio, CLI, agent skills & local MCP server) for scripted video — portable {{...}} pauses & delivery markup, offline voices, cloning & Voice Design, BYOK cloud models, 1-scene revisions, and editor-ready WAVs, markers, and DaVinci Resolve timelines.';
   const ogImageUrl = `${CANONICAL_URL}/img/scene-1.webp`;
 </script>
 
@@ -205,7 +205,7 @@
       </aside>
     </section>
 
-    <!-- Verbatim 4-step v0.9.0 install -->
+    <!-- Verbatim 4-step v0.10.0 install -->
     <InstallSection />
 
     <!-- Skeleton Accordion FAQ -->

@@ -50,7 +50,7 @@ function walkFiles(dir: string): string[] {
 }
 
 describe('P0/P1 landing page content contracts', () => {
-  it('P0: matches all 4 core uv v0.9.0 install steps verbatim against docs/install.md for Mac/Linux and Windows PowerShell', () => {
+  it('P0: matches all 4 core uv v0.10.0 install steps verbatim against docs/install.md for Mac/Linux and Windows PowerShell', () => {
     const doc = readFileSync(installDocPath, 'utf8');
     const step1Blocks = extractSectionCodeBlocks(doc, 'Step 1: Install uv');
     const step2Blocks = extractSectionCodeBlocks(doc, 'Step 2: Install SceneVoice');
@@ -69,7 +69,7 @@ describe('P0/P1 landing page content contracts', () => {
     expect(INSTALL_STEPS[0]?.commands.unix).toBe(step1Blocks[0]);
     expect(INSTALL_STEPS[0]?.commands.windows).toBe(step1Blocks[1]);
 
-    // Step 2: SceneVoice v0.9.0 wheel interpolated from links.ts
+    // Step 2: SceneVoice v0.10.0 wheel interpolated from links.ts
     expect(INSTALL_STEPS[1]?.commands.unix).toBe(step2Blocks[0]);
     expect(INSTALL_STEPS[1]?.commands.windows).toBe(step2Blocks[0]);
     expect(INSTALL_STEPS[1]?.commands.unix).toContain(SCENEVOICE_WHEEL_URL);

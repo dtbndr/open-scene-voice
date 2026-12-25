@@ -82,11 +82,11 @@ export const HERO: HeroContent = {
   eyebrow: `Open Source · MIT License · v${WHEEL_VERSION}`,
   headline: 'Your local AI voiceover studio for scripted video',
   subheadline:
-    'Write scene-marked scripts with portable pauses and delivery cues, audition, clone, or design voices, and export per-scene WAVs with synced markers and ready-to-import timelines. Run the Web Studio or CLI free on your own machine — offline with local models or with your own API keys.',
+    'Write scene-marked scripts with portable pauses and delivery cues, audition, clone, or design voices, and export per-scene WAVs with synced markers and ready-to-import timelines. Run the Web Studio, CLI, or local MCP server free on your own machine — offline with local models or with your own API keys.',
   primaryCta: { label: 'Install free', href: '#install' },
   secondaryCta: { label: 'View on GitHub', href: GITHUB_REPO_URL, external: true },
   highlights: [
-    'Local Web Studio + CLI',
+    'Local Web Studio, CLI & MCP server',
     'Offline voices, cloning & Voice Design',
     'BYOK cloud models (OpenRouter, ElevenLabs, Deepgram)',
     '1-scene revisions + timeline & marker export'
@@ -181,9 +181,9 @@ export const WORKFLOW_STAGES: readonly WorkflowStage[] = [
 
 export const CAPABILITIES: readonly CapabilityHighlight[] = [
   {
-    title: 'Local Web Studio + CLI',
+    title: 'Local Web Studio, CLI & AI agents',
     description:
-      'Use the browser UI with scene editors, quick /try auditions, and a Voice Library — or script the exact same pipeline from your terminal.'
+      'Use the browser UI with scene editors, quick /try auditions, and a Voice Library — script the exact same pipeline in your terminal, or connect coding and desktop agents via CLI skills and the local stdio MCP server.'
   },
   {
     title: 'Offline local voices & cloning',
