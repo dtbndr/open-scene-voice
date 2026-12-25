@@ -3,7 +3,7 @@
 [![PyPI](https://img.shields.io/pypi/v/scenevoice.svg)](https://pypi.org/project/scenevoice/)
 [![Windows CI](https://github.com/dtbndr/open-scene-voice/actions/workflows/windows-ci.yml/badge.svg)](https://github.com/dtbndr/open-scene-voice/actions/workflows/windows-ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![MCP Registry](https://img.shields.io/badge/MCP_Registry-io.github.dtbndr%2Fscenevoice-blue.svg)](https://registry.modelcontextprotocol.io/v0/servers?search=scenevoice)
+[![MCP Registry](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fregistry.modelcontextprotocol.io%2Fv0.1%2Fservers%2Fio.github.dtbndr%252Fscenevoice%2Fversions%2Flatest&query=%24.server.version&prefix=v&label=MCP%20Registry&logo=modelcontextprotocol&color=6E56CF)](https://registry.modelcontextprotocol.io/?q=io.github.dtbndr%2Fscenevoice)
 [![Glama MCP server](https://glama.ai/mcp/servers/dtbndr/open-scene-voice/badges/score.svg)](https://glama.ai/mcp/servers/dtbndr/open-scene-voice)
 
 A local open-source AI voiceover studio (Web Studio and CLI) for scripted video. Write scene-marked scripts, audition, clone, or design voices offline or with your own API keys, revise individual scenes without redoing the video, and export ordered per-scene WAVs, synced scene and line markers (`scene_manifest.csv`), and one-step DaVinci Resolve timelines (`resolve_timeline.otio`).

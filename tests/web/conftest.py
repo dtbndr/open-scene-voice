@@ -6,6 +6,7 @@ import shutil
 import socket
 import sys
 import tempfile
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -65,7 +66,15 @@ class StubCli:
     recording_path: Path
 
     def recording(self) -> dict[str, Any]:
-        data = json.loads(self.recording_path.read_text(encoding="utf-8"))
+        for _ in range(50):
+            try:
+                text = self.recording_path.read_text(encoding="utf-8")
+                break
+            except PermissionError:
+                time.sleep(0.01)
+        else:
+            text = self.recording_path.read_text(encoding="utf-8")
+        data = json.loads(text)
         data["stdin"] = base64.b64decode(data.pop("stdin_b64"))
         return data
 
