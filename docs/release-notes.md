@@ -2,6 +2,17 @@
 
 Changes that users of the `scenevoice` command will notice. Backward compatibility is not kept between releases; anything that changes how you run a command is listed here.
 
+## 0.10.1 (2026-12-25)
+
+### New
+
+- Published `scenevoice` and `scenevoice-local` wheels to PyPI with complete package metadata and README documentation.
+- Added the Official MCP Registry manifest ([`server.json`](../server.json), `io.github.dtbndr/scenevoice`) supporting zero-install stdio launches via `uvx --python 3.12 scenevoice mcp [--workspace DIR]`.
+
+### Changed
+
+- Simplified install commands across [Install](install.md), [Local tools](local-tools.md), the Web Studio **Local tools** setup guide, and `voiceyourscenes.com` to `uv tool install --python 3.12 scenevoice` and `uv tool install --python 3.12 scenevoice-local` (direct wheel downloads remain available on GitHub Releases).
+
 ## 0.10.0 (2026-12-25)
 
 ### New

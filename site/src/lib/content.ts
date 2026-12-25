@@ -4,8 +4,8 @@ import {
   GITHUB_INSTALL_GUIDE_URL,
   GITHUB_REPO_URL,
   GITHUB_SCRIPT_FORMAT_URL,
-  SCENEVOICE_LOCAL_WHEEL_URL,
-  SCENEVOICE_WHEEL_URL,
+  SCENEVOICE_LOCAL_PACKAGE,
+  SCENEVOICE_PACKAGE,
   WHEEL_VERSION
 } from './links';
 
@@ -109,8 +109,8 @@ export const INSTALL_STEPS: readonly InstallStep[] = [
     title: 'Install SceneVoice',
     subtitle: `Once · v${WHEEL_VERSION}`,
     commands: {
-      unix: `uv tool install --python 3.12 ${SCENEVOICE_WHEEL_URL}`,
-      windows: `uv tool install --python 3.12 ${SCENEVOICE_WHEEL_URL}`
+      unix: `uv tool install --python 3.12 ${SCENEVOICE_PACKAGE}`,
+      windows: `uv tool install --python 3.12 ${SCENEVOICE_PACKAGE}`
     },
     note: 'No manual Python, Node, or ffmpeg install required. Tested on macOS (Apple Silicon), Linux, and Windows (experimental).'
   },
@@ -143,8 +143,8 @@ export const LOCAL_COMPANION_CALLOUT: OptionalLocalCallout = {
   docsUrl: GITHUB_INSTALL_GUIDE_URL,
   docsLabel: 'Full install & local tools guide',
   commands: {
-    unix: `uv tool install --python 3.12 ${SCENEVOICE_LOCAL_WHEEL_URL} && scenevoice-local setup --voice-pack kokoro`,
-    windows: `uv tool install --python 3.12 ${SCENEVOICE_LOCAL_WHEEL_URL}; if ($?) { scenevoice-local setup --voice-pack kokoro }`
+    unix: `uv tool install --python 3.12 ${SCENEVOICE_LOCAL_PACKAGE} && scenevoice-local setup --voice-pack kokoro`,
+    windows: `uv tool install --python 3.12 ${SCENEVOICE_LOCAL_PACKAGE}; if ($?) { scenevoice-local setup --voice-pack kokoro }`
   }
 };
 

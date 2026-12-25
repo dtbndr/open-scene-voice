@@ -31,10 +31,10 @@ When it finishes, close the terminal (or PowerShell) and open it again.
 Paste this line and press Enter:
 
 ```
-uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.10.0/scenevoice-0.10.0-py3-none-any.whl
+uv tool install --python 3.12 scenevoice
 ```
 
-The line says `--python 3.12` because SceneVoice has only been tested with Python 3.12, and without it uv would pick the newest Python it finds.
+The line says `--python 3.12` because SceneVoice has only been tested with Python 3.12, and without it uv would pick the newest Python it finds. Direct wheel downloads (`scenevoice-0.10.1-py3-none-any.whl`) are also published on [GitHub Releases](https://github.com/dtbndr/open-scene-voice/releases).
 
 ## Step 3: Let your terminal find SceneVoice (once)
 
@@ -74,18 +74,18 @@ Your scripts are not lost. Start SceneVoice again with `scenevoice web` and open
 
 ## Optional: voice and line timing on this computer
 
-SceneVoice itself installs no ML packages and downloads no models (each release publishes two separate wheels: `scenevoice-0.10.0-py3-none-any.whl` for SceneVoice, and the optional companion `scenevoice_local-0.10.0-py3-none-any.whl`). If you want offline voices and line timing on this computer with no API keys, install the local starter companion in one paste:
+SceneVoice itself installs no ML packages and downloads no models (each release publishes two separate packages on PyPI and [GitHub Releases](https://github.com/dtbndr/open-scene-voice/releases): `scenevoice` / `scenevoice-0.10.1-py3-none-any.whl` for SceneVoice, and the optional companion `scenevoice-local` / `scenevoice_local-0.10.1-py3-none-any.whl`). If you want offline voices and line timing on this computer with no API keys, install the local starter companion in one paste:
 
 On Mac or Linux:
 
 ```bash
-uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.10.0/scenevoice_local-0.10.0-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro
+uv tool install --python 3.12 scenevoice-local && scenevoice-local setup --voice-pack kokoro
 ```
 
 On Windows (PowerShell):
 
 ```powershell
-uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v0.10.0/scenevoice_local-0.10.0-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack kokoro }
+uv tool install --python 3.12 scenevoice-local; if ($?) { scenevoice-local setup --voice-pack kokoro }
 ```
 
 Once installed, SceneVoice detects `scenevoice-local` automatically (run `scenevoice tools check --tool scenevoice-local` or click **Check again** on **Local tools** in the web app) and starts it on demand for local voices (`--model local-kokoro`, `local-kitten`, `local-piper`, `local-pocket`, `local-custom`) and offline line timing (`--aligner local`).
@@ -126,6 +126,19 @@ After installing SceneVoice, you can connect any local stdio MCP client (such as
 ```
 
 Replace `/absolute/path/to/workspace` with the absolute path to your SceneVoice workspace folder (if omitted, SceneVoice uses `SCENEVOICE_WORKSPACE` or the default `SceneVoice` folder in Documents). Provider keys and local tool settings are configured beforehand via `scenevoice keys` / `scenevoice tools` or `scenevoice web`; see the [CLI reference](cli.md#scenevoice-mcp) for details.
+
+To run the MCP server directly from PyPI without installing `scenevoice` globally, you can launch it with `uvx`:
+
+```json
+{
+  "mcpServers": {
+    "scenevoice": {
+      "command": "uvx",
+      "args": ["--python", "3.12", "scenevoice", "mcp", "--workspace", "/absolute/path/to/workspace"]
+    }
+  }
+}
+```
 
 ## Next
 

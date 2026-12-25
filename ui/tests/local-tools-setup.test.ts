@@ -93,22 +93,22 @@ describe('Local tools guided setup recipes', () => {
     expect(asrMac.body).not.toMatch(/href\s*=\s*["']https?:/i);
   });
 
-  it('P1 tool-recipes defines scenevoice-local with Kokoro/Kitten/Piper/Pocket flavours, POSIX && and PowerShell 5.1 commands interpolated with {version}', () => {
+  it('P1 tool-recipes defines scenevoice-local with Kokoro/Kitten/Piper/Pocket flavours, POSIX && and PowerShell 5.1 PyPI install commands', () => {
     const starter = recipeForTool('scenevoice-local');
     expect(starter).not.toBeNull();
     expect(starter!.variants?.map((v) => v.id)).toEqual(['kokoro', 'kitten', 'piper', 'pocket']);
     expect(starter!.note).toBeTruthy();
+
+    expect(resolveVersion('v{version}', '0.10.1')).toBe('v0.10.1');
+    expect(resolveVersion('v{version}', '')).toBe('v0.10.1');
 
     for (const variant of starter!.variants!) {
       for (const os of OS_OPTIONS) {
         const resolved = osRecipeFor(starter!, os.key, variant.id);
         expect(resolved, `missing scenevoice-local/${variant.id}/${os.key}`).not.toBeNull();
         const cmd = resolved!.osRecipe.steps.map((s) => s.command).find(Boolean) ?? '';
-        expect(cmd).toContain('{version}');
-        const rendered = resolveVersion(cmd, '0.6.0');
-        expect(rendered).toContain(
-          'https://github.com/dtbndr/open-scene-voice/releases/download/v0.6.0/scenevoice_local-0.6.0-py3-none-any.whl'
-        );
+        const rendered = resolveVersion(cmd, '0.10.1');
+        expect(rendered).toContain('uv tool install --python 3.12 scenevoice-local');
         expect(rendered).toContain(`--voice-pack ${variant.id}`);
         if (os.key === 'windows') {
           expect(rendered).toContain('; if ($?) {');
@@ -188,7 +188,7 @@ describe('Local tools guided setup recipes', () => {
     expect(notReady.html).toContain('Kokoro (recommended)');
     expect(notReady.html).toContain('Kitten (lightweight)');
     expect(notReady.html).toContain('Piper (extra languages)');
-    expect(notReady.html).toContain('scenevoice_local-0.6.0-py3-none-any.whl');
+    expect(notReady.html).toContain('uv tool install --python 3.12 scenevoice-local');
     expect(notReady.html).toMatch(/data-testid="local-starter-card"[\s\S]*?<details[^>]*\bopen\b/);
     expect(notReady.html).toMatch(/<details(?![^>]*\bopen\b)[^>]*data-testid="custom-model-drawer"/);
     expect(notReady.html).toMatch(/<details(?![^>]*\bopen\b)[^>]*data-testid="advanced-local-http-drawer"/);

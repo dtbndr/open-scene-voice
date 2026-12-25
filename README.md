@@ -47,3 +47,5 @@ Source and issues live at <https://github.com/dtbndr/open-scene-voice>. Contribu
 ## License
 
 [MIT License](LICENSE). The optional `scenevoice-local` package (`packages/scenevoice-local/`) is also MIT-licensed and depends at runtime on third-party GPL-3.0 packages (`phonemizer-fork` and `espeakng-loader`).
+
+<!-- mcp-name: io.github.dtbndr/scenevoice -->

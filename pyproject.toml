@@ -4,11 +4,46 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scenevoice"
-version = "0.10.0"
+version = "0.10.1"
+description = "Local open-source AI voiceover studio (Web Studio, CLI, and MCP server) for scripted video."
+readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
+authors = [{ name = "Abhishek Mukherjee", email = "hello@voiceyourscenes.com" }]
+keywords = [
+    "tts",
+    "voiceover",
+    "text-to-speech",
+    "audio",
+    "video",
+    "davinci-resolve",
+    "opentimelineio",
+    "mcp",
+    "model-context-protocol",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+    "Topic :: Multimedia :: Video",
+]
 dependencies = ["python-dotenv>=1.2.3,<2", "numpy>=2.5,<3", "scipy>=1.18,<2", "mcp>=2.4,<3"]
+
+[project.urls]
+Homepage = "https://voiceyourscenes.com"
+Repository = "https://github.com/dtbndr/open-scene-voice"
+Documentation = "https://github.com/dtbndr/open-scene-voice/blob/main/docs/install.md"
+Issues = "https://github.com/dtbndr/open-scene-voice/issues"
+Changelog = "https://github.com/dtbndr/open-scene-voice/blob/main/docs/release-notes.md"
 
 [project.scripts]
 scenevoice = "scenevoice.cli.main:main"

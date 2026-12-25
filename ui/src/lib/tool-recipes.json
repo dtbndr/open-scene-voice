@@ -23,7 +23,7 @@
               "steps": [
                 {
                   "text": "Open Terminal, paste this command, and press Enter:",
-                  "command": "uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_local-{version}-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro"
+                  "command": "uv tool install --python 3.12 scenevoice-local && scenevoice-local setup --voice-pack kokoro"
                 }
               ],
               "webSaveHint": "When setup finishes, click Check again above.",
@@ -36,7 +36,7 @@
               "steps": [
                 {
                   "text": "Open Terminal, paste this command, and press Enter:",
-                  "command": "uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_local-{version}-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro"
+                  "command": "uv tool install --python 3.12 scenevoice-local && scenevoice-local setup --voice-pack kokoro"
                 }
               ],
               "webSaveHint": "When setup finishes, click Check again above.",
@@ -49,7 +49,7 @@
               "steps": [
                 {
                   "text": "Open your terminal, paste this command, and press Enter:",
-                  "command": "uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_local-{version}-py3-none-any.whl && scenevoice-local setup --voice-pack kokoro"
+                  "command": "uv tool install --python 3.12 scenevoice-local && scenevoice-local setup --voice-pack kokoro"
                 }
               ],
               "webSaveHint": "When setup finishes, click Check again above.",
@@ -62,7 +62,7 @@
               "steps": [
                 {
                   "text": "Open PowerShell, paste this command, and press Enter:",
-                  "command": "uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_local-{version}-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack kokoro }"
+                  "command": "uv tool install --python 3.12 scenevoice-local; if ($?) { scenevoice-local setup --voice-pack kokoro }"
                 }
               ],
               "webSaveHint": "When setup finishes, click Check again above.",
@@ -82,7 +82,7 @@
               "steps": [
                 {
                   "text": "Open Terminal, paste this command, and press Enter:",
-                  "command": "uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_local-{version}-py3-none-any.whl && scenevoice-local setup --voice-pack kitten"
+                  "command": "uv tool install --python 3.12 scenevoice-local && scenevoice-local setup --voice-pack kitten"
                 }
               ],
               "webSaveHint": "When setup finishes, click Check again above.",
@@ -95,7 +95,7 @@
               "steps": [
                 {
                   "text": "Open Terminal, paste this command, and press Enter:",
-                  "command": "uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_local-{version}-py3-none-any.whl && scenevoice-local setup --voice-pack kitten"
+                  "command": "uv tool install --python 3.12 scenevoice-local && scenevoice-local setup --voice-pack kitten"
                 }
               ],
               "webSaveHint": "When setup finishes, click Check again above.",
@@ -108,7 +108,7 @@
               "steps": [
                 {
                   "text": "Open your terminal, paste this command, and press Enter:",
-                  "command": "uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_local-{version}-py3-none-any.whl && scenevoice-local setup --voice-pack kitten"
+                  "command": "uv tool install --python 3.12 scenevoice-local && scenevoice-local setup --voice-pack kitten"
                 }
               ],
               "webSaveHint": "When setup finishes, click Check again above.",
@@ -121,7 +121,7 @@
               "steps": [
                 {
                   "text": "Open PowerShell, paste this command, and press Enter:",
-                  "command": "uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_local-{version}-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack kitten }"
+                  "command": "uv tool install --python 3.12 scenevoice-local; if ($?) { scenevoice-local setup --voice-pack kitten }"
                 }
               ],
               "webSaveHint": "When setup finishes, click Check again above.",
@@ -141,7 +141,7 @@
               "steps": [
                 {
                   "text": "Open Terminal, paste this command, and press Enter:",
-                  "command": "uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_local-{version}-py3-none-any.whl && scenevoice-local setup --voice-pack piper"
+                  "command": "uv tool install --python 3.12 scenevoice-local && scenevoice-local setup --voice-pack piper"
                 }
               ],
               "webSaveHint": "When setup finishes, click Check again above.",
@@ -154,7 +154,7 @@
               "steps": [
                 {
                   "text": "Open Terminal, paste this command, and press Enter:",
-                  "command": "uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_local-{version}-py3-none-any.whl && scenevoice-local setup --voice-pack piper"
+                  "command": "uv tool install --python 3.12 scenevoice-local && scenevoice-local setup --voice-pack piper"
                 }
               ],
               "webSaveHint": "When setup finishes, click Check again above.",
@@ -167,7 +167,7 @@
               "steps": [
                 {
                   "text": "Open your terminal, paste this command, and press Enter:",
-                  "command": "uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_local-{version}-py3-none-any.whl && scenevoice-local setup --voice-pack piper"
+                  "command": "uv tool install --python 3.12 scenevoice-local && scenevoice-local setup --voice-pack piper"
                 }
               ],
               "webSaveHint": "When setup finishes, click Check again above.",
@@ -180,7 +180,7 @@
               "steps": [
                 {
                   "text": "Open PowerShell, paste this command, and press Enter:",
-                  "command": "uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_local-{version}-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack piper }"
+                  "command": "uv tool install --python 3.12 scenevoice-local; if ($?) { scenevoice-local setup --voice-pack piper }"
                 }
               ],
               "webSaveHint": "When setup finishes, click Check again above.",
@@ -200,7 +200,7 @@
               "steps": [
                 {
                   "text": "Open Terminal, paste this command, and press Enter:",
-                  "command": "uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_local-{version}-py3-none-any.whl && scenevoice-local setup --voice-pack pocket"
+                  "command": "uv tool install --python 3.12 scenevoice-local && scenevoice-local setup --voice-pack pocket"
                 }
               ],
               "webSaveHint": "When setup finishes, click Check again above.",
@@ -213,7 +213,7 @@
               "steps": [
                 {
                   "text": "Open Terminal, paste this command, and press Enter:",
-                  "command": "uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_local-{version}-py3-none-any.whl && scenevoice-local setup --voice-pack pocket"
+                  "command": "uv tool install --python 3.12 scenevoice-local && scenevoice-local setup --voice-pack pocket"
                 }
               ],
               "webSaveHint": "When setup finishes, click Check again above.",
@@ -226,7 +226,7 @@
               "steps": [
                 {
                   "text": "Open your terminal, paste this command, and press Enter:",
-                  "command": "uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_local-{version}-py3-none-any.whl && scenevoice-local setup --voice-pack pocket"
+                  "command": "uv tool install --python 3.12 scenevoice-local && scenevoice-local setup --voice-pack pocket"
                 }
               ],
               "webSaveHint": "When setup finishes, click Check again above.",
@@ -239,7 +239,7 @@
               "steps": [
                 {
                   "text": "Open PowerShell, paste this command, and press Enter:",
-                  "command": "uv tool install --python 3.12 https://github.com/dtbndr/open-scene-voice/releases/download/v{version}/scenevoice_local-{version}-py3-none-any.whl; if ($?) { scenevoice-local setup --voice-pack pocket }"
+                  "command": "uv tool install --python 3.12 scenevoice-local; if ($?) { scenevoice-local setup --voice-pack pocket }"
                 }
               ],
               "webSaveHint": "When setup finishes, click Check again above.",

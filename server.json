@@ -1,0 +1,44 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.dtbndr/scenevoice",
+  "title": "SceneVoice",
+  "description": "Local AI voiceover studio for scripted video: plan, synth, align, and pack Resolve timelines.",
+  "version": "0.10.1",
+  "websiteUrl": "https://voiceyourscenes.com",
+  "repository": {
+    "url": "https://github.com/dtbndr/open-scene-voice",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "scenevoice",
+      "version": "0.10.1",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--python",
+          "value": "3.12"
+        }
+      ],
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        },
+        {
+          "type": "named",
+          "name": "--workspace",
+          "description": "Absolute path to your SceneVoice workspace folder (defaults to SCENEVOICE_WORKSPACE or ~/Documents/SceneVoice)",
+          "isRequired": false,
+          "format": "filepath"
+        }
+      ]
+    }
+  ]
+}
