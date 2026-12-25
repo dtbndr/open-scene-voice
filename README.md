@@ -1,6 +1,8 @@
 # SceneVoice
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/scenevoice.svg)](https://pypi.org/project/scenevoice/)
+[![MCP Registry](https://img.shields.io/badge/MCP_Registry-io.github.dtbndr%2Fscenevoice-blue.svg)](https://registry.modelcontextprotocol.io/v0/servers?search=scenevoice)
 
 A local open-source AI voiceover studio (Web Studio and CLI) for scripted video. Write scene-marked scripts, audition, clone, or design voices offline or with your own API keys, revise individual scenes without redoing the video, and export ordered per-scene WAVs, synced scene and line markers (`scene_manifest.csv`), and one-step DaVinci Resolve timelines (`resolve_timeline.otio`).
 
@@ -22,6 +24,10 @@ This writes `out/resolve_timeline.otio` (ready to import into DaVinci Resolve wi
 - **Web Studio, MCP server, and other commands:** `web`, `mcp`, `speak`, `beats`, `voices`, `tools`, and `keys` are documented in the [CLI reference](docs/cli.md) (or run `scenevoice <command> --help`). For local MCP client setup, see [Install](docs/install.md#optional-connect-a-local-mcp-client-claude-desktop-cursor).
 - **Single-scene revisions:** Use `synth --scene` (see the [CLI reference](docs/cli.md)).
 - **Credentials and quota:** Hosted `synth`, `align`, and `beats` calls require provider credentials (such as `OPENROUTER_API_KEY`) and use provider quota; local models and `local-http` send no saved keys and make no direct hosted calls.
+
+<a href="https://glama.ai/mcp/servers/dtbndr/open-scene-voice">
+  <img width="380" height="200" src="https://glama.ai/mcp/servers/dtbndr/open-scene-voice/badge" alt="SceneVoice MCP server" />
+</a>
 
 ## Documentation
 
