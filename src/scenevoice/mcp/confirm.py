@@ -46,6 +46,7 @@ class ConfirmOutcome:
     confirm_token: str | None = None
     summary: dict[str, Any] | None = None
     expires_in_seconds: int | None = None
+    message: str | None = None
 
 
 @dataclass(frozen=True)
@@ -189,4 +190,5 @@ async def confirm_hosted_call(
         confirm_token=token,
         summary=dict(summary),
         expires_in_seconds=int(store.ttl_seconds),
+        message=message,
     )

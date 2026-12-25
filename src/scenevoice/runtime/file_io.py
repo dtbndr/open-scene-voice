@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import os
 import secrets
 import stat
@@ -35,6 +36,7 @@ __all__ = [
     "RootHandle",
     "is_key_file",
     "read_regular_bytes_safe",
+    "sha256_regular_file_safe",
     "verify_dir_tree_safe",
     "write_file_atomic_safe",
 ]
@@ -150,6 +152,90 @@ def _read_verified_fd(fd: int, logical_path: Path, cap: int, protected_files: Se
     if len(data) > cap:
         raise WorkspaceFileTooLargeError(f"file holds more than {cap} bytes")
     return data
+
+
+def sha256_regular_file_safe(
+    root_handle: RootHandle,
+    rel_path: str | Path,
+    protected_files: Sequence[Path | None] = (),
+    *,
+    max_bytes: int | None = None,
+    chunk_size: int = 65536,
+) -> tuple[str, int]:
+    """Stream SHA-256 of a regular, singly linked, non-protected file inside `root_handle`."""
+    parts = _split_rel_path(rel_path)
+    parent_parts, leaf = parts[:-1], parts[-1]
+    logical_path = root_handle.root.joinpath(*parts)
+
+    if sys.platform == "win32":
+        if not root_handle.exists:
+            raise FileNotFoundError(errno.ENOENT, "Workspace does not exist", str(logical_path))
+        win_assert_contained(root_handle, logical_path)
+        try:
+            fd = win_open_readonly(logical_path)
+        except FileNotFoundError:
+            raise
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise WorkspaceError("Refused symlink or reparse point") from exc
+            raise
+        try:
+            win_assert_contained(root_handle, logical_path, fd=fd)
+            return _hash_verified_fd(fd, logical_path, protected_files, max_bytes=max_bytes, chunk_size=chunk_size)
+        finally:
+            os.close(fd)
+
+    base_fd = root_handle.root_fd
+    if base_fd is None:
+        raise FileNotFoundError(errno.ENOENT, "Workspace does not exist", str(logical_path))
+
+    dir_fd = walk_parent_fd(base_fd, parent_parts)
+    fd = -1
+    try:
+        try:
+            fd = os.open(leaf, _READ_FLAGS, dir_fd=dir_fd)
+        except FileNotFoundError:
+            raise
+        except OSError as exc:
+            if exc.errno in (errno.ELOOP, errno.ENXIO, errno.EISDIR):
+                raise WorkspaceError(f"Refused unsafe file: {leaf}") from exc
+            raise
+        return _hash_verified_fd(fd, logical_path, protected_files, max_bytes=max_bytes, chunk_size=chunk_size)
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        if dir_fd != base_fd:
+            os.close(dir_fd)
+
+
+def _hash_verified_fd(
+    fd: int,
+    logical_path: Path,
+    protected_files: Sequence[Path | None],
+    *,
+    max_bytes: int | None,
+    chunk_size: int,
+) -> tuple[str, int]:
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode):
+        raise WorkspaceError("Refused non-regular file")
+    if info.st_nlink != 1:
+        raise WorkspaceError("Refused hard-linked file")
+    if _is_protected(logical_path, protected_files, fd=fd):
+        raise WorkspaceError("Refused protected file")
+    if max_bytes is not None and info.st_size > max_bytes:
+        raise WorkspaceFileTooLargeError(f"file holds more than {max_bytes} bytes")
+    h = hashlib.sha256()
+    total = 0
+    while True:
+        chunk = os.read(fd, chunk_size)
+        if not chunk:
+            break
+        total += len(chunk)
+        if max_bytes is not None and total > max_bytes:
+            raise WorkspaceFileTooLargeError(f"file holds more than {max_bytes} bytes")
+        h.update(chunk)
+    return h.hexdigest(), total
 
 
 def _write_all(fd: int, data: bytes) -> None:

@@ -85,7 +85,7 @@ def register_pipeline_tools(server: MCPServer, deps: McpDeps) -> None:
             rel_dir, logical_dir = verify_dir_for_cli(deps, pack_dir, must_exist=True)
             argv = ["pack", "--progress", "json"]
             if editor is not None:
-                argv.extend(["--editor", editor])
+                argv.append(f"--editor={editor}")
             argv.append(str(logical_dir))
             result = await deps.runner.run(argv, mutating=False, stdin_bytes=plan_bytes)
         if result.returncode != 0:

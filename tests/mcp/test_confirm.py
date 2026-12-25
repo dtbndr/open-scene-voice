@@ -242,6 +242,7 @@ def test_confirm_hosted_call_mints_bound_token_when_elicitation_unsupported(ctx_
     assert first.confirm_token is not None
     assert first.summary == summary
     assert first.expires_in_seconds == 300
+    assert first.message == "Approve paid call?"
 
     # Tampered SHA-256 is rejected
     tampered = asyncio.run(

@@ -762,6 +762,7 @@ def test_p0_hosted_synth_elicitation_and_token_fallback(tmp_path: Path) -> None:
             async with Client(h.bundle.server) as client:
                 r_tok = _parse_result(await client.call_tool("synth", synth_args))
                 assert r_tok["status"] == "confirmation_required"
+                assert isinstance(r_tok.get("message"), str) and "confirm_token" in r_tok["message"]
                 token = r_tok["confirm_token"]
                 assert isinstance(token, str) and len(token) >= 16
 
@@ -915,6 +916,7 @@ def test_p0_queued_free_align_fails_closed_when_concurrent_synth_flips_to_hosted
                 synth_res = _parse_result(await synth_task)
                 assert synth_res["ok"] is True
                 assert align_res["status"] == "confirmation_required"
+                assert isinstance(align_res.get("message"), str) and "confirm_token" in align_res["message"]
                 assert isinstance(align_res["confirm_token"], str)
                 # Zero real align calls were spawned!
                 assert [c for c in h.calls() if c["argv"][0] == "align" and "--dry-run" not in c["argv"]] == []
@@ -1043,6 +1045,8 @@ def test_p1_dry_run_and_confirmation_summary_scrub_host_paths_in_notes(tmp_path:
                     )
                 )
                 assert s_conf["status"] == "confirmation_required"
+                assert isinstance(s_conf.get("message"), str) and s_conf["message"]
+                assert str(h.key_file) not in s_conf["message"]
                 assert str(h.key_file) not in json.dumps(s_conf["summary"]["notes"])
 
                 sp_dry = _parse_result(
@@ -1333,6 +1337,52 @@ def test_p1_speak_and_local_design_reject_non_regular_out_path_before_spawn(tmp_
                 assert r_design.is_error is True
                 assert elicit_count == 0
                 assert h.calls() == []
+        finally:
+            await h.shutdown()
+
+    asyncio.run(run())
+
+
+def test_p1_enum_cli_flags_use_equals_form_against_leading_dash_values(tmp_path: Path) -> None:
+    """P1 (CLI argument injection): enum flags pass --flag=VALUE as a single argv token so leading-dash values are not misparsed."""
+
+    async def run() -> None:
+        h = _Harness(tmp_path)
+        (h.ws / "plan.json").write_text('{"scenes":[{"ordinal":1,"body":"hi"}]}', encoding="utf-8")
+        (h.ws / "pack1").mkdir()
+        (h.ws / "ref.wav").write_bytes(b"RIFF-WAV")
+        h.state["align_dry_run"] = {
+            "command": "align",
+            "dry_run": True,
+            "aligner": "--help",
+            "hosted": False,
+            "hosted_requests": 0,
+            "total_scenes": 1,
+            "record_scenes": [1],
+            "local_scenes": [],
+            "hosted_scenes": [],
+            "local_aligner": None,
+            "notes": [],
+        }
+        h.save_state()
+
+        try:
+            async with Client(h.bundle.server) as client:
+                await client.call_tool("pack", {"plan_path": "plan.json", "pack_dir": "pack1", "editor": "--help"})
+                await client.call_tool("tools_check", {"tool": "--help"})
+                await client.call_tool("align", {"plan_path": "plan.json", "pack_dir": "pack1", "aligner": "--help", "dry_run": True})
+                await client.call_tool("voices_add", {"slug": "v1", "wav_path": "ref.wav", "source": "--help"})
+                await client.call_tool("voices_unlink", {"slug": "v1", "provider": "--help", "delete_remote": False})
+
+            calls = h.calls()
+            for c in calls:
+                assert "--help" not in c["argv"], f"standalone --help leaked into argv: {c['argv']}"
+            joined = [c["argv"] for c in calls]
+            assert any("--editor=--help" in argv for argv in joined)
+            assert any("--tool=--help" in argv for argv in joined)
+            assert any("--aligner=--help" in argv for argv in joined)
+            assert any("--source=--help" in argv for argv in joined)
+            assert any("--provider=--help" in argv for argv in joined)
         finally:
             await h.shutdown()
 

@@ -283,8 +283,8 @@ def register_synth_align_tools(server: MCPServer, deps: McpDeps) -> None:
     ) -> dict[str, Any]:
         rel_plan, plan_bytes = read_workspace_bytes_or_fail(deps, plan_path)
         rel_dir, logical_dir = verify_dir_for_cli(deps, pack_dir, must_exist=True)
-        dry_argv = ["align", "--dry-run", *(["--aligner", aligner] if aligner else []), str(logical_dir)]
-        real_argv = ["align", "--progress", "json", *(["--aligner", aligner] if aligner else []), str(logical_dir)]
+        dry_argv = ["align", "--dry-run", *([f"--aligner={aligner}"] if aligner is not None else []), str(logical_dir)]
+        real_argv = ["align", "--progress", "json", *([f"--aligner={aligner}"] if aligner is not None else []), str(logical_dir)]
 
         dry = scrub_dry_run_payload(deps, parse_json_stdout(deps, await deps.runner.run(dry_argv, mutating=False, stdin_bytes=plan_bytes), "align dry-run failed"))
         dry["dir"] = rel_dir

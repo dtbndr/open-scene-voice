@@ -51,7 +51,7 @@ def register_voices_tools(server: MCPServer, deps: McpDeps) -> None:
         try:
             with stage_dir(deps) as sdir:
                 staged_wav = write_staged_file(sdir, Path(rel_wav).name or "ref.wav", wav_bytes)
-                argv = ["voices", "add", slug, str(staged_wav), "--source", source]
+                argv = ["voices", "add", slug, str(staged_wav), f"--source={source}"]
                 if name is not None:
                     argv.append(f"--name={name}")
                 if transcript is not None:
@@ -103,7 +103,7 @@ def register_voices_tools(server: MCPServer, deps: McpDeps) -> None:
             cur_doc, cur_hash = await fetch_voice_show_json(deps, slug)
             if cur_hash != voice_hash or cur_doc.get("elevenlabs") is not None:
                 fail_tool(deps, "voices_upload aborted: voice state changed after confirmation")
-            argv = ["voices", "upload", slug, "--provider", provider, "--progress", "json"]
+            argv = ["voices", "upload", slug, f"--provider={provider}", "--progress", "json"]
             if name is not None:
                 argv.append(f"--name={name}")
             if remove_background_noise:
@@ -129,7 +129,7 @@ def register_voices_tools(server: MCPServer, deps: McpDeps) -> None:
         validate_slug(deps, slug)
         if not delete_remote:
             res = await deps.runner.run(
-                ["voices", "unlink", slug, "--provider", provider, "--progress", "json"], mutating=True
+                ["voices", "unlink", slug, f"--provider={provider}", "--progress", "json"], mutating=True
             )
             payload = parse_json_stdout(deps, res, "voices unlink failed")
             if not isinstance(payload, dict):
@@ -158,7 +158,7 @@ def register_voices_tools(server: MCPServer, deps: McpDeps) -> None:
             if cur_hash != voice_hash or cur_doc.get("elevenlabs") is None:
                 fail_tool(deps, "voices_unlink aborted: voice state changed after confirmation")
             res = await deps.runner.run(
-                ["voices", "unlink", slug, "--provider", provider, "--delete-remote", "--progress", "json"],
+                ["voices", "unlink", slug, f"--provider={provider}", "--delete-remote", "--progress", "json"],
                 mutating=False,
             )
         payload = parse_json_stdout(deps, res, "voices unlink failed")

@@ -326,17 +326,25 @@ def test_workspace_write_script_and_json_create_parents_and_enforce_extensions(t
 
 
 def test_workspace_sha256_files_is_deterministic_and_content_sensitive(tmp_path: Path) -> None:
-    """P0 (paid call without confirm): input-file SHA-256 digest is deterministic across arg order and changes on edit."""
+    """P0 (paid call without confirm): streaming input-file SHA-256 handles >16 MiB files, is deterministic, enforces caps/guards, and changes on edit."""
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "a.md").write_text("alpha", encoding="utf-8")
     (ws / "b.json").write_text("beta", encoding="utf-8")
+    large = ws / "long.wav"
+    large.write_bytes(b"\x01" * (17 * 1024 * 1024))
 
     with _open_root(ws) as handle:
         d1 = workspace_sha256_files(handle, ["b.json", "a.md"])
         d2 = workspace_sha256_files(handle, ["a.md", "b.json"])
         assert len(d1) == 64
         assert d1 == d2
+
+        d_large = workspace_sha256_files(handle, ["long.wav"])
+        assert len(d_large) == 64
+
+        with pytest.raises(WorkspaceFileTooLargeError):
+            workspace_sha256_files(handle, ["long.wav"], max_bytes=1024)
 
         (ws / "a.md").write_text("alpha-edited", encoding="utf-8")
         d3 = workspace_sha256_files(handle, ["a.md", "b.json"])

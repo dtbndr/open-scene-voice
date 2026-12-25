@@ -21,6 +21,7 @@ from scenevoice.runtime import (
     key_file_overlap,
     read_regular_bytes_safe,
     real_root,
+    sha256_regular_file_safe,
     verify_dir_tree_safe,
     win_assert_contained,
     win_is_reparse_point,
@@ -443,9 +444,9 @@ def workspace_sha256_files(
     rel_paths: Sequence[str | Path],
     *,
     protected_files: Sequence[Path | None] = (),
-    max_bytes: int = 16 * 1024 * 1024,
+    max_bytes: int | None = None,
 ) -> str:
-    """Compute a deterministic dir_fd-anchored SHA-256 digest over one or more workspace files."""
+    """Compute a deterministic dir_fd-anchored streaming SHA-256 digest over one or more workspace files."""
     normalized: set[str] = set()
     for rel_path in rel_paths:
         parts, _ = validate_relative_path(root_handle, rel_path, protected_files=protected_files)
@@ -453,7 +454,8 @@ def workspace_sha256_files(
 
     digest = hashlib.sha256()
     for rel in sorted(normalized):
-        data = read_regular_bytes_safe(root_handle, rel, max_bytes, protected_files=protected_files)
-        digest.update(f"{rel}\0{len(data)}\0".encode())
-        digest.update(data)
+        file_digest, file_size = sha256_regular_file_safe(
+            root_handle, rel, protected_files=protected_files, max_bytes=max_bytes
+        )
+        digest.update(f"{rel}\0{file_size}\0{file_digest}\0".encode())
     return digest.hexdigest()

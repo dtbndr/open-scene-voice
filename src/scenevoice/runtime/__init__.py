@@ -5,6 +5,7 @@ from .file_io import (
     RootHandle,
     is_key_file,
     read_regular_bytes_safe,
+    sha256_regular_file_safe,
     verify_dir_tree_safe,
     write_file_atomic_safe,
 )
@@ -55,6 +56,7 @@ __all__ = [
     "resolve_workspace",
     "run_cli",
     "scrub_text",
+    "sha256_regular_file_safe",
     "spawn_run",
     "stop_process_group",
     "verify_dir_tree_safe",

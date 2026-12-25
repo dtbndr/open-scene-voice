@@ -278,7 +278,7 @@ def audio_wavs_sha256(deps: McpDeps, pack_rel: str) -> str:
         return "<no-audio>"
     try:
         return workspace_sha256_files(
-            deps.workspace.root_handle, wavs, protected_files=deps.protected_files, max_bytes=MAX_AUDIO_HASH_BYTES
+            deps.workspace.root_handle, wavs, protected_files=deps.protected_files
         )
     except (WorkspaceError, OSError) as exc:
         fail_tool(deps, str(exc))
@@ -307,8 +307,14 @@ def handle_confirm_outcome(deps: McpDeps, outcome: ConfirmOutcome) -> dict[str, 
     if outcome.status == "approved":
         return None
     if outcome.status == "confirmation_required":
+        prompt = outcome.message or "Confirm this paid call before proceeding."
+        instruction = (
+            f"{prompt} Ask the user to approve this paid operation, then retry the same tool call "
+            "with the exact same arguments and this confirm_token."
+        )
         return {
             "status": "confirmation_required",
+            "message": deps.runner.scrub(instruction),
             "confirm_token": outcome.confirm_token,
             "summary": outcome.summary,
             "expires_in_seconds": outcome.expires_in_seconds,

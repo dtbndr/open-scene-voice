@@ -93,7 +93,7 @@ def register_voices_design_tools(server: MCPServer, deps: McpDeps) -> None:
             validate_slug(deps, slug)
 
         def common_flags() -> list[str]:
-            flags = ["--provider", provider, f"--prompt={prompt}", "--progress", "json"]
+            flags = [f"--provider={provider}", f"--prompt={prompt}", "--progress", "json"]
             if text is not None:
                 flags.append(f"--text={text}")
             if name is not None:
@@ -248,7 +248,7 @@ def register_voices_design_tools(server: MCPServer, deps: McpDeps) -> None:
                 with stage_dir(deps) as sdir:
                     write_staged_file(sdir, "design.json", manifest_bytes)
                     write_staged_file(sdir, fname, wav_bytes)
-                    argv = ["voices", "save-design", slug, str(sdir), "--pick", str(pick), "--provider", provider, "--progress", "json"]
+                    argv = ["voices", "save-design", slug, str(sdir), "--pick", str(pick), f"--provider={provider}", "--progress", "json"]
                     if name is not None:
                         argv.append(f"--name={name}")
                     if force:

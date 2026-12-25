@@ -63,7 +63,7 @@ def register_inspect_tools(server: MCPServer, deps: McpDeps) -> None:
     async def tools_check(tool: str | None = None) -> dict[str, Any]:
         argv = ["tools", "check"]
         if tool is not None:
-            argv.extend(["--tool", tool])
+            argv.append(f"--tool={tool}")
         result = await deps.runner.run(argv, mutating=False)
         payload = parse_json_stdout(deps, result, "tools check failed")
         if not isinstance(payload, dict):
